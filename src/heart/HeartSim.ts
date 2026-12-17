@@ -2,6 +2,7 @@
 // conduction system, blood particles, labels, X-ray shell and stencil-capped slicing.
 // Ported from the single-file prototype; driven every frame by the engine outputs.
 import * as THREE from 'three';
+import { acceleratedRaycast } from 'three-mesh-bvh';
 import type { BeatOutputs } from '../engine/physiology';
 import { flowSpeed, clamp } from '../engine/physiology';
 import type { ConditionId } from '../engine/conditions';
@@ -232,6 +233,9 @@ export class HeartSim {
     });
     const main = new THREE.Mesh(this.geoN, this.matHeart); main.renderOrder = 3; main.name = 'heart-muscle';
     this.mainMesh = main; this.pickables.push(main);
+    // fast ray picking (controller rays test the heart every frame in VR)
+    (this.geoN as unknown as { computeBoundsTree?: () => void }).computeBoundsTree?.();
+    main.raycast = acceleratedRaycast;
     this.meshShell = new THREE.Mesh(this.geoN, this.matShell); this.meshShell.renderOrder = 8; this.meshShell.visible = false;
     this.meshes = [main, this.meshShell];
     this.heart.add(...this.meshes);
@@ -443,6 +447,20 @@ export class HeartSim {
     const side = new THREE.Vector3().crossVectors(n, new THREE.Vector3(0, 1, 0)).normalize(); n.applyAxisAngle(side, this.SL.pitch).normalize();
     this.slicePlane.setFromNormalAndCoplanarPoint(n, c.addScaledVector(n, this.SL.off));
   }
+  /** Only the named parts take part in picking: particles, lines, labels and the X-ray shell are skipped
+   *  (Points and Lines would otherwise be "hit" from up to a metre away by controller rays). */
+  limitPicking() {
+    const noop = () => {};
+    this.root.traverse((o) => { if (!this.pickables.includes(o)) o.raycast = noop; });
+    for (const o of this.pickables) {
+      const base = o.raycast;
+      o.raycast = function (this: THREE.Object3D, r: THREE.Raycaster, out: THREE.Intersection[]) {
+        for (let p: THREE.Object3D | null = this; p; p = p.parent) if (!p.visible) return;
+        base.call(this, r, out);
+      };
+    }
+  }
+
   /** Is this object one of the heart's pickable parts (and currently shown)? */
   owns(o: THREE.Object3D): boolean {
     if (!this.pickables.includes(o)) return false;
@@ -528,6 +546,7 @@ function makeLabel(text: string) {
   g.fillStyle = '#1d1d1f'; g.textBaseline = 'middle'; g.fillText(text, 22, 38);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true })); sprite.renderOrder = 900;
+  sprite.raycast = () => {}; // labels are not pickable (XR rays carry no camera, which sprite raycasting needs)
   return { sprite, aspect: w / 72 };
 }
 

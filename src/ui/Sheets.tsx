@@ -16,6 +16,10 @@ const KEYS: [string, string][] = [
   ['M · R', 'Sound · reset the view'],
   ['N · D · H', 'New training case · diagnose · hint'],
   ['?', 'Show these shortcuts'],
+  ['VR: grip · both grips', 'Grab and turn the heart · resize it'],
+  ['VR: trigger', 'Press panel buttons, pick a part for details, teleport (point at the floor)'],
+  ['VR: right stick · A · B', 'Snap-turn 30° · body or heart · close the details card'],
+  ['VR: left X · Y · wrist', 'Skin · blood flow · turn the left controller to your face for the wrist menu'],
 ];
 
 const CREDITS: [string, string][] = [
@@ -23,7 +27,8 @@ const CREDITS: [string, string][] = [
   ['Descriptions', 'Short “what it is” texts from Wikipedia contributors (CC BY-SA 4.0), as bundled in Z-Anatomy.'],
   ['3D engine', 'three.js (MIT), React Three Fiber, Drei and @react-three/xr by Poimandres (MIT).'],
   ['Interface', 'React, Tailwind CSS, Framer Motion, Lucide icons (ISC), Inter typeface (SIL Open Font License).'],
-  ['Medical content', 'Simplified for education. Not a clinically validated training system.'],
+  ['VR', 'Controller models: WebXR Input Profiles (MIT). Testing: Meta IWER emulator (MIT).'],
+  ['Medical content', 'Simplified for education. Vital signs follow textbook physiology (Frank–Starling, Windkessel, Bazett) but this is not a clinically validated training system.'],
 ];
 
 export function Sheets() {

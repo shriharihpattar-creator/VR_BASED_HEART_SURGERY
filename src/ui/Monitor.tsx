@@ -1,63 +1,102 @@
 import { useEffect, useRef } from 'react';
 import { engine, ECG_RATE, ECG_SECONDS } from '../engine/engine';
-import { CONDITIONS } from '../engine/conditions';
+import { effective } from '../engine/physiology';
 import { useApp, getHeartState } from '../app/store';
 
-/** Patient monitor card: ECG lead II sweep plus heart rate, blood pressure and oxygen saturation. */
+const GREEN = '#4dff9a', RED = '#ff6b6b', CYAN = '#5ad1ff', AMBER = '#ffd166', ALARM = '#ff4d6d';
+const FONT = 'Inter Variable, system-ui, sans-serif';
+/** The live monitor canvas, reused as a texture for the monitor in VR. */
+export const monitorCanvas: { el: HTMLCanvasElement | null } = { el: null };
+
+/** Bedside monitor: ECG lead II, arterial pressure and pleth sweeps, with values measured from the simulated waveforms. */
 export function Monitor() {
   const ref = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     let raf = 0;
-    const draw = () => {
+    const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
-      const c = ref.current; if (!c) return;
+      const c = ref.current; if (!c) return; monitorCanvas.el = c;
       const g = c.getContext('2d')!;
       const W = c.width, H = c.height;
       const st = useApp.getState(); const hs = getHeartState();
-      const eff = st.treated ? 'normal' : st.cond; const cond = CONDITIONS[eff];
-      const vf = eff === 'vf';
-      g.fillStyle = '#1d1d1f'; g.fillRect(0, 0, W, H);
-      // grid
-      g.strokeStyle = 'rgba(77,255,154,0.08)'; g.lineWidth = 1;
-      for (let x = 0; x < W; x += 30) { g.beginPath(); g.moveTo(x, 54); g.lineTo(x, H - 96); g.stroke(); }
-      for (let y = 54; y < H - 96; y += 30) { g.beginPath(); g.moveTo(0, y); g.lineTo(W, y); g.stroke(); }
-      // sweep trace from the engine ring buffer
-      const n = engine.ecg.length, head = engine.ecgHead;
-      const base = 54 + (H - 150) * 0.62, amp = 70;
-      g.strokeStyle = '#4dff9a'; g.lineWidth = 3; g.lineJoin = 'round'; g.beginPath();
-      const gapPx = 14; const headX = (head / n) * W;
-      let pen = false;
-      for (let x = 0; x < W; x++) {
-        if (x > headX && x < headX + gapPx) { pen = false; continue; }
-        const i = Math.floor((x / W) * n);
-        const y = base - engine.ecg[i] * amp;
-        if (!pen) { g.moveTo(x, y); pen = true; } else g.lineTo(x, y);
+      const eff = effective(hs); const vf = eff === 'vf';
+      const v = engine.vitals(hs);
+      const blink = Math.floor(now / 500) % 2 === 0;
+      g.fillStyle = '#111113'; g.fillRect(0, 0, W, H);
+
+      const n = engine.ecg.length, head = engine.ecgHead, gap = 16, headX = (head / n) * W;
+      const trace = (buf: Float32Array, y0: number, y1: number, map: (x: number) => number, col: string, width = 3) => {
+        g.strokeStyle = col; g.lineWidth = width; g.lineJoin = 'round'; g.beginPath(); let pen = false;
+        for (let x = 0; x < W; x++) {
+          if (x > headX && x < headX + gap) { pen = false; continue; }
+          const y = y1 - Math.min(1, Math.max(0, map(buf[Math.floor((x / W) * n)]))) * (y1 - y0);
+          if (!pen) { g.moveTo(x, y); pen = true; } else g.lineTo(x, y);
+        }
+        g.stroke();
+      };
+      const label = (t: string, x: number, y: number, col: string, size = 20, w = 600, align: CanvasTextAlign = 'left') => {
+        g.fillStyle = col; g.font = `${w} ${size}px ${FONT}`; g.textAlign = align; g.fillText(t, x, y); g.textAlign = 'left';
+      };
+
+      // ECG (lead II), 1 mV spans about 60 px
+      const caseHidden = st.mode === 'case' && st.cs?.stage !== 'done';
+      label('ECG  II', 18, 30, 'rgba(255,255,255,0.6)');
+      label(caseHidden ? 'Rhythm hidden' : engine.rhythm(hs), W - 18, 30, 'rgba(255,255,255,0.6)', 20, 600, 'right');
+      trace(engine.ecg, 44, 168, (x) => (x + 0.6) / 2.2, GREEN);
+
+      // arterial pressure, 0-160 mmHg with reference lines at 120 and 80
+      const a0 = 182, a1 = 300, mm = (p: number) => (p - 40) / 130;
+      g.strokeStyle = 'rgba(255,107,107,0.18)'; g.lineWidth = 1; g.setLineDash([6, 8]);
+      for (const p of [80, 120]) { const y = a1 - mm(p) * (a1 - a0); g.beginPath(); g.moveTo(40, y); g.lineTo(W, y); g.stroke(); label(String(p), 4, y + 5, 'rgba(255,107,107,0.55)', 14, 500); }
+      g.setLineDash([]);
+      label('ABP', 18, a0 - 2, 'rgba(255,107,107,0.75)', 16);
+      trace(engine.abp, a0, a1, mm, RED, 2.5);
+
+      // pleth (finger pulse), auto-scaled
+      const p0 = 314, p1 = 360; let lo = 1e9, hi = -1e9;
+      for (let i = 0; i < n; i += 4) { lo = Math.min(lo, engine.pleth[i]); hi = Math.max(hi, engine.pleth[i]); }
+      label('Pleth', 18, p0 - 2, 'rgba(90,209,255,0.75)', 16);
+      if (v.pulse && hi - lo > 4) trace(engine.pleth, p0, p1, (x) => (x - lo) / (hi - lo), CYAN, 2.5);
+      else { g.strokeStyle = CYAN; g.lineWidth = 2; g.beginPath(); g.moveTo(0, p1 - 4); g.lineTo(W, p1 - 4); g.stroke(); }
+
+      // numbers, measured from the waveforms
+      const ny = 420, col = W / 3;
+      const hr = v.hr === null ? null : Math.round(v.hr);
+      const hrCol = hr === null ? ALARM : hr > 150 || hr < 40 ? (blink ? ALARM : '#7a2232') : hr > 100 || hr < 50 ? AMBER : GREEN;
+      label('HR', 18, ny - 36, GREEN, 18); label('bpm', 18 + 52, ny - 36, 'rgba(255,255,255,0.45)', 15, 500);
+      label(hr === null ? '---' : String(hr), 18, ny + 18, hrCol, 56, 700);
+      const sbp = v.sbp === null ? null : Math.round(v.sbp), dbp = v.dbp === null ? null : Math.round(v.dbp);
+      const bpCol = sbp === null ? ALARM : sbp < 70 ? (blink ? ALARM : '#7a2232') : sbp < 90 || sbp > 160 ? AMBER : RED;
+      label('ABP', col + 8, ny - 36, RED, 18); label('mmHg', col + 8 + 50, ny - 36, 'rgba(255,255,255,0.45)', 15, 500);
+      label(sbp === null ? '--/--' : `${sbp}/${dbp}`, col + 8, ny + 18, bpCol, 46, 700);
+      label(`(${Math.round(v.map)})`, col + 8, ny + 50, bpCol, 22, 600);
+      const sp = v.spo2 === null ? null : Math.round(v.spo2);
+      const spCol = sp === null ? ALARM : sp < 85 ? (blink ? ALARM : '#7a2232') : sp < 92 ? AMBER : CYAN;
+      label('SpO₂', 2 * col + 8, ny - 36, CYAN, 18); label('%', 2 * col + 8 + 54, ny - 36, 'rgba(255,255,255,0.45)', 15, 500);
+      label(sp === null ? '--' : String(sp), 2 * col + 8, ny + 18, spCol, 56, 700);
+
+      // derived values
+      const extra = vf ? 'No cardiac output' : [
+        `CO ${v.co.toFixed(1)} L/min`, `SV ${Math.round(v.sv)} mL`, `EF ${Math.round(v.ef * 100)}%`,
+        ...(v.gradient > 25 ? [`AV gradient ${Math.round(v.gradient)} mmHg`] : []),
+        ...(v.qpqs > 1.05 ? [`Qp:Qs ${v.qpqs.toFixed(1)}`] : []),
+      ].join('   ·   ');
+      label(extra, 18, H - 18, 'rgba(255,255,255,0.62)', 18, 500);
+      if (st.paused) label('Paused', W - 18, ny - 36, AMBER, 18, 600, 'right');
+      if (vf) {
+        g.fillStyle = blink ? ALARM : 'rgba(255,77,109,0.35)'; g.beginPath(); g.roundRect(W - 230, 44, 212, 40, 12); g.fill();
+        label('VF · NO PULSE', W - 124, 72, '#fff', 20, 700, 'center');
       }
-      g.stroke();
-      // labels and numbers
-      g.font = '600 22px Inter Variable, system-ui, sans-serif'; g.fillStyle = 'rgba(255,255,255,0.6)'; g.fillText('ECG  II', 18, 34);
-      const rhythm = st.mode === 'case' && st.cs?.stage !== 'done' ? 'Rhythm hidden' : st.treated ? 'Sinus rhythm' : cond.rhythm;
-      g.textAlign = 'right'; g.fillText(rhythm, W - 18, 34); g.textAlign = 'left';
-      const hr = vf ? '---' : String(engine.displayRate(hs));
-      const bp = st.treated ? '118/78' : cond.bp; const sp = vf ? '--' : `${st.treated ? 98 : cond.spo2}%`;
-      const cols: [string, string, string][] = [['HR', hr, '#4dff9a'], ['BP', bp, '#ff8a80'], ['SpO₂', sp, '#7cc4ff']];
-      cols.forEach(([k, v, col], i) => {
-        const x = 18 + i * (W / 3);
-        g.fillStyle = col; g.font = '600 18px Inter Variable, system-ui, sans-serif'; g.fillText(k, x, H - 62);
-        g.font = '700 44px Inter Variable, system-ui, sans-serif'; g.fillText(v, x, H - 18);
-      });
-      if (st.paused) { g.fillStyle = '#ffd166'; g.font = '600 18px Inter Variable, system-ui, sans-serif'; g.textAlign = 'right'; g.fillText('Paused', W - 18, H - 62); g.textAlign = 'left'; }
-      if (vf) { g.fillStyle = '#ff5c74'; g.font = '700 18px Inter Variable, system-ui, sans-serif'; g.textAlign = 'right'; g.fillText('No pulse', W - 18, H - 18); g.textAlign = 'left'; }
     };
-    draw();
+    raf = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(raf);
   }, []);
 
   return (
     <div className="card overflow-hidden p-2" aria-label="Patient monitor">
-      <canvas ref={ref} width={720} height={330} className="block w-full rounded-[20px]" role="img"
-        aria-label={`ECG trace, ${ECG_SECONDS} seconds at ${ECG_RATE} samples per second, with heart rate, blood pressure and oxygen saturation`} />
+      <canvas ref={ref} width={760} height={540} className="block w-full rounded-[20px]" role="img"
+        aria-label={`Patient monitor: ECG lead II, arterial pressure and pulse oximeter traces over ${ECG_SECONDS} seconds at ${ECG_RATE} samples per second, with heart rate, blood pressure and oxygen saturation measured from them`} />
     </div>
   );
 }

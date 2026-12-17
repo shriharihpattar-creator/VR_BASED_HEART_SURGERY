@@ -92,7 +92,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (k === 'elec') get().setMsg('Electrical system', 'Each beat starts at the SA node at the top of the right atrium, spreads over the atria, pauses at the AV node, then races down the septum and through the ventricles.');
     if (k === 'labels') get().setMsg('Labels', 'The main parts are named. Valve labels appear when you can see inside the heart.');
   },
-  setHr: (d) => { const hr = Math.min(180, Math.max(40, get().hr + d)); set({ hr }); get().setMsg('Heart rate', `Set to ${hr} beats per minute.`); },
+  setHr: (d) => { const hr = Math.min(180, Math.max(40, get().hr + d)); set({ hr }); get().setMsg('Heart rate', `Base rate set to ${hr} bpm. Watch the monitor: at fast rates the heart has less time to fill, so each beat pumps less blood and cardiac output rises only a little.`); },
   setSpeed: (speed) => { set({ speed }); get().setMsg('Speed', speed === 1 ? 'Normal speed.' : speed < 1 ? 'Slow motion: a quarter of normal speed.' : 'Fast: twice normal speed.'); },
   togglePause: () => set({ paused: !get().paused }),
   restart: () => { engine.reset(heartState()); set({ paused: false }); },

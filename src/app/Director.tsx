@@ -21,17 +21,23 @@ export function Director() {
   const controls = useThree((s) => s.controls) as unknown as OrbitControlsImpl | null;
   const anim = useRef<null | { t: number; k0: number; k1: number; cam0: THREE.Vector3; tgt0: THREE.Vector3; cam1: THREE.Vector3; tgt1: THREE.Vector3; p0: THREE.Vector3; q0: THREE.Quaternion; s0: number }>(null);
   const shown = useRef<string | null>(null);
+  const framed = useRef(false);
+
+  // first time the desktop camera controls exist: frame the current space without animating
+  useEffect(() => {
+    if (!controls || framed.current || gl.xr.isPresenting) return;
+    framed.current = true;
+    const body = useApp.getState().space === 'body';
+    camera.position.copy(body ? BODY_CAM : HEART_CAM); controls.target.copy(body ? BODY_TGT : HEART_TGT); controls.update();
+  }, [controls, camera, gl]);
 
   useEffect(() => {
-    if (!controls) return;
     const body = space === 'body';
-    controls.minDistance = body ? 0.12 : 0.25; controls.maxDistance = body ? 6 : 3;
-    (controls as unknown as { zoomToCursor: boolean }).zoomToCursor = body;
-    if (shown.current === null) { // first frame with controls: frame the view, no animation
-      shown.current = space; world.transition = space === 'heart' ? 1 : 0;
-      if (!gl.xr.isPresenting) { camera.position.copy(body ? BODY_CAM : HEART_CAM); controls.target.copy(body ? BODY_TGT : HEART_TGT); controls.update(); }
-      return;
+    if (controls) {
+      controls.minDistance = body ? 0.12 : 0.25; controls.maxDistance = body ? 6 : 3;
+      (controls as unknown as { zoomToCursor: boolean }).zoomToCursor = body;
     }
+    if (shown.current === null) { shown.current = space; world.transition = body ? 0 : 1; return; }
     if (shown.current === space) return;
     shown.current = space;
     const sim = world.sim;
@@ -50,6 +56,7 @@ export function Director() {
   }), [camera, controls, gl]);
 
   useFrame((_, dtRaw) => {
+    world.frames++;
     const sim = world.sim, body = world.body; if (!sim) return;
     const dt = Math.min(dtRaw, 0.25);
     const bp = sim.bodyPose(anchor);
@@ -94,11 +101,11 @@ function PickMarker() {
   const pick = useApp((s) => s.pick);
   const mesh = useMemo(() => {
     const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: 0x0a84ff, depthTest: false, transparent: true, opacity: 0.95 }));
-    m.renderOrder = 999; m.visible = false; return m;
+    m.renderOrder = 999; m.visible = false; m.raycast = () => {}; return m;
   }, []);
   const ring = useMemo(() => {
     const m = new THREE.Mesh(new THREE.RingGeometry(1.6, 2.1, 40), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
-    m.renderOrder = 998; m.visible = false; return m;
+    m.renderOrder = 998; m.visible = false; m.raycast = () => {}; return m;
   }, []);
   const { camera } = useThree();
   useFrame(({ clock }) => {
@@ -137,7 +144,7 @@ function InfoPanel3D() {
     const canvas = document.createElement('canvas'); canvas.width = 1024; canvas.height = 640;
     const tex = new THREE.CanvasTexture(canvas); tex.colorSpace = THREE.SRGBColorSpace;
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.2625), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthTest: false }));
-    mesh.renderOrder = 1000; mesh.visible = false;
+    mesh.renderOrder = 1000; mesh.visible = false; mesh.raycast = () => {};
     return { mesh, canvas, tex };
   }, []);
   useEffect(() => {

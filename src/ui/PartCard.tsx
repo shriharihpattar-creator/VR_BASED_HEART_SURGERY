@@ -18,7 +18,7 @@ export function PartCard() {
   const where = pick.groups.filter((g) => g && g !== pick.name).slice(0, 2).join(' · ');
   return (
     <motion.div key={pick.name + pick.at.join()} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25 }}
-      className="card pointer-events-auto max-h-[calc(100vh-330px)] overflow-y-auto p-6" aria-live="polite">
+      className="card pointer-events-auto max-h-[calc(100vh-470px)] overflow-y-auto p-6" aria-live="polite">
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-[12px] font-semibold text-accent">{pick.system}{where ? ` · ${where}` : ''}</p>

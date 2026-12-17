@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { xrStore } from './xrStore';
+import { emulatorReady, xrStore } from './xrStore';
 import { useApp } from '../app/store';
 
 type VRState = 'checking' | 'supported' | 'unsupported' | 'presenting';
@@ -22,7 +22,8 @@ export function useVRSupport() {
         if (alive) { setState('unsupported'); setReason('VR is blocked here, for example inside a preview frame. Open the page from its own address.'); }
       }
     };
-    void check();
+    // check after the (optional) emulator has had its chance to install, so the answers can't race
+    void emulatorReady.finally(() => { if (alive) void check(); });
     const unsub = xrStore.subscribe((s) => {
       const presenting = !!s.session;
       useApp.setState({ xr: presenting });

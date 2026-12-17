@@ -1,50 +1,87 @@
-// Engine singleton: steps the beat clock once per frame and records the ECG trace.
+// Engine singleton: steps the beat clock and the haemodynamics at 250 Hz and records the
+// ECG, arterial pressure (ABP) and pulse-oximeter (pleth) traces for the monitor.
 // Framework-free so the 3D scene, the monitor and tests can all read it.
-import { BeatClock, REF_CYCLE, effective, type BeatOutputs, type HeartState } from './physiology';
+import { BeatClock, effective, type BeatEvent, type BeatOutputs, type HeartState } from './physiology';
 import { ecgValue } from './ecg';
+import { Hemo, hemoParams, type Vitals } from './hemo';
+import type { ConditionId } from './conditions';
 
 export const ECG_RATE = 250;            // samples per second
-export const ECG_SECONDS = 4;           // shown across the monitor
+export const ECG_SECONDS = 5;           // shown across the monitor
+const H = 1 / ECG_RATE;
+const PLETH_DELAY = Math.round(0.2 * ECG_RATE); // finger pulse arrives ~200 ms after the aortic upstroke
 
 export class Engine {
   clock = new BeatClock();
+  hemo = new Hemo();
   out: BeatOutputs;
   ecg = new Float32Array(ECG_RATE * ECG_SECONDS);
-  ecgHead = 0;                           // next write index
-  private ecgAcc = 0;
+  abp = new Float32Array(ECG_RATE * ECG_SECONDS);
+  pleth = new Float32Array(ECG_RATE * ECG_SECONDS);
+  ecgHead = 0;                           // next write index (shared by all three traces)
+  private acc = 0;
+  private abpHist = new Float32Array(64); private abpH = 0; private plethLP = 0;
   /** 1 = full heart-attack effect, falls to 0 after a stent. */
   miLevel = 1;
 
   constructor() {
     this.out = this.clock.step(0, { cond: 'normal', treated: false, hr: 72, speed: 1, paused: true });
+    this.warmUp({ cond: 'normal', treated: false, hr: 72, speed: 1, paused: false }, 8);
   }
 
-  reset(s: HeartState) { this.clock.reset(s); }
+  reset(s: HeartState) { this.clock.reset(s, this.hemo.rate(s, effective(s))); }
+
+  /** Condition used for the circulation: a stented heart attack recovers gradually through miLevel. */
+  private hemoCond(s: HeartState): ConditionId { return s.cond === 'mi' && s.treated && this.miLevel > 0.01 ? 'mi' : effective(s); }
 
   step(dt: number, s: HeartState): BeatOutputs {
-    const t0 = this.clock.t, T0 = this.clock.T;
-    const out = this.clock.step(dt, s);
-    this.out = out;
-    const dtSim = s.paused ? 0 : dt * s.speed;
-    if (dtSim > 0) {
-      const c = effective(s);
-      this.ecgAcc += dtSim * ECG_RATE;
-      const n = Math.floor(this.ecgAcc); this.ecgAcc -= n;
-      for (let i = 1; i <= n; i++) {
-        let tt = t0 + (dtSim * i) / n;
-        let T = T0;
-        if (tt >= T0) { tt -= T0; T = out.T; }
-        const tn = (tt / T) * REF_CYCLE;
-        this.ecg[this.ecgHead] = ecgValue(tn, out.simTime - dtSim + (dtSim * i) / n, c, this.miLevel);
-        this.ecgHead = (this.ecgHead + 1) % this.ecg.length;
-      }
+    const dtSim = s.paused ? 0 : Math.min(0.25, dt * s.speed);
+    if (dtSim <= 0) { this.out = this.clock.step(0, s); return this.out; }
+    const c = effective(s); const hc = this.hemoCond(s);
+    this.hemo.par = hemoParams(hc, hc === 'mi' ? this.miLevel : 0);
+    const unit: HeartState = { ...s, speed: 1, paused: false };
+    const events: BeatEvent[] = [];
+    this.acc += dtSim;
+    let out = this.out;
+    while (this.acc >= H) {
+      this.acc -= H;
+      const prevT = this.clock.T, prevTiming = this.clock.timing;
+      out = this.clock.step(H, unit, this.hemo.rate(s, c));
+      if (out.events.includes('beat')) this.hemo.onBeat(prevT, prevTiming, out.timing, c);
+      events.push(...out.events);
+      const p = this.hemo.step(H, out, c);
+      // traces
+      this.ecg[this.ecgHead] = ecgValue(out.t, out.timing, out.simTime, c, this.miLevel);
+      this.abp[this.ecgHead] = p;
+      this.abpHist[this.abpH] = p; this.abpH = (this.abpH + 1) % this.abpHist.length;
+      const delayed = this.abpHist[(this.abpH - PLETH_DELAY + this.abpHist.length * 2) % this.abpHist.length];
+      this.plethLP += (delayed - this.plethLP) * (H / 0.05);
+      this.pleth[this.ecgHead] = this.plethLP;
+      this.ecgHead = (this.ecgHead + 1) % this.ecg.length;
     }
-    return out;
+    this.out = { ...out, events };
+    return this.out;
   }
 
+  /** Run the circulation for a few seconds so the first numbers are already steady. */
+  warmUp(s: HeartState, seconds: number) { for (let i = 0; i < seconds * 30; i++) this.step(1 / 30, s); }
+
+  vitals(s: HeartState): Vitals { return this.hemo.vitals(this.clock.rr, effective(s)); }
+
   /** Beats per minute currently shown (0 when there is no organised beat). */
-  displayRate(s: HeartState): number {
-    return effective(s) === 'vf' ? 0 : Math.round(60 / this.out.T);
+  displayRate(s: HeartState): number { const v = this.vitals(s); return v.hr ? Math.round(v.hr) : 0; }
+
+  /** Rhythm name as a monitor would label it, from the measured rate. */
+  rhythm(s: HeartState): string {
+    const c = effective(s); const hr = this.vitals(s).hr ?? 0;
+    const sinus = hr > 100 ? 'Sinus tachycardia' : hr < 60 ? 'Sinus bradycardia' : 'Sinus rhythm';
+    switch (c) {
+      case 'vf': return 'Ventricular fibrillation';
+      case 'af': return hr > 100 ? 'Atrial fibrillation, fast ventricular rate' : 'Atrial fibrillation';
+      case 'mi': return `${sinus}, ST elevation`;
+      case 'as': return `${sinus}, LV hypertrophy`;
+      default: return s.cond === 'mi' && this.miLevel > 0.15 ? `${sinus}, ST elevation settling` : sinus;
+    }
   }
 }
 

@@ -93,9 +93,9 @@ function PlaybackBar() {
       <button className={icon} onClick={s.togglePause} aria-label={s.paused ? 'Play' : 'Pause'}>{s.paused ? <Play size={18} /> : <Pause size={18} />}</button>
       <button className={icon} onClick={s.restart} aria-label="Restart the beat"><RotateCcw size={18} /></button>
       <div className="mx-1 flex rounded-pill bg-raised p-1" role="group" aria-label="Speed">{seg(0.25, '0.25×')}{seg(1, '1×')}{seg(2, '2×')}</div>
-      <button className={icon} onClick={() => s.setHr(-6)} aria-label="Slower heart rate"><Minus size={18} /></button>
-      <span className="w-[72px] text-center text-[14px] font-semibold tabular-nums">{s.hr} bpm</span>
-      <button className={icon} onClick={() => s.setHr(6)} aria-label="Faster heart rate"><Plus size={18} /></button>
+      <button className={icon} onClick={() => s.setHr(-6)} aria-label="Lower the base heart rate"><Minus size={18} /></button>
+      <span className="w-[96px] text-center text-[14px] font-semibold tabular-nums" title="Base (sinus) heart rate you set. The monitor shows the measured rate, which a disease can change.">Set {s.hr} bpm</span>
+      <button className={icon} onClick={() => s.setHr(6)} aria-label="Raise the base heart rate"><Plus size={18} /></button>
       <button className={icon} onClick={s.toggleSound} aria-pressed={s.sound} aria-label={s.sound ? 'Sound off' : 'Sound on'}>{s.sound ? <Volume2 size={18} /> : <VolumeX size={18} />}</button>
       <button className={icon} onClick={() => bus.emit({ type: 'resetView' })} aria-label="Reset view"><LocateFixed size={18} /></button>
     </div>

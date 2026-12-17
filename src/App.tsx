@@ -7,6 +7,7 @@ import { xrStore } from './vr/xrStore';
 import { HeartView } from './heart/HeartView';
 import { BodyView } from './body/BodyView';
 import { Director } from './app/Director';
+import { VRRig } from './vr/VRRig';
 import { Lab, HeadLamp } from './heart/Lab';
 import { GlobalBar } from './ui/GlobalBar';
 import { StartScreen } from './ui/StartScreen';
@@ -52,6 +53,7 @@ export default function App() {
             <Suspense fallback={null}><HeartView /></Suspense>
             <Suspense fallback={null}><BodyView /></Suspense>
             <Director />
+            <VRRig />
           </XR>
         </Canvas>
       </div>

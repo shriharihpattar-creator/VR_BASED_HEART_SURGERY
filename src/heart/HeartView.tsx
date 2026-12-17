@@ -10,6 +10,8 @@ import { bus } from '../app/bus';
 import { fadeThen } from '../ui/fade';
 import { world } from '../app/world';
 import { handlePick } from '../body/BodyView';
+import { heartGrabHandlers, vrOrigin } from '../vr/VRRig';
+import { xrStore } from '../vr/xrStore';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 
 const TOUR_SECONDS = 9;
@@ -17,6 +19,7 @@ const BODY_VIEW = { xray: false, slice: false, elec: false, flow: false, labels:
 
 /** Loads the heart, steps the engine every frame and connects UI commands to the 3D scene. */
 export function HeartView() {
+  const xrOn = useApp((s) => s.xr);
   const [sim, setSim] = useState<HeartSim | null>(null);
   const { camera, gl, scene } = useThree();
   const controls = useThree((s) => s.controls) as unknown as OrbitControlsImpl | null;
@@ -27,7 +30,7 @@ export function HeartView() {
   useEffect(() => {
     let alive = true;
     loadHeart(import.meta.env.BASE_URL)
-      .then(({ D, buf }) => { if (!alive) return; const s = new HeartSim(D, buf); world.sim = s; setSim(s); })
+      .then(({ D, buf }) => { if (!alive) return; const s = new HeartSim(D, buf); s.limitPicking(); world.sim = s; setSim(s); })
       .catch((e) => useApp.getState().setMsg('Could not load the heart', String(e)));
     return () => { alive = false; };
   }, []);
@@ -38,7 +41,8 @@ export function HeartView() {
   useEffect(() => {
     if (!sim) return;
     scene.add(sim.world);
-    (window as unknown as { __sim?: unknown }).__sim = { sim, engine, useApp, bus, world,
+    (window as unknown as { __RC?: unknown }).__RC = THREE.Raycaster;
+    (window as unknown as { __sim?: unknown }).__sim = { sim, engine, useApp, bus, world, xr: xrStore, vrOrigin, scene,
       project: (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(camera); const r = gl.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; } };
     return () => { scene.remove(sim.world); };
   }, [sim, scene, camera, gl]);
@@ -128,5 +132,5 @@ export function HeartView() {
     else tourT.current = 0;
   });
 
-  return sim ? <primitive object={sim.root} onClick={handlePick} /> : null;
+  return sim ? <primitive object={sim.root} onClick={handlePick} {...(xrOn ? heartGrabHandlers() : {})} /> : null;
 }

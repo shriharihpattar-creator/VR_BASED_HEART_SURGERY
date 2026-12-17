@@ -232,7 +232,7 @@ export class VesselSystem {
 
   update(dt: number, o: BeatOutputs, pixelScale: number) {
     const T = o.T > 0 ? o.T : 0.83; const hrK = 0.83 / T;
-    this.tSys = (o.ph - 0.185) * T; if (this.tSys < 0) this.tSys += T;
+    this.tSys = o.tEj;
     this.U.uWave.value = this.tSys * PWV;
     this.U.uScale.value = pixelScale;
     if (!this.points.visible || dt <= 0) return;
@@ -319,7 +319,7 @@ export class BodyScene {
     const mat = info.kind === 'skin' ? skinMaterial(this.shared) : anatomyMaterial(info.kind, this.shared);
     const mesh = new THREE.Mesh(g, mat); mesh.name = 'layer-' + name; mesh.userData.layer = name;
     mesh.renderOrder = info.kind === 'skin' ? 10 : 1;
-    mesh.raycast = function (r, i) { if (this.visible) acceleratedRaycast.call(this, r, i); };
+    mesh.raycast = function (r, i) { for (let p: THREE.Object3D | null = this; p; p = p.parent) if (!p.visible) return; acceleratedRaycast.call(this, r, i); };
     this.layers[name] = mesh; this.root.add(mesh);
     const idle = (window as unknown as { requestIdleCallback?: (f: () => void) => void }).requestIdleCallback ?? ((f: () => void) => setTimeout(f, 50));
     idle(() => (g as unknown as { computeBoundsTree: () => void }).computeBoundsTree());
@@ -328,9 +328,10 @@ export class BodyScene {
   setVessels(data: Float32Array, particles: number, skip: Set<string>) {
     this.vessels = new VesselSystem(this.idx, data, { particles, skip });
     for (const m of Object.values(this.vessels.meshes)) {
-      m.raycast = function (r, i) { if (this.visible) acceleratedRaycast.call(this, r, i); };
+      m.raycast = function (r, i) { for (let p: THREE.Object3D | null = this; p; p = p.parent) if (!p.visible) return; acceleratedRaycast.call(this, r, i); };
       (m.geometry as unknown as { computeBoundsTree: () => void }).computeBoundsTree();
     }
+    this.vessels.points.raycast = () => {};
     this.root.add(this.vessels.group);
   }
 

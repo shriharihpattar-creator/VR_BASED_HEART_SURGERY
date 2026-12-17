@@ -12,6 +12,7 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 ## Use it
 
 - **Laptop:** open the live app in Chrome or Edge. Drag to turn, scroll to zoom, press `?` for every shortcut.
+  Add `?emulate` to the address to try VR mode with Meta's emulator when no headset is connected.
 - **Meta Quest 3:** open the same address in the Quest Browser and press **Enter VR**.
 
 | Keys | Action |
@@ -36,15 +37,34 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 - Views: X-ray, slice with solid cut faces, electrical system, blood flow, labels, inside each chamber, blood tour.
 - Conditions: heart attack, hole in the heart, narrow aortic valve, atrial fibrillation, ventricular fibrillation.
 - Training cases with diagnosis, treatment and a score out of 100.
-- VR: point and pull the trigger on any part for a floating details card. Right **A**: body ↔ heart, **B**: close card,
-  left **X**: skin on/off, **Y**: blood flow on/off.
+- **Accurate vital signs.** The monitor shows ECG lead II, an arterial pressure (ABP) trace and a pulse-oximeter (pleth) trace.
+  Every number is *measured from the simulated waveforms*, like a real bedside monitor:
+  - Each beat is timed in real seconds from the heart rate: PR 120–200 ms, QRS 80 ms, QT by Bazett (QTc 400 ms),
+    ejection time 413 − 1.7 × HR ms. Fast rates shorten diastole far more than systole.
+  - Stroke volume follows Frank–Starling: less filling time at fast rates, no atrial kick in atrial fibrillation,
+    weaker muscle after a heart attack, limited by venous return.
+  - Blood pressure comes from a 3-element Windkessel aorta filled by that stroke volume; systolic, diastolic and mean
+    are read from the pressure wave every beat. A baroreflex raises rate, resistance and contractility when pressure falls.
+  - The heart rate is averaged from the last four R-R intervals; SpO₂ is blank when there is no pulse.
+  - Normal at 72 bpm reads about 119/78 (97), CO 5.2 L/min, SV 72 mL, EF 61 %. Heart attack: lower pressure, faster rate,
+    EF about 39 %, recovering after the stent. Narrow aortic valve: peak gradient about 90 mmHg, narrow pulse pressure.
+    Hole in the heart: Qp:Qs about 1.7. Atrial fibrillation: irregular, about 110 bpm. VF: no pulse; pressure falls
+    to about 7 mmHg within seconds. `tests/vitals.test.ts` checks these against textbook values.
+- **VR core (phase 2):** grab the heart with the grip button and turn it; grab with both hands to resize it;
+  a floating control panel (left) and the live patient monitor (right) follow you; a wrist menu appears when you turn
+  the left controller towards your face; teleport by pointing at the floor and pulling the trigger; 30° snap-turn on the
+  right stick; 0.3-second fades on every jump; vibration on grab, on button presses and on each heartbeat while holding
+  the heart. Point and pull the trigger on any part for a floating details card.
+  Buttons: right **A** body ↔ heart, **B** close card; left **X** skin, **Y** blood flow.
 
 ## Develop
 
 ```bash
 npm install
 npm run dev      # local server; shows Meta's Quest emulator when no headset is present
-npm test         # engine unit tests
+npm test         # engine and vital-sign unit tests
+python3 tests/vr_emulator.py   # with `npx vite preview` running: enter VR, grab, two-hand resize, panel press,
+                               # teleport and snap-turn in Meta's WebXR emulator (IWER, Quest 3 profile)
 npm run build    # production build in dist/
 ```
 
@@ -79,4 +99,6 @@ python3 tools/build_real_heart.py /tmp/za public/models
   [BodyParts3D](https://lifesciencedb.jp/bp3d/) by DBCLS (CC BY 4.0). The adapted model files in `public/models` are CC BY-SA 4.0
   (see `LICENSE-models.md`).
 - Part descriptions: Wikipedia contributors (CC BY-SA 4.0), as bundled in Z-Anatomy.
+- Controller and hand models in `public/xr-profiles`: WebXR Input Profiles by the Immersive Web Community Group (MIT),
+  bundled so VR works offline. Meta's IWER WebXR emulator (MIT) for testing.
 - three.js (MIT), React Three Fiber, Drei and @react-three/xr (MIT), React, Tailwind CSS, Framer Motion, Lucide (ISC), Inter (SIL OFL).
