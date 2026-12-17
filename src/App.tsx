@@ -1,0 +1,60 @@
+import { Suspense, useEffect } from 'react';
+import { Canvas, useThree } from '@react-three/fiber';
+import { OrbitControls } from '@react-three/drei';
+import { XR, IfInSessionMode } from '@react-three/xr';
+import * as THREE from 'three';
+import { xrStore } from './vr/xrStore';
+import { HeartView } from './heart/HeartView';
+import { Lab, HeadLamp } from './heart/Lab';
+import { GlobalBar } from './ui/GlobalBar';
+import { StartScreen } from './ui/StartScreen';
+import { SimScreen } from './ui/SimScreen';
+import { Sheets } from './ui/Sheets';
+import { useShortcuts } from './ui/useShortcuts';
+import { useApp } from './app/store';
+import { bus } from './app/bus';
+import { fadeThen } from './ui/fade';
+
+/** Shifts the picture so the heart sits in the free space beside the panels. */
+function CameraFraming() {
+  const screen = useApp((s) => s.screen);
+  const { camera, size } = useThree();
+  useEffect(() => {
+    const cam = camera as THREE.PerspectiveCamera;
+    const w = size.width, h = size.height;
+    if (w < 900) cam.clearViewOffset();
+    else if (screen === 'start') cam.setViewOffset(w, h, -0.2 * w, 0.03 * h, w, h);
+    else cam.setViewOffset(w, h, 40, 0, w, h);
+    cam.updateProjectionMatrix();
+  }, [screen, camera, size]);
+  return null;
+}
+
+export default function App() {
+  const screen = useApp((s) => s.screen);
+  useShortcuts();
+  useEffect(() => bus.on((c) => { if (c.type === 'flash') fadeThen(() => {}, c.color, 60); }), []);
+
+  return (
+    <div className="relative h-full w-full">
+      <div className="absolute inset-0" aria-label="3D heart view">
+        <Canvas camera={{ position: [0.24, 1.44, 0.3], fov: 45, near: 0.01, far: 60 }} dpr={[1, 2]}
+          gl={{ antialias: true, stencil: true, powerPreference: 'high-performance' }}>
+          <XR store={xrStore}>
+            <CameraFraming />
+            <IfInSessionMode deny={['immersive-vr', 'immersive-ar']}>
+              <OrbitControls makeDefault target={[0, 1.3, -0.7]} enableDamping minDistance={0.25} maxDistance={3} />
+            </IfInSessionMode>
+            <Lab />
+            <HeadLamp />
+            <Suspense fallback={null}><HeartView /></Suspense>
+          </XR>
+        </Canvas>
+      </div>
+      <GlobalBar />
+      {screen === 'start' ? <StartScreen /> : <SimScreen />}
+      <Sheets />
+      <div id="fade" className="pointer-events-none fixed inset-0 z-50 opacity-0 transition-opacity duration-200" aria-hidden />
+    </div>
+  );
+}

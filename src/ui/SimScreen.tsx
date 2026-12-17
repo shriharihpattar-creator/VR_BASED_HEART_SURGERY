@@ -1,0 +1,109 @@
+import { AnimatePresence, motion } from 'framer-motion';
+import { Pause, Play, RotateCcw, Minus, Plus, Volume2, VolumeX, LocateFixed } from 'lucide-react';
+import { useApp, type ViewKey } from '../app/store';
+import { bus } from '../app/bus';
+import { CONDITIONS, DIAGNOSES, TREATMENTS, type ConditionId } from '../engine/conditions';
+import { Monitor } from './Monitor';
+
+const VIEWS: [ViewKey, string, string][] = [['xray', 'X-ray', 'X'], ['slice', 'Slice', 'C'], ['elec', 'Electrical', 'E'], ['flow', 'Blood flow', 'B'], ['labels', 'Labels', 'L']];
+const STOPS: [string, string, string][] = [['RA', 'Right atrium', '1'], ['RV', 'Right ventricle', '2'], ['LA', 'Left atrium', '3'], ['LV', 'Left ventricle', '4']];
+
+function Chip({ on, label, k, onClick }: { on?: boolean; label: string; k?: string; onClick: () => void }) {
+  return (
+    <button className="chip" aria-pressed={!!on} onClick={onClick}>
+      {label}{k && <span className="kbd" aria-hidden>{k}</span>}
+    </button>
+  );
+}
+
+function Section({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="mb-5">
+      <h2 className="mb-2 text-[12px] font-semibold text-ink-2">{title}</h2>
+      <div className="flex flex-wrap gap-2">{children}</div>
+    </section>
+  );
+}
+
+function Rail() {
+  const s = useApp();
+  const insideChips = (
+    <Section title="Go inside">
+      {STOPS.map(([id, l, k]) => <Chip key={id} on={s.inside === id} label={l} k={k} onClick={() => bus.emit({ type: 'inside', id })} />)}
+      <Chip on={s.tour} label="Blood tour" k="T" onClick={() => { if (s.tour) bus.emit({ type: 'outside' }); else { useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); } }} />
+      {s.inside && <Chip label="Back outside" k="O" onClick={() => bus.emit({ type: 'outside' })} />}
+    </Section>
+  );
+  return (
+    <aside className="glass pointer-events-auto absolute bottom-24 left-4 top-16 z-20 w-[300px] overflow-y-auto rounded-card p-5 shadow-card" aria-label="Controls">
+      <Section title="View">{VIEWS.map(([k, l, key]) => <Chip key={k} on={s.view[k]} label={l} k={key} onClick={() => s.toggleView(k)} />)}</Section>
+      {insideChips}
+      {s.mode === 'explore' ? (
+        <>
+          <Section title="Condition">
+            {(Object.keys(CONDITIONS) as ConditionId[]).map((c) => <Chip key={c} on={s.cond === c} label={CONDITIONS[c].short} onClick={() => s.setCond(c)} />)}
+          </Section>
+          <Section title="Training"><Chip label="Start a case" k="N" onClick={s.startCase} /></Section>
+        </>
+      ) : s.cs && (
+        <Section title={s.cs.stage === 'diag' ? 'Your diagnosis' : s.cs.stage === 'treat' ? 'Choose the treatment' : 'Training case'}>
+          {s.cs.stage === 'explore' && <Chip label="Diagnose" k="D" onClick={s.openDiagnosis} />}
+          {s.cs.stage === 'diag' && DIAGNOSES.map(([id, l]) => <Chip key={id} label={l} onClick={() => s.diagnose(id)} />)}
+          {s.cs.stage === 'treat' && TREATMENTS.map(([id, l]) => <Chip key={id} label={l} onClick={() => s.treat(id)} />)}
+          {s.cs.stage !== 'done' && <Chip label="Hint" k="H" onClick={s.hint} />}
+          <Chip label="Next case" k="N" onClick={s.startCase} />
+          <Chip label="Exit training" onClick={s.exitCase} />
+        </Section>
+      )}
+    </aside>
+  );
+}
+
+function PlaybackBar() {
+  const s = useApp();
+  const seg = (v: 0.25 | 1 | 2, l: string) => (
+    <button key={v} onClick={() => s.setSpeed(v)} aria-pressed={s.speed === v}
+      className={`h-8 rounded-pill px-3 text-[14px] font-semibold transition-colors duration-300 ${s.speed === v ? 'bg-surface text-ink shadow-card' : 'text-ink-2 hover:text-ink'}`}>{l}</button>
+  );
+  const icon = 'flex h-10 w-10 items-center justify-center rounded-full hover:bg-raised transition-colors duration-300';
+  return (
+    <div className="glass pointer-events-auto absolute bottom-6 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-pill px-3 py-2 shadow-card" role="toolbar" aria-label="Heartbeat controls">
+      <button className={icon} onClick={s.togglePause} aria-label={s.paused ? 'Play' : 'Pause'}>{s.paused ? <Play size={18} /> : <Pause size={18} />}</button>
+      <button className={icon} onClick={s.restart} aria-label="Restart the beat"><RotateCcw size={18} /></button>
+      <div className="mx-1 flex rounded-pill bg-raised p-1" role="group" aria-label="Speed">{seg(0.25, '0.25×')}{seg(1, '1×')}{seg(2, '2×')}</div>
+      <button className={icon} onClick={() => s.setHr(-6)} aria-label="Slower heart rate"><Minus size={18} /></button>
+      <span className="w-[72px] text-center text-[14px] font-semibold tabular-nums">{s.hr} bpm</span>
+      <button className={icon} onClick={() => s.setHr(6)} aria-label="Faster heart rate"><Plus size={18} /></button>
+      <button className={icon} onClick={s.toggleSound} aria-pressed={s.sound} aria-label={s.sound ? 'Sound off' : 'Sound on'}>{s.sound ? <Volume2 size={18} /> : <VolumeX size={18} />}</button>
+      <button className={icon} onClick={() => bus.emit({ type: 'resetView' })} aria-label="Reset view"><LocateFixed size={18} /></button>
+    </div>
+  );
+}
+
+function InfoCard() {
+  const msg = useApp((s) => s.msg); const mode = useApp((s) => s.mode);
+  return (
+    <div className="card pointer-events-auto p-6" aria-live="polite">
+      <AnimatePresence mode="wait">
+        <motion.div key={msg.t + msg.b} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.24 }}>
+          <p className="text-[12px] font-semibold text-ink-2">{mode === 'case' ? 'Training case' : 'Information'}</p>
+          <h2 className="mt-1 text-[20px] font-semibold leading-tight">{msg.t}</h2>
+          <p className="mt-2 text-[15px] leading-relaxed text-ink-strong">{msg.b}</p>
+        </motion.div>
+      </AnimatePresence>
+    </div>
+  );
+}
+
+export function SimScreen() {
+  return (
+    <div className="pointer-events-none absolute inset-0 z-10">
+      <Rail />
+      <div className="pointer-events-none absolute right-4 top-16 z-20 flex w-[380px] flex-col gap-4">
+        <InfoCard />
+      </div>
+      <div className="pointer-events-auto absolute bottom-24 right-4 z-20 w-[380px]"><Monitor /></div>
+      <PlaybackBar />
+    </div>
+  );
+}

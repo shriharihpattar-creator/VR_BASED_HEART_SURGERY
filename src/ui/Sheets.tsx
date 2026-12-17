@@ -1,0 +1,56 @@
+import { AnimatePresence, motion } from 'framer-motion';
+import { X } from 'lucide-react';
+import { useEffect } from 'react';
+import { useApp } from '../app/store';
+
+const KEYS: [string, string][] = [
+  ['Drag · scroll · right-drag', 'Turn the camera, zoom, move'],
+  ['Arrow keys', 'Turn the heart. Inside a chamber: previous or next chamber'],
+  ['X · C · E · B · L', 'X-ray · Slice · Electrical · Blood flow · Labels'],
+  ['W S · A D · Q E', 'In Slice: move the cut · turn it · tilt it'],
+  ['1 · 2 · 3 · 4', 'Go inside the right atrium · right ventricle · left atrium · left ventricle'],
+  ['T · O', 'Blood tour · back outside'],
+  ['Space · [ ] · + −', 'Pause · slower or faster speed · heart rate'],
+  ['M · R', 'Sound · reset the view'],
+  ['N · D · H', 'New training case · diagnose · hint'],
+  ['?', 'Show these shortcuts'],
+];
+
+const CREDITS: [string, string][] = [
+  ['Heart model', 'Built for CARDIOVERSE from code (signed-distance anatomy and marching cubes). Z-Anatomy (CC BY-SA 4.0) and BodyParts3D (CC BY 4.0) models arrive in phase 3.'],
+  ['3D engine', 'three.js (MIT), React Three Fiber, Drei and @react-three/xr by Poimandres (MIT).'],
+  ['Interface', 'React, Tailwind CSS, Framer Motion, Lucide icons (ISC), Inter typeface (SIL Open Font License).'],
+  ['Medical content', 'Simplified for education. Not a clinically validated training system.'],
+];
+
+export function Sheets() {
+  const { sheet, setSheet } = useApp();
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setSheet(null); };
+    window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey);
+  }, [setSheet]);
+  return (
+    <AnimatePresence>
+      {sheet && (
+        <motion.div className="fixed inset-0 z-40 flex items-center justify-center bg-ink/20 p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+          onClick={() => setSheet(null)}>
+          <motion.div role="dialog" aria-modal="true" aria-label={sheet === 'help' ? 'Shortcuts' : 'Credits'}
+            className="max-h-[85vh] w-full max-w-[640px] overflow-y-auto rounded-sheet bg-surface p-8 shadow-card"
+            initial={{ y: 24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 24, opacity: 0 }} transition={{ duration: 0.4, ease: [0, 0, 0.5, 1] }}
+            onClick={(e) => e.stopPropagation()}>
+            <div className="mb-5 flex items-center justify-between">
+              <h2 className="text-[28px] font-semibold">{sheet === 'help' ? 'Shortcuts' : 'Credits'}</h2>
+              <button className="flex h-10 w-10 items-center justify-center rounded-full bg-raised hover:bg-line" onClick={() => setSheet(null)} aria-label="Close"><X size={18} /></button>
+            </div>
+            <dl className="grid grid-cols-[minmax(0,180px)_minmax(0,1fr)] gap-x-6 gap-y-3 text-[15px]">
+              {(sheet === 'help' ? KEYS : CREDITS).map(([a, b]) => (
+                <div key={a} className="contents"><dt className="font-semibold">{a}</dt><dd className="text-ink-strong">{b}</dd></div>
+              ))}
+            </dl>
+            {sheet === 'help' && <p className="mt-6 text-[14px] text-ink-2">In VR: trigger presses buttons and selects, grip grabs the heart, both grips resize it.</p>}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}

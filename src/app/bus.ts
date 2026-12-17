@@ -1,0 +1,19 @@
+// Tiny command bus so React UI can ask the 3D scene to do things (go inside, reset view, slice moves).
+export type Command =
+  | { type: 'inside'; id: string }
+  | { type: 'outside' }
+  | { type: 'nextStop'; dir: 1 | -1 }
+  | { type: 'resetView' }
+  | { type: 'turn'; angle: number }
+  | { type: 'tilt'; angle: number }
+  | { type: 'zoom'; factor: number }
+  | { type: 'sliceFromCamera' }
+  | { type: 'sliceNudge'; move?: number; yaw?: number; pitch?: number }
+  | { type: 'flash'; color: string };
+
+type Listener = (c: Command) => void;
+const listeners = new Set<Listener>();
+export const bus = {
+  on(l: Listener) { listeners.add(l); return () => { listeners.delete(l); }; },
+  emit(c: Command) { listeners.forEach((l) => l(c)); },
+};

@@ -1,0 +1,64 @@
+import { useEffect, useMemo } from 'react';
+import { useThree } from '@react-three/fiber';
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { useApp } from '../app/store';
+
+/** Bright, calm lab: soft grey floor, silver pedestal, studio lights and a room reflection map. */
+export function Lab() {
+  const { gl, scene } = useThree();
+  const inside = useApp((s) => s.inside);
+
+  useEffect(() => {
+    const pmrem = new THREE.PMREMGenerator(gl);
+    const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = env;
+    scene.background = new THREE.Color('#f5f5f7');
+    return () => { env.dispose(); pmrem.dispose(); };
+  }, [gl, scene]);
+
+  useEffect(() => {
+    scene.environmentIntensity = inside ? 0.25 : 0.55;
+    scene.background = new THREE.Color(inside ? '#140608' : '#f5f5f7');
+  }, [inside, scene]);
+
+  const floorTex = useMemo(() => {
+    const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d')!;
+    const gr = g.createRadialGradient(256, 256, 10, 256, 256, 256);
+    gr.addColorStop(0, '#e8e8ed'); gr.addColorStop(0.7, '#efeff3'); gr.addColorStop(1, 'rgba(245,245,247,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 512, 512);
+    g.strokeStyle = 'rgba(110,110,115,0.12)'; g.lineWidth = 2;
+    for (let r = 48; r < 256; r += 48) { g.beginPath(); g.arc(256, 256, r, 0, 7); g.stroke(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  }, []);
+
+  return (
+    <group visible={!inside}>
+      <hemisphereLight args={['#ffffff', '#d8d0cc', 0.9]} />
+      <directionalLight position={[1.2, 3, 1.5]} intensity={2.4} color="#fff4ea" />
+      <directionalLight position={[-2, 1.5, -2.5]} intensity={1.1} color="#dfe8ff" />
+      <mesh rotation-x={-Math.PI / 2}>
+        <circleGeometry args={[3.2, 64]} />
+        <meshBasicMaterial map={floorTex} transparent />
+      </mesh>
+      <mesh position={[0, 0.45, -0.7]}>
+        <cylinderGeometry args={[0.16, 0.22, 0.9, 48]} />
+        <meshStandardMaterial color="#d2d2d7" metalness={0.6} roughness={0.25} />
+      </mesh>
+      <mesh position={[0, 0.905, -0.7]} rotation-x={Math.PI / 2}>
+        <torusGeometry args={[0.17, 0.005, 8, 64]} />
+        <meshStandardMaterial color="#b7b7bd" metalness={0.9} roughness={0.2} />
+      </mesh>
+    </group>
+  );
+}
+
+/** Head-mounted lamp so chamber walls are lit when the viewer is inside the heart. */
+export function HeadLamp() {
+  const { camera, scene } = useThree();
+  const inside = useApp((s) => s.inside);
+  const lamp = useMemo(() => new THREE.PointLight('#ffe6d8', 0, 0, 1.2), []);
+  useEffect(() => { camera.add(lamp); if (!camera.parent) scene.add(camera); return () => { camera.remove(lamp); }; }, [camera, lamp, scene]);
+  useEffect(() => { lamp.intensity = inside ? 6 : 0; }, [inside, lamp]);
+  return null;
+}
