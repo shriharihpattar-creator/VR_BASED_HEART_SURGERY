@@ -23,6 +23,8 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 | 1 · 2 · 3 · 4 · T · O | Inside right atrium · right ventricle · left atrium · left ventricle · blood tour · outside |
 | Space · [ ] · + − · M | Pause · speed · heart rate · sound |
 | N · D · H | Training case · diagnose · hint |
+| ↑ ↓ (Shift) · Alt + wheel | Procedure: push or pull the catheter (fine) |
+| ← → · Space · Enter · 1–4 | Procedure: turn the clip · hold an action · press an action · answer |
 
 ## What works now
 
@@ -35,8 +37,35 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
   veins, great vessels, baked ambient occlusion, epicardial fat, trabeculae; valves, flow paths and conduction measured on it.
 - One simulation clock drives contraction, valves, blood particles, ECG, heart sounds and the electrical wave.
 - Views: X-ray, slice with solid cut faces, electrical system, blood flow, labels, inside each chamber, blood tour.
-- Conditions: heart attack, hole in the heart, narrow aortic valve, atrial fibrillation, ventricular fibrillation.
-- Training cases with diagnosis, treatment and a score out of 100.
+- **8 conditions:** heart attack, hole in the heart, narrow aortic valve, leaky mitral valve, atrial fibrillation,
+  ventricular fibrillation, cardiac tamponade and complete heart block, each with its own heart picture, ECG, pressures and sounds.
+- **Complication training (phase 6).** A case gives a patient story; the rhythm name stays hidden. The student explores,
+  diagnoses (8 options), chooses the treatment and then performs it by hand on the beating heart:
+
+  | Condition | Treatment, performed step by step |
+  | --- | --- |
+  | Heart attack | Sheath in the leg artery → guidewire over the arch past the plaque → balloon stent centred on it → hold to inflate (~12 atm) → withdraw |
+  | Hole in the heart | Venous sheath → ICE probe → wire through the hole → occluder: open the left disc, pull back to the septum, open the right disc |
+  | Narrow aortic valve | Arterial sheath → wire across the valve → centre the TAVR valve in the annulus → hold to expand |
+  | Leaky mitral valve | Venous sheath → ICE → transseptal needle to the fossa ovalis and puncture → clip above the valve → turn the arms across the leak → catch both flaps → close |
+  | Atrial fibrillation | ICE finds the appendage clot → choose blood thinner first → pads → sync on → charge → shock |
+  | Ventricular fibrillation | Internal paddles on the right and left ventricles → 10–20 J → unsynchronised → charge → shock |
+  | Cardiac tamponade | Subxiphoid entry → needle into the fluid (not the heart) → hold to aspirate → leave the drain |
+  | Complete heart block | Venous sheath → leadless pacemaker through the tricuspid valve onto the septum → twist → tug test → release |
+
+  - An 18-piece instrument tray; every step needs the right instrument and the right target zone, and a wrong one gets a
+    short reason. Catheters follow centre-lines measured on the real heart and bend with every beat; a depth marker,
+    a millimetre read-out and a wall-contact meter guide each placement.
+  - Live **X-ray** (fluoroscopy-style, from the front) and **ICE ultrasound** (a cut through the heart from the probe in the
+    right atrium, with a colour jet for leaks) images.
+  - **Tool-caused complications, and recovery:** pushing through the wall → tamponade → drain it; a TAVR valve set too high
+    → blocked coronary (ST elevation) → reposition; too low → heart block → temporary pacing; an unsynchronised shock →
+    VF → defibrillate; shocking with a clot in the appendage → stroke warning; over-inflating a balloon → torn artery.
+  - **Learn / Practice / Exam:** Learn lights up every target and the needed instrument (hints free); Practice gives hints
+    on request for 8 points each; Exam has no hints, a timer, and reveals the condition only in the debrief.
+  - **Debrief:** score out of 100, the condition and the reasoning, your diagnosis and treatment, and a timed list of
+    every action. Every attempt is saved in the browser (IndexedDB) and can be exported as CSV.
+  - Any procedure can also be practised directly from *Practise a procedure*.
 - **Accurate vital signs.** The monitor shows ECG lead II, an arterial pressure (ABP) trace and a pulse-oximeter (pleth) trace.
   Every number is *measured from the simulated waveforms*, like a real bedside monitor:
   - Each beat is timed in real seconds from the heart rate: PR 120–200 ms, QRS 80 ms, QT by Bazett (QTc 400 ms),
@@ -56,15 +85,25 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
   right stick; 0.3-second fades on every jump; vibration on grab, on button presses and on each heartbeat while holding
   the heart. Point and pull the trigger on any part for a floating details card.
   Buttons: right **A** body ↔ heart, **B** close card; left **X** skin, **Y** blood flow.
+- **Procedures in VR:** the panel turns into the procedure panel (step, live read-out, instrument tray, the step's controls);
+  point and pull the trigger (or pinch) on the heart's target zones; push the left thumbstick forward or back to move the
+  catheter (Push and Pull buttons for hands); the left controller vibrates on wall contact. The X-ray and ICE images float
+  above the monitor.
+- Not built yet from the device list: the Watchman plug and pulsed field ablation catheter as hands-on procedures, and the
+  open-surgery repairs (patch, valve suturing) with forceps, scissors and needle holder; those tools are in the tray and
+  explain themselves, but no case needs them yet.
 
 ## Develop
 
 ```bash
 npm install
 npm run dev      # local server; shows Meta's Quest emulator when no headset is present
-npm test         # engine and vital-sign unit tests
-python3 tests/vr_emulator.py   # with `npx vite preview` running: enter VR, grab, two-hand resize, panel press,
-                               # teleport and snap-turn in Meta's WebXR emulator (IWER, Quest 3 profile)
+npm test         # engine, vital-sign and procedure unit tests (all 8 treatments end to end, each complication)
+# with `npx vite preview --port 4173` running:
+python3 tests/vr_emulator.py /tmp            # enter VR, grab, resize, panel press, teleport, snap-turn (IWER, Quest 3)
+python3 tests/e2e_procedures.py /tmp         # all 8 treatments with the mouse in the browser
+python3 tests/vr_procedures.py /tmp controller   # all 8 treatments with emulated Quest controllers
+python3 tests/vr_procedures.py /tmp hand stent   # with emulated hands (pinch)
 npm run build    # production build in dist/
 ```
 
@@ -74,13 +113,15 @@ In the repository settings, **Pages → Source** must be set to **GitHub Actions
 ## Architecture
 
 ```text
-src/engine/   beat clock, physiology, ECG, blood speed, conditions, audio (no React)
+src/engine/   beat clock, physiology, haemodynamics, ECG, conditions and cases, audio (no React)
+src/procedures/ routes and targets measured on the heart (geometry), the 8 procedures and instruments (defs),
+              the step runner with complications (runtime), 3D instruments (ProcScene), X-ray and ICE images (Imaging)
 src/heart/    HeartSim (three.js scene: mesh, shaders, valves, particles, slice), HeartView, Lab
 src/body/     BodyScene (layers, picking, VesselSystem with blood flow), BodyView, loaders
 src/data/     curated anatomy notes (how it works, when it goes wrong)
 src/ui/       start screen, simulation screen, monitor, sheets, shortcuts
 src/vr/       XR store and VR entry
-src/app/      zustand store and command bus
+src/app/      zustand store (case flow, modes, scoring), attempts (IndexedDB, CSV), command bus
 public/models heart mesh, body layers, vessel centre-lines, descriptions
 tools/        za_export.py (Blender bpy export from Z-Anatomy), build_body.py, build_real_heart.py
 ```

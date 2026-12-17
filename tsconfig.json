@@ -9,7 +9,7 @@
     "noUnusedLocals": true,
     "noUnusedParameters": false,
     "skipLibCheck": true,
-    "types": ["vite/client"],
+    "types": ["vite/client", "node"],
     "noEmit": true,
     "isolatedModules": true,
     "allowImportingTsExtensions": false,

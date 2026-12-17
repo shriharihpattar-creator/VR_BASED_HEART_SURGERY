@@ -11,7 +11,15 @@ import type { CoronaryInfo, HeartData, MeshInfo } from './types';
 const V3 = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
 
 export interface SimView { xray: boolean; slice: boolean; elec: boolean; flow: boolean; labels: boolean }
-export interface SimInputs { view: SimView; inside: string | null; cond: ConditionId; treated: boolean; stentProgress: number }
+export interface SimInputs {
+  view: SimView; inside: string | null; cond: ConditionId; treated: boolean; stentProgress: number;
+  /** Pericardial fluid 0..1 (tamponade). */
+  fluid: number;
+  /** Appendage clot dissolved by blood thinner. */
+  clotGone: boolean;
+  /** Treatment device used (an occluder replaces the surgical patch). */
+  device: string | null;
+}
 
 /* ------------------------------------------------------------------ shaders */
 const GLSL_COMMON = /* glsl */`
@@ -92,6 +100,10 @@ export class HeartSim {
   private matLeafNew!: THREE.MeshStandardMaterial;
   private vsdPatch!: THREE.Mesh;
   private clot!: THREE.Mesh;
+  private fluidShell!: THREE.Mesh;
+  private matFluid!: THREE.ShaderMaterial;
+  /** Back-flow jets: shown in the 3D view (index 0) and in the ICE colour image (index 1, layer 5 only). */
+  private jets: Record<'mr' | 'vsd', THREE.Mesh[]> = { mr: [], vsd: [] };
   private elecGroup = new THREE.Group();
   private flow!: FlowSystem;
   private labelGroup = new THREE.Group();
@@ -123,12 +135,16 @@ export class HeartSim {
     this.flow = new FlowSystem(D);
     this.heart.add(this.flow.points);
     this.buildLabels();
+    this.buildJets();
+    // imaging layers: 3 = tissue for the X-ray and ICE insets
+    this.mainMesh.layers.enable(3); this.corGroup.traverse((o) => o.layers.enable(3));
+    for (const v of Object.values(this.valves)) v.mesh.layers.enable(3);
   }
 
   setHome() { this.root.position.copy(this.HOME.p); this.root.quaternion.copy(this.HOME.q); this.root.scale.setScalar(this.HOME.s); }
 
   /* -------------------------------------------------------------- materials */
-  private patch<M extends THREE.Material>(mat: M, kind: 'heart' | 'plain', extra: Uniforms = {}): M {
+  patch<M extends THREE.Material>(mat: M, kind: 'heart' | 'plain', extra: Uniforms = {}): M {
     const U = this.U;
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U, extra);
@@ -341,6 +357,45 @@ export class HeartSim {
     this.clot.position.copy(V3(this.D.clot)); this.clot.scale.set(1.2, 0.8, 1); this.clot.visible = false; this.heart.add(this.clot);
   }
 
+  /* ----------------------------------------------------- jets and effusion */
+  private buildJets() {
+    const mk = (c: number[], dir: THREE.Vector3, r: number, len: number) => {
+      const out: THREE.Mesh[] = [];
+      for (const ice of [false, true]) {
+        const g = new THREE.ConeGeometry(r, len, 20, 1, true); g.translate(0, -len / 2, 0); g.rotateX(Math.PI); // apex at the origin, opening along +Y
+        const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: ice ? 0xff8a00 : 0xff9f0a, transparent: true, opacity: ice ? 0.85 : 0.42, depthWrite: false, side: THREE.DoubleSide, blending: ice ? THREE.NormalBlending : THREE.AdditiveBlending }));
+        m.position.copy(V3(c)); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+        m.renderOrder = 30; m.visible = false; m.raycast = () => {};
+        if (ice) m.layers.set(5);
+        this.heart.add(m); out.push(m);
+      }
+      return out;
+    };
+    const mv = this.D.valves.mitral;
+    this.jets.mr = mk(mv.c, V3(mv.n).negate(), mv.r * 0.55, mv.r * 2.2);
+    this.jets.vsd = mk(this.D.vsd.c, V3(this.D.vsd.n), this.D.vsd.r * 1.1, this.D.vsd.r * 5);
+    this.matFluid = new THREE.ShaderMaterial({
+      uniforms: { ...(this.U as THREE.ShaderMaterial['uniforms']), uPush: { value: 0 } }, transparent: true, depthWrite: false, clipping: true,
+      vertexShader: GLSL_COMMON + GLSL_DEFORM + `attribute vec4 aAttr; uniform float uPush; varying vec4 vAttr; varying vec3 vN, vV;
+        #include <clipping_planes_pars_vertex>
+        void main(){ vec3 transformed = deform(position, aAttr.w/255.) + normal*uPush; vAttr = aAttr;
+          vec4 mvPosition = modelViewMatrix*vec4(transformed,1.); vN = normalize(normalMatrix*normal); vV = -mvPosition.xyz;
+          gl_Position = projectionMatrix*mvPosition;
+          #include <clipping_planes_vertex>
+        }`,
+      fragmentShader: `varying vec4 vAttr; varying vec3 vN, vV;
+        #include <clipping_planes_pars_fragment>
+        void main(){
+          #include <clipping_planes_fragment>
+          if (vAttr.y > 127.5 || vAttr.x > 3.5) discard;
+          float fr = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 1.6);
+          gl_FragColor = vec4(vec3(0.93,0.82,0.52)*(0.7+0.4*fr), 0.18 + 0.45*fr);
+        }`,
+    });
+    this.fluidShell = new THREE.Mesh(this.geoN, this.matFluid); this.fluidShell.renderOrder = 9; this.fluidShell.visible = false;
+    this.fluidShell.raycast = () => {}; this.heart.add(this.fluidShell);
+  }
+
   /* ------------------------------------------------------------ conduction */
   private buildConduction() {
     this.heart.add(this.elecGroup); this.elecGroup.visible = false;
@@ -388,7 +443,7 @@ export class HeartSim {
 
   /** Apply view/condition changes (cheap to call every frame; only acts on change). */
   apply(st: SimInputs) {
-    const key = JSON.stringify([st.view, st.inside, st.cond, st.treated]);
+    const key = JSON.stringify([st.view, st.inside, st.cond, st.treated, st.clotGone, st.device]);
     if (key === this.stateKey) return;
     this.stateKey = key;
     const v = st.view, sl = v.slice && !st.inside, seeIn = v.xray || sl || !!st.inside;
@@ -406,8 +461,9 @@ export class HeartSim {
     this.matIsch.color.set(c === 'mi' && !fixed ? 0x4a1a1a : 0x9a1410);
     this.valves.aortic.mesh.material = c === 'as' ? (fixed ? this.matLeafNew : this.matLeafCalc) : this.matLeaf;
     const g = c === 'vsd' ? this.geoV : this.geoN; for (const m of this.meshes) m.geometry = g;
-    this.vsdPatch.visible = c === 'vsd' && fixed;
-    this.clot.visible = c === 'af' && !fixed;
+    this.vsdPatch.visible = c === 'vsd' && fixed && st.device !== 'occluder';
+    this.clot.visible = c === 'af' && !fixed && !st.clotGone;
+    this.matFluid.clippingPlanes = sl ? [this.slicePlane] : null; this.matFluid.needsUpdate = true;
   }
 
   /** Per-frame update. dt is simulation time (0 while paused, scaled by speed). */
@@ -426,6 +482,17 @@ export class HeartSim {
     this.updateValve(this.valves.aortic, o.aorticOpen);
     this.updateValve(this.valves.pulmonary, o.pulmonaryOpen);
     this.updateChordae();
+    // tamponade fluid around the heart, and the back-flow jets while the ventricles squeeze
+    this.fluidShell.visible = st.fluid > 0.02;
+    (this.matFluid.uniforms.uPush as Uniform<number>).value = (0.012 + 0.07 * st.fluid);
+    const seeIn = st.view.xray || (st.view.slice && !st.inside) || !!st.inside;
+    const squeeze = Math.max(0, o.cv) * (1 - o.mitralOpen * 0.6);
+    const jetOn = { mr: st.cond === 'mr' && !st.treated, vsd: st.cond === 'vsd' && !st.treated };
+    for (const k of ['mr', 'vsd'] as const) {
+      const [main, ice] = this.jets[k]; const on = jetOn[k] && squeeze > 0.12;
+      main.visible = on && seeIn; ice.visible = on;
+      const sy = 0.35 + 0.65 * Math.min(1, squeeze); main.scale.set(1, sy, 1); ice.scale.set(1, sy, 1);
+    }
     if (this.flow.points.visible) this.flow.update(dt, o, st);
     this.flow.material.uniforms.uSize.value = (st.inside ? 0.003 : 0.013) * this.root.scale.x;
     this.flow.material.uniforms.uNear.value = st.inside ? 1.0 : 0;

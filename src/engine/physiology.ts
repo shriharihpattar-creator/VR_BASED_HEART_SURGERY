@@ -93,7 +93,8 @@ export class BeatClock {
     this.t = 0; this.ph = 0; this.prevPh = 0; this.T = this.beatLength(s, rate); this.timing = beatTiming(this.T, effective(s));
   }
 
-  step(dtReal: number, s: HeartState, rate = s.hr): BeatOutputs {
+  /** atrialRate > 0 means the atria beat on their own (complete heart block). */
+  step(dtReal: number, s: HeartState, rate = s.hr, atrialRate = 0): BeatOutputs {
     const dt = s.paused ? 0 : dtReal * s.speed;
     const events: BeatEvent[] = [];
     const c = effective(s);
@@ -118,14 +119,15 @@ export class BeatClock {
     this.prevPh = this.ph; this.ph = mechPhase(t, b);
     const ph = this.ph;
     const avOpen = vf ? 0.6 : 1 - bump(ph, 0.135, 0.16, 0.48, 0.53);
+    const pa = atrialRate > 0 ? ((this.simTime * atrialRate) / 60) % 1 : -1; // independent atrial phase
     const slOpen = vf ? 0.05 : bump(ph, 0.185, 0.23, 0.42, 0.47);
     const tc = t < b.q0 ? (t / b.q0) * 0.17 : 0.17 + (t - b.q0);
     return {
       ph, prevPh: this.prevPh, T: this.T, t,
       cv: vf ? 0.08 : bump(ph, 0.15, 0.27, 0.38, 0.5),
-      ca: af || vf ? 0 : bump(ph, 0.01, 0.06, 0.08, 0.14),
+      ca: af || vf ? 0 : pa >= 0 ? bump(pa, 0.01, 0.07, 0.1, 0.17) : bump(ph, 0.01, 0.06, 0.08, 0.14),
       qv: vf ? 1 : 0, qa: af ? 0.8 : 0, afib: af ? 1 : 0, vfib: vf ? 1 : 0,
-      avOpen, tricuspidOpen: avOpen, mitralOpen: avOpen,
+      avOpen, tricuspidOpen: avOpen, mitralOpen: c === 'mr' ? Math.max(avOpen, 0.3) : avOpen,
       aorticOpen: slOpen * (c === 'as' ? 0.3 : 1), pulmonaryOpen: slOpen,
       tc, tEj: t >= b.tSLo ? t - b.tSLo : t + (this.rr.length ? this.rr[this.rr.length - 1] : this.T) - b.tSLo,
       timing: b, simTime: this.simTime, beats: this.beats, events,

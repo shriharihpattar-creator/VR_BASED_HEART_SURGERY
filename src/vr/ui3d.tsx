@@ -28,8 +28,10 @@ function wrap(g: CanvasRenderingContext2D, text: string, maxW: number) {
   return out;
 }
 
-export function Button3D({ label, active = false, primary = false, w = 0.15, h = 0.046, position, onPress, name }: {
-  label: string; active?: boolean; primary?: boolean; w?: number; h?: number; position: [number, number, number]; onPress: () => void; name?: string;
+export function Button3D({ label, active = false, primary = false, w = 0.15, h = 0.046, position, onPress, onHold, name }: {
+  label: string; active?: boolean; primary?: boolean; w?: number; h?: number; position: [number, number, number]; onPress?: () => void;
+  /** Act while held (true on press, false on release or when the pointer leaves). */
+  onHold?: (on: boolean) => void; name?: string;
 }) {
   const [hover, setHover] = useState(false);
   const { c, t } = useMemo(() => makeTex(w, h), [w, h]);
@@ -46,15 +48,19 @@ export function Button3D({ label, active = false, primary = false, w = 0.15, h =
   }, [c, t, label, active, primary, hover]);
   // press on release over the button (no click time limit, so a slow trigger pull still works)
   const down = useRef(new Set<number>());
-  const onDown = (e: ThreeEvent<PointerEvent>) => { e.stopPropagation(); down.current.add(e.pointerId); };
+  const onDown = (e: ThreeEvent<PointerEvent>) => {
+    e.stopPropagation(); down.current.add(e.pointerId);
+    if (onHold) { pulse(handOf(e), 0.3, 20); vrLog('hold ' + label); onHold(true); }
+  };
   const onUp = (e: ThreeEvent<PointerEvent>) => {
     e.stopPropagation(); if (!down.current.delete(e.pointerId)) return;
-    pulse(handOf(e), 0.35, 25); vrLog('press ' + label); onPress();
+    if (onHold) { vrLog('release ' + label); onHold(false); return; }
+    pulse(handOf(e), 0.35, 25); vrLog('press ' + label); onPress?.();
   };
   return (
     <mesh position={position} name={name ?? 'vr-button:' + label} userData={{ vrButton: label }} renderOrder={1101} raycast={shownRaycast}
       onPointerOver={(e) => { e.stopPropagation(); setHover(true); vrLog('over ' + label + ' ' + e.pointerType); }}
-      onPointerOut={(e) => { setHover(false); down.current.delete(e.pointerId); vrLog('out ' + label + ' ' + e.pointerType); }}
+      onPointerOut={(e) => { setHover(false); if (down.current.delete(e.pointerId) && onHold) onHold(false); vrLog('out ' + label + ' ' + e.pointerType); }}
       onPointerDown={onDown} onPointerUp={onUp} onClick={(e) => e.stopPropagation()}>
       <planeGeometry args={[w, h]} />
       <meshBasicMaterial map={t} transparent toneMapped={false} depthWrite={false} depthTest={false} />
@@ -83,8 +89,8 @@ export function Panel3D({ w, h, title, body, children, position, eyebrow }: {
   }, [c, t, title, body, eyebrow]);
   return (
     <group position={position}>
-      <mesh position={[0, 0, -0.002]} userData={{ vrPanel: true }} renderOrder={1100} raycast={shownRaycast} onClick={(e) => e.stopPropagation()}
-        onPointerOver={(e) => vrLog('panel over ' + e.pointerType)}>
+      <mesh position={[0, 0, -0.002]} userData={{ vrPanel: true }} renderOrder={position ? 1100.5 : 1100} raycast={shownRaycast} onClick={(e) => e.stopPropagation()}
+        onPointerOver={(e) => vrLog('panel over ' + e.pointerType + ' ' + (title ?? eyebrow ?? ''))}>
         <planeGeometry args={[w, h]} />
         <meshBasicMaterial map={t} transparent toneMapped={false} depthWrite={false} depthTest={false} />
       </mesh>

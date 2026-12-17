@@ -22,15 +22,37 @@ export interface HemoParams {
   sao2: number;       // arterial oxygen saturation when the circulation is working (%)
   ava: number;        // aortic valve area (cm²)
   skew: number;       // >1 = slow, late-peaking ejection (aortic stenosis)
+  regurg: number;     // fraction of each LV stroke going back into the LA (mitral regurgitation)
+  pulsus: number;     // fall in stroke volume on breathing in (tamponade)
 }
 
-export function hemoParams(cond: ConditionId, miLevel: number): HemoParams {
-  const p: HemoParams = { contract: 1, edv0: 120, ef0: 0.6, shunt: 0, kick: 1, svr: 17.4, comp: 1.45, cvp: 4, sao2: 98, ava: 3.2, skew: 0.8 };
+/** Problems that can sit on top of the condition (some are caused by the student's tools). */
+export interface Overlays {
+  fluid: number;      // pericardial fluid 0..1 (tamponade)
+  coronary: boolean;  // a coronary opening blocked (e.g. a TAVR valve set too high)
+  block: boolean;     // complete heart block (e.g. a device pressing on the conduction path)
+  paced: boolean;     // a pacemaker is driving the ventricles
+}
+export const NO_OVERLAYS: Overlays = { fluid: 0, coronary: false, block: false, paced: false };
+
+export function hemoParams(cond: ConditionId, miLevel: number, ov: Overlays = NO_OVERLAYS): HemoParams {
+  let p = baseParams(cond, miLevel);
+  if (ov.fluid > 0) p = { ...p, edv0: p.edv0 * (1 - 0.5 * ov.fluid), cvp: p.cvp + 13 * ov.fluid, pulsus: Math.max(p.pulsus, 0.14 * ov.fluid), sao2: Math.min(p.sao2, 97) };
+  if (ov.coronary) p = { ...p, contract: p.contract * 0.62, cvp: p.cvp + 4 };
+  if (ov.block && !ov.paced) p = { ...p, kick: Math.min(p.kick, 0.3) };
+  return p;
+}
+
+function baseParams(cond: ConditionId, miLevel: number): HemoParams {
+  const p: HemoParams = { contract: 1, edv0: 120, ef0: 0.6, shunt: 0, kick: 1, svr: 17.4, comp: 1.45, cvp: 4, sao2: 98, ava: 3.2, skew: 0.8, regurg: 0, pulsus: 0 };
   switch (cond) {
     case 'mi': return { ...p, contract: 1 - 0.4 * miLevel, edv0: 120 + 18 * miLevel, cvp: 4 + 6 * miLevel, sao2: 98 - 4 * miLevel };
     case 'vsd': return { ...p, edv0: 150, shunt: 0.42, cvp: 6, sao2: 97 };
     case 'as': return { ...p, ef0: 0.5, ava: 0.75, skew: 1.65, sao2: 97 };
     case 'af': return { ...p, kick: 0, sao2: 97 };
+    case 'mr': return { ...p, edv0: 165, ef0: 0.68, regurg: 0.45, cvp: 7, sao2: 94 };
+    case 'tamp': return { ...p, sao2: 97 };            // the fluid itself comes in through the overlays
+    case 'chb': return { ...p, kick: 0.3 };
     case 'vf': return { ...p, contract: 0, cvp: 7, sao2: 97 };
     default: return p;
   }
@@ -43,6 +65,8 @@ export interface Vitals {
   spo2: number | null;        // null when the oximeter has no pulsatile signal
   co: number; sv: number; ef: number; edv: number;
   lvsp: number;               // peak left-ventricular pressure (mmHg)
+  rf: number;                 // regurgitant fraction (mitral)
+  cvp: number;                // central venous pressure (mmHg)
   gradient: number;           // peak aortic-valve gradient (mmHg)
   qpqs: number;               // pulmonary : systemic flow ratio
 }
@@ -63,17 +87,21 @@ export class Hemo {
   private coAvg = 5.2;
   par: HemoParams = hemoParams('normal', 0);
 
+  ov: Overlays = { ...NO_OVERLAYS };
+
   /** Ventricular rate the clock should use next (bpm). */
   rate(s: HeartState, cond: ConditionId): number {
     const up = Math.max(0, this.symp);
+    if (this.ov.paced) return clamp(s.hr, 50, 130);                       // the pacemaker sets the rate
+    if (cond === 'chb' || this.ov.block) return clamp(38 + 6 * up, 30, 48); // slow ventricular escape rhythm
     if (cond === 'af') return clamp(Math.max(s.hr, 72) * 1.55 + 18 * up, 90, 175);
     // a sick heart is driven faster by the baroreflex; a healthy one keeps the rate the student sets
-    const comp = cond === 'mi' || cond === 'vsd' || cond === 'as' ? 32 * up : 0;
-    return clamp(s.hr + comp, 30, 200);
+    const sick = cond === 'mi' || cond === 'vsd' || cond === 'as' || cond === 'mr' || cond === 'tamp' || this.ov.fluid > 0.05 || this.ov.coronary;
+    return clamp(s.hr + (sick ? 38 * up : 0), 30, 200);
   }
 
-  /** Called when a new beat starts. */
-  onBeat(prevT: number, prevTiming: BeatTiming, b: BeatTiming, cond: ConditionId) {
+  /** Called when a new beat starts. tSim drives breathing (pulsus paradoxus in tamponade). */
+  onBeat(prevT: number, prevTiming: BeatTiming, b: BeatTiming, cond: ConditionId, tSim = 0) {
     // close the measurement window of the beat that just ended
     if (this.wN > 0) {
       this.hist.push({ sbp: this.wMax, dbp: this.wMin, map: this.wSum / this.wN, qpk: this.qPk });
@@ -89,13 +117,16 @@ export class Hemo {
     const after = clamp(1 - 0.0035 * (this.mapAvg - MAP_SET), 0.75, 1.15);
     const contr = p.contract * (1 + 0.1 * Math.max(0, this.symp));
     this.ef = cond === 'vf' ? 0 : clamp(p.ef0 * contr * after, 0.08, 0.8);
-    this.lvSV = this.edv * this.ef;
+    // breathing in lowers left-ventricular filling a little; a lot when the heart is squeezed (pulsus paradoxus)
+    const insp = 0.5 + 0.5 * Math.sin((2 * Math.PI * tSim) / 4.5);
+    this.lvSV = this.edv * this.ef * (1 - (0.02 + p.pulsus) * insp);
     // the heart can only pump what returns to it: venous return rises a little at fast rates (Guyton),
     // so pacing faster raises cardiac output only modestly while stroke volume falls
     const hr = 60 / b.T;
     const vrVol = 86.4 * (1 + 0.25 * Math.tanh((hr - 72) / 60)) * b.T;
-    this.sysSV = Math.min(this.lvSV * (1 - p.shunt), vrVol);
-    this.lvSV = this.sysSV / (1 - p.shunt);
+    const fwd = (1 - p.shunt) * (1 - p.regurg);
+    this.sysSV = Math.min(this.lvSV * fwd, vrVol);
+    this.lvSV = this.sysSV / fwd;
     if (this.ef > 0) this.edv = Math.min(this.edv, this.lvSV / this.ef + 0.0001);
     // ejection-flow shape normalisation
     this.skew = p.skew; let s = 0; const N = 48;
@@ -146,6 +177,7 @@ export class Hemo {
       co: hr ? (this.sysSV * hr) / 1000 : 0, sv: this.sysSV, ef: this.ef, edv: this.edv,
       lvsp: pulse ? sbp + gradient : map, gradient: pulse ? gradient : 0,
       qpqs: this.par.shunt > 0 ? 1 / (1 - this.par.shunt) : 1,
+      rf: this.par.regurg, cvp: this.par.cvp,
     };
   }
 }

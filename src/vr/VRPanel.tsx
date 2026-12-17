@@ -5,10 +5,16 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { useApp } from '../app/store';
 import { bus } from '../app/bus';
-import { CONDITIONS, DIAGNOSES, TREATMENTS, type ConditionId } from '../engine/conditions';
+import { CONDITIONS, DIAGNOSES, TREATMENTS, type ConditionId, type TreatmentId } from '../engine/conditions';
 import { LAYER_LABELS } from '../body/BodyScene';
 import { monitorCanvas } from '../ui/Monitor';
 import { Button3D, Panel3D, grid } from './ui3d';
+import { TOOLS, lower, TRAY } from '../procedures/defs';
+import { session } from '../procedures/session';
+import { imaging } from '../procedures/Imaging';
+
+const SHORT: Record<TreatmentId, string> = { stent: 'Stent', occluder: 'Occluder', tavr: 'TAVR', clip: 'Mitral clip', cardioversion: 'Cardioversion', defib: 'Defibrillation', drain: 'Pericardial drain', pacemaker: 'Pacemaker' };
+const TOOL_SHORT: Partial<Record<string, string>> = { needle: 'Drain needle', needleHolder: 'Needle holder', pacingWire: 'Pacing wire', transseptal: 'Transseptal', leadless: 'Leadless pacer', pads: 'Pads' };
 
 type Tab = 'view' | 'inside' | 'condition' | 'training';
 const PW = 0.58, PH = 0.56;
@@ -38,7 +44,7 @@ function useTagAlong(offsetYaw: number, dist: number, drop: number) {
 export function VRPanel() {
   const s = useApp();
   const [tab, setTab] = useState<Tab>('view');
-  const ref = useTagAlong(0.55, 0.7, 0.26);
+  const ref = useTagAlong(0.64, 0.7, 0.26);
   const cw = 0.168, ch = 0.046, x0 = -PW / 2 + 0.022, top = PH / 2 - 0.118;
 
   const items: { label: string; on?: boolean; primary?: boolean; act: () => void }[] = [];
@@ -60,18 +66,22 @@ export function VRPanel() {
   } else if (tab === 'condition') {
     for (const c of Object.keys(CONDITIONS) as ConditionId[]) items.push({ label: CONDITIONS[c].short, on: s.cond === c && s.mode === 'explore', act: () => s.setCond(c) });
   } else {
-    if (!s.cs) items.push({ label: 'Start a case', primary: true, act: s.startCase });
-    else {
-      if (s.cs.stage === 'explore') items.push({ label: 'Diagnose', primary: true, act: s.openDiagnosis }, { label: 'Hint', act: s.hint });
+    if (!s.cs) {
+      items.push({ label: 'Learn case', primary: true, act: () => s.startCase('learn') }, { label: 'Practice case', primary: true, act: () => s.startCase('practice') }, { label: 'Exam case', primary: true, act: () => s.startCase('exam') });
+      for (const [id] of TREATMENTS) items.push({ label: SHORT[id], act: () => s.practise(id) });
+    } else {
+      if (s.cs.stage === 'explore') { items.push({ label: 'Diagnose', primary: true, act: s.openDiagnosis }); if (s.cs.tm !== 'exam') items.push({ label: 'Hint', act: s.hint }); }
       if (s.cs.stage === 'diag') for (const [id, l] of DIAGNOSES) items.push({ label: l, act: () => s.diagnose(id) });
-      if (s.cs.stage === 'treat') for (const [id, l] of TREATMENTS) items.push({ label: l, act: () => s.treat(id) });
-      if (s.cs.stage === 'done') items.push({ label: 'Next case', primary: true, act: s.startCase });
+      if (s.cs.stage === 'treat') for (const [id] of TREATMENTS) items.push({ label: SHORT[id], act: () => s.treat(id) });
+      if (s.cs.stage === 'done') items.push({ label: 'Next case', primary: true, act: () => s.startCase(s.cs!.tm) }, { label: 'Same again', act: () => (s.cs!.direct ? s.practise(s.cs!.treatment!) : s.startCase(s.cs!.tm, s.cs!.k)) });
       items.push({ label: 'Exit training', act: s.exitCase });
     }
   }
   const pos = grid(items.length, 3, cw, ch, x0, top - (s.space === 'heart' ? 0.062 : 0));
   const tabs: [Tab, string][] = [['view', 'View'], ['inside', 'Go inside'], ['condition', 'Condition'], ['training', 'Training']];
   const msgY = -PH / 2 + 0.085;
+  if (s.proc && s.cs?.stage === 'proc') return <group ref={ref} name="vr-panel"><VRProcPanel /></group>;
+  const done = s.cs?.stage === 'done' ? s.cs : null;
 
   return (
     <group ref={ref} name="vr-panel">
@@ -80,8 +90,64 @@ export function VRPanel() {
           <Button3D key={tabs[i][0]} label={tabs[i][1]} active={tab === tabs[i][0]} w={0.124} h={0.042} position={p} onPress={() => setTab(tabs[i][0])} />
         ))}
         {items.map((it, i) => <Button3D key={tab + it.label} label={it.label} active={!!it.on} primary={!!it.primary} w={cw} h={ch} position={pos[i]} onPress={it.act} />)}
-        <Panel3D w={PW - 0.04} h={0.13} position={[0, msgY, 0.001]} eyebrow={s.msg.t} body={s.msg.b} />
+        <Panel3D w={PW - 0.04} h={0.13} position={[0, msgY, 0.001]} eyebrow={done ? `Debrief · score ${done.score}/100` : s.msg.t}
+          body={done ? `${done.solved ? 'Patient treated.' : 'Not solved.'} The patient had ${CONDITIONS[done.k].name[0].toLowerCase() + CONDITIONS[done.k].name.slice(1)}. Wrong diagnoses ${done.wrongD}, wrong treatments ${done.wrongT}, wrong actions ${session.run?.wrong ?? 0}, complications ${session.run?.complications ?? 0}, ${Math.round(done.total ?? 0)} s. ${done.events.filter((e) => e.kind !== 'info').slice(-3).map((e) => e.text).join(' ')}` : s.msg.b} />
       </Panel3D>
+    </group>
+  );
+}
+
+/** Procedure layout: step, live readout, instrument tray, the step's controls and feedback. */
+function VRProcPanel() {
+  const p = useApp((st) => st.proc)!; const cs = useApp((st) => st.cs)!; const msg = useApp((st) => st.msg);
+  const a = useApp.getState();
+  const W = 0.68, H = 0.74, x0 = -W / 2 + 0.02, top = H / 2 - 0.07;
+  const TW = (W - 0.04 - 5 * 0.006) / 6;
+  const tools = grid(TRAY.length, 6, TW, 0.04, x0, top - 0.165, 0.006);
+  const acts: { label: string; primary?: boolean; on?: boolean; act?: () => void; hold?: (on: boolean) => void }[] = [];
+  const mv = (d: number, slow = false) => (on: boolean) => { session.input.dir = on ? d : 0; session.input.slow = slow; };
+  if (!p.done) {
+    if (p.moving && p.kind !== 'choice') acts.push({ label: 'Push', hold: mv(1) }, { label: 'Pull', hold: mv(-1) }, { label: 'Fine +', hold: mv(1, true) }, { label: 'Fine −', hold: mv(-1, true) });
+    if (p.kind === 'rotate') acts.push({ label: 'Turn ◀', hold: (on) => { session.input.turn = on ? -1 : 0; } }, { label: 'Turn ▶', hold: (on) => { session.input.turn = on ? 1 : 0; } }, { label: p.label ?? 'Confirm', primary: true, act: a.pressAction });
+    if (p.kind === 'hold') acts.push({ label: p.label ?? 'Hold', primary: true, hold: (on) => a.holdAction(on) });
+    if (p.kind === 'press') acts.push({ label: p.label ?? 'Press', primary: true, act: a.pressAction });
+    if (p.kind === 'choice') for (const o of p.options) acts.push({ label: o.label, act: () => a.chooseOption(o.id) });
+  }
+  if (cs.tm !== 'exam' && !p.done) acts.push({ label: cs.tm === 'learn' ? 'Show me' : 'Hint (−8)', act: a.hint });
+  acts.push({ label: 'Stop', act: a.exitCase });
+  const choice = p.kind === 'choice';
+  const AW = (W - 0.04 - 2 * 0.008) / 3;
+  const actPos = grid(acts.length, choice ? 1 : 3, choice ? W - 0.04 : AW, 0.044, x0, top - 0.325, 0.008);
+  const need = p.tool && p.held !== p.tool ? `Take the ${lower(TOOLS[p.tool].name)} from the tray. ` : '';
+  const off = p.offMm == null ? '' : Math.abs(p.offMm) <= (p.tol ?? 0) ? 'On the mark. ' : p.offMm < 0 ? `${Math.abs(p.offMm).toFixed(1)} mm short: push. ` : `${p.offMm.toFixed(1)} mm past: pull back. `;
+  const live = `${off}${p.force > 0.05 ? `Wall contact ${Math.round(p.force * 10) * 10} %. ` : ''}${p.gauge ? p.gauge.label : ''}${p.angle != null ? `Arms ${Math.abs(Math.round(p.angle / 2) * 2)}° off the leak.` : ''}`;
+  return (
+    <Panel3D w={W} h={H} eyebrow={`${cs.tm === 'learn' ? 'Learn' : cs.tm === 'practice' ? 'Practice' : 'Exam'} · step ${p.i + 1} of ${p.n}`} title={p.name}>
+      <Panel3D w={W - 0.04} h={0.1} position={[0, top - 0.06, 0.001]} body={need + (p.done ? 'Finished.' : p.text)} />
+      {live && <Panel3D w={W - 0.04} h={0.034} position={[0, top - 0.13, 0.001]} body={live} />}
+      {TRAY.map((t, i) => <Button3D key={t} label={TOOL_SHORT[t] ?? TOOLS[t].name} w={TW} h={0.04} position={tools[i]} active={p.held === t}
+        primary={p.tool === t && p.held !== t && p.showGuide} onPress={() => a.pickTool(t)} />)}
+      {acts.map((b, i) => <Button3D key={p.i + b.label} label={b.label} w={choice ? W - 0.04 : AW} h={0.044} position={actPos[i]} primary={!!b.primary} onPress={b.act} onHold={b.hold} />)}
+      <Panel3D w={W - 0.04} h={0.12} position={[0, -H / 2 + 0.075, 0.001]} eyebrow={msg.t} body={msg.b} />
+    </Panel3D>
+  );
+}
+
+/** The X-ray and ICE images under the monitor while a procedure runs. */
+export function VRImaging() {
+  const ref = useTagAlong(-0.55, 0.74, -0.07);
+  const on = useApp((s) => !!s.proc && s.cs?.stage === 'proc');
+  const tex = useMemo(() => [imaging.fluoro, imaging.ice].map((c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }), []);
+  const last = useRef(-1); const iceMesh = useRef<THREE.Mesh>(null);
+  useFrame(() => {
+    if (imaging.frames !== last.current) { last.current = imaging.frames; tex[0].needsUpdate = true; tex[1].needsUpdate = true; }
+    if (iceMesh.current) iceMesh.current.visible = imaging.iceOn;
+  });
+  if (!on) return null;
+  return (
+    <group ref={ref} name="vr-imaging">
+      <mesh position={[-0.1, 0, 0]} renderOrder={1100} raycast={() => {}}><planeGeometry args={[0.19, 0.19]} /><meshBasicMaterial map={tex[0]} toneMapped={false} depthTest={false} /></mesh>
+      <mesh ref={iceMesh} position={[0.1, 0, 0]} renderOrder={1100} raycast={() => {}}><planeGeometry args={[0.19, 0.19]} /><meshBasicMaterial map={tex[1]} toneMapped={false} depthTest={false} /></mesh>
     </group>
   );
 }

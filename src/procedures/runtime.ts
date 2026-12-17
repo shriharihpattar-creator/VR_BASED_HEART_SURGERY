@@ -1,0 +1,376 @@
+// Runs one hands-on treatment: checks every action against the current step, moves the devices,
+// raises tool-caused complications (and inserts the recovery steps), and keeps a timed log for the debrief.
+// Framework-free: the app turns the effects into physiology, sounds and visuals.
+import type { ConditionId, TreatmentId } from '../engine/conditions';
+import { PROCEDURES, RECOVERY, TOOLS, lower, type Step, type ToolId } from './defs';
+import { at, type ProcGeometry, type V3 } from './geometry';
+
+export type Effect =
+  | { type: 'overlay'; key: 'fluid'; value: number }
+  | { type: 'overlay'; key: 'coronary' | 'block' | 'paced'; value: boolean }
+  | { type: 'treated' }
+  | { type: 'cond'; cond: ConditionId }
+  | { type: 'shock' }
+  | { type: 'clot'; value: boolean }
+  | { type: 'stroke' }
+  | { type: 'say'; title: string; body: string };
+
+export interface LogItem { t: number; kind: 'ok' | 'wrong' | 'complication' | 'info'; text: string }
+
+export interface DeviceState {
+  sheath: 'artery' | 'vein' | null;
+  wire: { route: string; tip: number } | null;
+  dev: { tool: ToolId; route: string; tip: number } | null;      // the device being moved
+  stent: number;          // 0..1 expansion
+  tavr: number;           // 0..1 expansion
+  clip: { open: number; angle: number; closed: boolean; crossed: boolean };
+  occluder: { left: boolean; right: boolean };
+  leadless: { fixed: boolean; released: boolean };
+  ice: boolean; pacingWire: boolean; pads: string[]; paddles: string[]; clotGone: boolean;
+  needle: number | null;  // tip on the drain route
+  drainLeft: boolean;
+  /** Devices left in place after release: route and distance along it. */
+  left: Partial<Record<'stent' | 'tavr' | 'occluder' | 'clip' | 'leadless', { route: string; s: number }>>;
+}
+
+const SPEED_MM = 40, SLOW_MM = 9;
+
+export class ProcedureRun {
+  readonly id: TreatmentId;
+  readonly name: string;
+  steps: Step[];
+  i = 0;
+  t = 0;
+  tool: ToolId | null = null;
+  hold = 0; holding = false;
+  force = 0;
+  fluid: number;
+  still = 0;
+  done = false; solved = false;
+  wrong = 0; complications = 0; hints = 0;
+  log: LogItem[] = [];
+  flags = new Set<string>();
+  d: DeviceState = {
+    sheath: null, wire: null, dev: null, stent: 0, tavr: 0,
+    clip: { open: 0, angle: 55, closed: false, crossed: false }, occluder: { left: false, right: false },
+    leadless: { fixed: false, released: false }, ice: false, pacingWire: false, pads: [], paddles: [], clotGone: false, needle: null, drainLeft: false, left: {},
+  };
+  private warned = new Set<string>();
+  private fx: (e: Effect) => void;
+
+  constructor(id: TreatmentId, readonly geo: ProcGeometry, fx: (e: Effect) => void, opts: { fluid?: number } = {}) {
+    const def = PROCEDURES[id];
+    this.id = id; this.name = def.name; this.steps = def.steps.map((s) => ({ ...s }));
+    this.fx = fx; this.fluid = opts.fluid ?? 0;
+    this.note('info', `${def.name} started.`);
+  }
+
+  get step(): Step | undefined { return this.steps[this.i]; }
+  get mm() { return this.geo.mm; }
+  private note(kind: LogItem['kind'], text: string) { this.log.push({ t: this.t, kind, text }); }
+  private bad(text: string, key?: string) {
+    if (key && this.warned.has(key)) return; if (key) this.warned.add(key);
+    this.wrong++; this.note('wrong', text); this.fx({ type: 'say', title: 'Not quite', body: text });
+  }
+  private advanceStep() {
+    const s = this.step!; this.note('ok', s.done);
+    this.i++; this.hold = 0; this.holding = false; this.still = 0; this.warned.clear();
+    const nx = this.step;
+    if (!nx) { this.finish(); return; }
+    this.fx({ type: 'say', title: s.done, body: nx.text });
+    if (!nx.tool || nx.tool === this.tool) this.prepare(nx);
+  }
+  private finish() {
+    this.done = true; this.solved = !this.flags.has('unsolved');
+    this.note('info', `${this.name} finished.`);
+  }
+  /** The route (and mark) a step works on, if any. */
+  ctx(s: Step | undefined): { route: string; mark: string } | null {
+    if (!s) return null;
+    if (s.kind === 'reach' || s.kind === 'place') return { route: s.route, mark: s.mark };
+    if ((s.kind === 'hold' || s.kind === 'press') && s.needs) return s.needs;
+    if (s.kind === 'hold' && s.at) return s.at;
+    if (s.kind === 'rotate' && this.d.dev) return { route: this.d.dev.route, mark: 'aboveMv' };
+    return null;
+  }
+  /** Bring a newly picked device in: catheters ride over the wire to just short of the target; the first wire starts at the access. */
+  private prepare(s: Step) {
+    const c = this.ctx(s); if (!c || !s.tool) return;
+    if (c.route === 'drain') { if (this.d.needle == null) this.d.needle = 0; return; }
+    const cur = this.d.dev;
+    if (cur && cur.tool === s.tool && cur.route === c.route) return;
+    const r = this.geo.routes[c.route];
+    const rail = this.d.wire?.route === c.route ? this.d.wire.tip : 0;
+    const start = s.tool === 'guidewire' || rail === 0 ? 0 : Math.max(0, Math.min(rail, r.marks[c.mark]) - 45 * this.mm);
+    if (s.tool === 'guidewire') this.d.wire = { route: c.route, tip: start };
+    this.d.dev = { tool: s.tool, route: c.route, tip: start };
+  }
+  private inWindow(n?: { route: string; mark: string; tol: number }) {
+    if (!n) return true;
+    const dv = this.d.dev, nd = this.d.needle;
+    const tip = n.route === 'drain' ? nd : dv && dv.route === n.route ? dv.tip : null;
+    if (tip == null) return false;
+    return Math.abs(tip - this.geo.routes[n.route].marks[n.mark]) <= n.tol * this.mm;
+  }
+  private needTool(s: Step): boolean {
+    if (!s.tool || this.tool === s.tool) return true;
+    this.fx({ type: 'say', title: `Take the ${lower(TOOLS[s.tool].name)} first`, body: s.text });
+    return false;
+  }
+
+  /* ------------------------------------------------------------------ inputs */
+  pickTool(id: ToolId) {
+    if (this.done) return;
+    const s = this.step; this.tool = id;
+    if (!s) return;
+    if (s.tool && id !== s.tool) {
+      this.bad(`${TOOLS[id].name} is not what this step needs. ${TOOLS[id].how}`, 'tool:' + id);
+      return;
+    }
+    this.note('info', `Took the ${lower(TOOLS[id].name)}.`);
+    this.prepare(s);
+  }
+
+  clickTarget(id: string) {
+    const s = this.step; if (!s || this.done) return;
+    if (s.kind !== 'target') { this.bad(`Nothing to place on the ${lower(this.geo.targets[id]?.label ?? 'heart') ?? 'heart'} now. ${s.text}`, 'tgt-now'); return; }
+    if (!this.needTool(s)) return;
+    if (id !== s.target) { this.bad(`That is the ${lower(this.geo.targets[id]?.label ?? 'heart')}. ${s.text}`, 'tgt:' + id); return; }
+    switch (id) {
+      case 'accessArtery': this.d.sheath = 'artery'; break;
+      case 'accessVein': this.d.sheath = 'vein'; break;
+      case 'iceRa': this.d.ice = true; break;
+      case 'laa': this.d.ice = true; break;
+      case 'skin': this.d.needle = 0; break;
+      case 'padRight': case 'padApex': this.d.pads.push(id); break;
+      case 'paddleRv': case 'paddleLv': this.d.paddles.push(id); break;
+      case 'rvPacing': this.d.pacingWire = true; this.fx({ type: 'overlay', key: 'paced', value: true }); break;
+    }
+    this.advanceStep();
+  }
+
+  /** Push (ds > 0) or pull back (ds < 0) the device, in mm-per-second units scaled by dt. */
+  move(dir: number, dt: number, slow = false) {
+    const s = this.step; if (!s || this.done) return;
+    if (!this.ctx(s)) return;
+    if (s.tool && this.tool !== s.tool) { this.needTool(s); return; }
+    let ds = dir * (slow ? SLOW_MM : SPEED_MM) * this.mm * dt;
+    if (this.d.needle != null && (s.tool === 'needle' || s.tool === 'suction')) { this.moveNeedle(ds); return; }
+    const dv = this.d.dev; if (!dv) return;
+    const r = this.geo.routes[dv.route];
+    // long runs through the vessels go faster; the last few centimetres are at working speed
+    const c = this.ctx(s); const goal = c && c.route === dv.route ? r.marks[c.mark] : null;
+    if (!slow && goal != null && Math.abs(goal - dv.tip) > 30 * this.mm && Math.sign(goal - dv.tip) === Math.sign(dir)) ds *= 2.5;
+    dv.tip = Math.max(0, Math.min(r.length + 6 * this.mm, dv.tip + ds));
+    if (dv.tool === 'guidewire' && this.d.wire) this.d.wire.tip = dv.tip;
+    if (this.d.wire && this.d.wire.route === dv.route && dv.tip > this.d.wire.tip) this.d.wire.tip = dv.tip;
+    this.still = 0;
+    // the transseptal needle only tents the septum until it is punctured
+    if (dv.route === 'clip' && !this.d.clip.crossed) {
+      const stop = r.marks.fossa + 1.5 * this.mm;
+      if (dv.tip > stop) { dv.tip = stop; this.force = 0.6; return; }
+    }
+    // pushing on into a wall builds force; too much tears it
+    const wall = r.wall ?? r.length;
+    this.force = Math.max(0, (dv.tip - wall) / (4 * this.mm));
+    if (this.force >= 1) this.puncture(dv.route);
+    if (s.kind === 'reach' && dv.route === s.route && dv.tip >= r.marks[s.mark]) this.advanceStep();
+  }
+
+  private moveNeedle(ds: number) {
+    const r = this.geo.routes.drain; const wall = r.wall!;
+    this.d.needle = Math.max(0, Math.min(wall + 5 * this.mm, (this.d.needle ?? 0) + ds));
+    this.force = Math.max(0, (this.d.needle - (wall - 1 * this.mm)) / (3 * this.mm));
+    this.still = 0;
+    if (this.force >= 1) {
+      this.complication('The needle touched the heart muscle. Pull back into the fluid layer (in real life this can tear the wall).', false);
+      this.d.needle = wall - 3 * this.mm; this.force = 0;
+    }
+  }
+
+  private puncture(route: string) {
+    const dv = this.d.dev!; const r = this.geo.routes[route];
+    dv.tip = (r.wall ?? r.length) - 3 * this.mm; this.force = 0;
+    if (this.flags.has('tamponade')) return;
+    this.flags.add('tamponade');
+    this.complication('Pushed too hard: the catheter went through the heart wall. Blood is leaking into the sac around the heart (tamponade).', true);
+    this.insert(RECOVERY.tamponade);
+  }
+
+  private complication(text: string, serious: boolean) {
+    this.complications++; this.note('complication', text);
+    this.fx({ type: 'say', title: serious ? 'Complication' : 'Careful', body: text });
+  }
+  private insert(steps: Step[]) {
+    this.steps.splice(this.i, 0, ...steps.map((s) => ({ ...s })));
+    this.hold = 0; this.holding = false;
+    const s = this.step!; this.fx({ type: 'say', title: 'Recover', body: s.text });
+    if (!s.tool || s.tool === this.tool) this.prepare(s);
+  }
+
+  holdStart() {
+    const s = this.step; if (!s || this.done) return;
+    if (s.kind !== 'hold') { this.bad(`Nothing to hold now. ${s.text}`, 'hold-now'); return; }
+    if (!this.needTool(s)) return;
+    if (s.needs && !this.inWindow(s.needs)) { this.bad(`Not in position yet. ${s.text}`, 'hold-pos'); return; }
+    if (this.id === 'tavr' && s.label.startsWith('Expand')) {
+      const dv = this.d.dev; const m = this.geo.routes.aortic.marks.implant;
+      if (!dv || dv.tool !== 'tavr' || Math.abs(dv.tip - m) > 10 * this.mm) { this.bad('The new valve is not in the old valve yet. Bring it to the annulus first.', 'tavr-far'); return; }
+    }
+    this.holding = true;
+  }
+
+  holdEnd() {
+    const s = this.step; if (!s || s.kind !== 'hold' || !this.holding) { this.holding = false; return; }
+    this.holding = false;
+    if (this.hold >= s.seconds) { this.completeHold(s); return; }
+    if (s.gauge !== 'suction') {
+      this.fx({ type: 'say', title: 'Let go too early', body: `Hold ${s.label} until the gauge is full.` });
+      this.hold = 0; if (this.id === 'stent') this.d.stent = 0; if (this.id === 'tavr') this.d.tavr = 0;
+    }
+  }
+
+  private completeHold(s: Extract<Step, { kind: 'hold' }>) {
+    if (this.id === 'tavr' && s.label.startsWith('Expand')) {
+      const diff = (this.d.dev!.tip - this.geo.routes.aortic.marks.implant) / this.mm; // + = deeper into the ventricle
+      this.d.tavr = 1;
+      if (this.flags.has('coronary') && diff >= -3.5) { this.fx({ type: 'overlay', key: 'coronary', value: false }); this.flags.add('coronaryFixed'); }
+      if (diff < -3.5 && !this.flags.has('coronary')) {
+        this.flags.add('coronary');
+        this.fx({ type: 'overlay', key: 'coronary', value: true });
+        this.note('ok', s.done);
+        this.i++; this.complication('The valve was expanded too high: its frame covers the left coronary opening. ST elevation and falling pressure.', true);
+        this.insert(RECOVERY.coronary); this.d.tavr = 0.3; return;
+      }
+      if (diff > 4 && !this.flags.has('block')) {
+        this.flags.add('block');
+        this.fx({ type: 'overlay', key: 'block', value: true });
+        this.note('ok', s.done);
+        this.i++; this.complication('The valve sits too low and presses on the conduction path under the valve: complete heart block.', true);
+        this.insert(RECOVERY.block); return;
+      }
+    }
+    if (s.gauge === 'suction') { this.fluid = 0; this.flags.add('drained'); this.fx({ type: 'overlay', key: 'fluid', value: 0 }); }
+    if (this.id === 'stent' && s.label === 'Inflate') this.d.stent = 1;
+    this.advanceStep();
+  }
+
+  press() {
+    const s = this.step; if (!s || this.done) return;
+    if (s.kind === 'rotate') {
+      if (!this.needTool(s)) return;
+      if (Math.abs(this.d.clip.angle) <= s.tol) { this.advanceStep(); return; }
+      this.bad(`The arms are ${Math.round(Math.abs(this.d.clip.angle))}° off the leak: only one flap would be caught. Turn the clip more.`, 'rot');
+      return;
+    }
+    if (s.kind !== 'press') { this.bad(`Not yet. ${s.text}`, 'press-now'); return; }
+    if (!this.needTool(s)) return;
+    if (s.needs && !this.inWindow(s.needs)) {
+      const msg = s.label === 'Open left disc' ? 'The tip is not in the left ventricle: the disc would open on the wrong side.'
+        : s.label === 'Puncture septum' ? 'The needle is not on the fossa ovalis: puncturing here could tear the atrium or the aorta.'
+        : s.label === 'Close clip' ? 'The flaps are not between the arms yet.'
+        : `Not in position. ${s.text}`;
+      this.bad(msg, 'press-pos'); return;
+    }
+    const L = s.label;
+    if (L === 'Open left disc') this.d.occluder.left = true;
+    const release = (k: keyof DeviceState['left']) => { const dv = this.d.dev; if (dv) { this.d.left[k] = { route: dv.route, s: dv.tip }; this.d.dev = null; } };
+    if (L === 'Open right disc') { this.d.occluder.right = true; release('occluder'); this.fx({ type: 'treated' }); }
+    if (L === 'Withdraw balloon') { release('stent'); this.fx({ type: 'treated' }); }
+    if (L === 'Remove delivery catheter') { release('tavr'); this.fx({ type: 'treated' }); }
+    if (L === 'Puncture septum') { this.d.clip.crossed = true; this.d.wire = { route: 'clip', tip: this.geo.routes.clip.marks.fossa + 12 * this.mm }; }
+    if (L === 'Close clip') { this.d.clip.closed = true; this.d.clip.open = 0; release('clip'); this.fx({ type: 'treated' }); }
+    if (L === 'Twist to fix') this.d.leadless.fixed = true;
+    if (L === 'Release') { this.d.leadless.released = true; release('leadless'); this.fx({ type: 'overlay', key: 'paced', value: true }); this.fx({ type: 'treated' }); }
+    if (L === 'Leave drain in') { this.d.drainLeft = true; this.fx({ type: 'treated' }); }
+    if (L.startsWith('Shock')) {
+      this.fx({ type: 'shock' });
+      if (this.id === 'cardioversion' && L === 'Shock' && this.flags.has('vfRisk')) {
+        this.flags.delete('vfRisk');
+        this.note('ok', 'Shock delivered.'); this.i++;
+        this.complication('The unsynchronised shock landed on the T wave: ventricular fibrillation!', true);
+        this.fx({ type: 'cond', cond: 'vf' });
+        this.insert(RECOVERY.vf); return;
+      }
+      if (this.id === 'cardioversion' && this.flags.has('strokeRisk')) {
+        this.complication('The rhythm is back, but the atria squeezed the clot out of the appendage: it travelled to the brain. Stroke.', true);
+        this.fx({ type: 'stroke' });
+      }
+      this.fx({ type: 'treated' });
+    }
+    this.advanceStep();
+  }
+
+  choose(optionId: string) {
+    const s = this.step; if (!s || s.kind !== 'choice' || this.done) return;
+    const o = s.options.find((x) => x.id === optionId); if (!o) return;
+    if (o.ok) {
+      this.note('info', `${o.label}: ${o.why}`);
+      if (o.id === 'thinner') { this.d.clotGone = true; this.fx({ type: 'clot', value: false }); this.note('info', 'Three weeks of blood thinner: the clot has dissolved.'); }
+      this.advanceStep(); return;
+    }
+    this.bad(`${o.label}: ${o.why}`, 'opt:' + o.id);
+    if (o.flag) { this.flags.add(o.flag); this.advanceStep(); }   // the student goes ahead anyway; the consequence comes later
+  }
+
+  rotate(deg: number) {
+    const s = this.step; if (!s || s.kind !== 'rotate' || this.done) return;
+    if (!this.needTool(s)) return;
+    this.d.clip.open = 1; this.d.clip.angle = Math.max(-90, Math.min(90, this.d.clip.angle + deg));
+  }
+
+  hint(): string { this.hints++; const s = this.step; this.note('info', 'Hint used.'); return s ? s.text : ''; }
+
+  update(dt: number) {
+    if (this.done) return;
+    this.t += dt;
+    const s = this.step; if (!s) return;
+    if (this.holding && s.kind === 'hold') {
+      this.hold += dt;
+      if (s.gauge === 'suction') {
+        this.fluid = Math.max(0, this.fluid - dt / s.seconds); this.fx({ type: 'overlay', key: 'fluid', value: this.fluid });
+        if (this.fluid <= 0) this.completeHold(s);
+      }
+      if (this.id === 'stent') this.d.stent = Math.min(1, this.hold / s.seconds);
+      if (this.id === 'tavr') this.d.tavr = Math.min(1, this.hold / s.seconds);
+      if (s.max && this.hold > s.max && !this.flags.has('over:' + this.i)) {
+        this.flags.add('over:' + this.i);
+        this.complication(this.id === 'stent' ? 'Over-inflated: the balloon tore the inner lining of the artery (dissection).' : 'Held far too long.', this.id === 'stent');
+      }
+    }
+    // a tamponade caused by the tools keeps filling until it is drained
+    if (this.flags.has('tamponade') && this.fluid < 0.8 && !(this.holding && s.kind === 'hold' && s.gauge === 'suction') && !this.flags.has('drained')) {
+      this.fluid = Math.min(0.8, this.fluid + dt * 0.08); this.fx({ type: 'overlay', key: 'fluid', value: this.fluid });
+    }
+    // a 'place' step completes when the tip rests in the window
+    if (s.kind === 'place') {
+      this.still += dt;
+      const tip = s.route === 'drain' ? this.d.needle : this.d.dev && this.d.dev.route === s.route ? this.d.dev.tip : null;
+      if (tip != null && this.still > 0.35 && (!s.tool || this.tool === s.tool) && Math.abs(tip - this.geo.routes[s.route].marks[s.mark]) <= s.tol * this.mm) this.advanceStep();
+    }
+    this.force = Math.max(0, this.force - dt * 0.5);
+  }
+
+  /* ------------------------------------------------------------------ outputs */
+  /** Where the active device tip is (heart frame) and its distance to the step's mark in mm (signed). */
+  tipInfo(): { p: V3; t: V3; offMm: number | null; route: string } | null {
+    const s = this.step;
+    if (this.d.needle != null && (s?.tool === 'needle' || s?.tool === 'suction' || (s && 'route' in s && s.route === 'drain'))) {
+      const r = this.geo.routes.drain; const a = at(r, this.d.needle);
+      return { ...a, route: 'drain', offMm: (this.d.needle - r.marks.fluid) / this.mm };
+    }
+    const dv = this.d.dev; if (!dv) return null;
+    const r = this.geo.routes[dv.route]; const a = at(r, dv.tip);
+    const c = this.ctx(s);
+    const mark = c && c.route === dv.route && r.marks[c.mark] != null ? r.marks[c.mark] : null;
+    return { ...a, route: dv.route, offMm: mark == null ? null : (dv.tip - mark) / this.mm };
+  }
+
+  gauge(): { label: string; value: number } | null {
+    const s = this.step; if (!s || s.kind !== 'hold') return null;
+    const v = Math.min(1.2, this.hold / s.seconds);
+    if (s.gauge === 'pressure') return { label: `${(v * 12).toFixed(1)} atm`, value: v };
+    if (s.gauge === 'charge') return { label: `${Math.round(Math.min(1, v) * 100)} %`, value: v };
+    return { label: `${Math.round((1 - this.fluid) * 100)} % drained`, value: 1 - this.fluid };
+  }
+}

@@ -3,7 +3,7 @@
 // Framework-free so the 3D scene, the monitor and tests can all read it.
 import { BeatClock, effective, type BeatEvent, type BeatOutputs, type HeartState } from './physiology';
 import { ecgValue } from './ecg';
-import { Hemo, hemoParams, type Vitals } from './hemo';
+import { Hemo, hemoParams, type Overlays, type Vitals } from './hemo';
 import type { ConditionId } from './conditions';
 
 export const ECG_RATE = 250;            // samples per second
@@ -23,6 +23,10 @@ export class Engine {
   private abpHist = new Float32Array(64); private abpH = 0; private plethLP = 0;
   /** 1 = full heart-attack effect, falls to 0 after a stent. */
   miLevel = 1;
+  /** Problems layered on top of the condition (pericardial fluid, blocked coronary, heart block, pacing). */
+  get ov(): Overlays { return this.hemo.ov; }
+  /** Sinus (atrial) rate while the ventricles beat on their own in heart block. */
+  atrialRate = 72;
 
   constructor() {
     this.out = this.clock.step(0, { cond: 'normal', treated: false, hr: 72, speed: 1, paused: true });
@@ -38,7 +42,8 @@ export class Engine {
     const dtSim = s.paused ? 0 : Math.min(0.25, dt * s.speed);
     if (dtSim <= 0) { this.out = this.clock.step(0, s); return this.out; }
     const c = effective(s); const hc = this.hemoCond(s);
-    this.hemo.par = hemoParams(hc, hc === 'mi' ? this.miLevel : 0);
+    this.hemo.par = hemoParams(hc, hc === 'mi' ? this.miLevel : 0, this.ov);
+    const dissociated = (c === 'chb' || this.ov.block) && !this.ov.paced ? (this.atrialRate = s.hr) : 0;
     const unit: HeartState = { ...s, speed: 1, paused: false };
     const events: BeatEvent[] = [];
     this.acc += dtSim;
@@ -46,12 +51,13 @@ export class Engine {
     while (this.acc >= H) {
       this.acc -= H;
       const prevT = this.clock.T, prevTiming = this.clock.timing;
-      out = this.clock.step(H, unit, this.hemo.rate(s, c));
-      if (out.events.includes('beat')) this.hemo.onBeat(prevT, prevTiming, out.timing, c);
+      out = this.clock.step(H, unit, this.hemo.rate(s, c), dissociated);
+      if (out.events.includes('beat')) this.hemo.onBeat(prevT, prevTiming, out.timing, c, out.simTime);
       events.push(...out.events);
       const p = this.hemo.step(H, out, c);
       // traces
-      this.ecg[this.ecgHead] = ecgValue(out.t, out.timing, out.simTime, c, this.miLevel);
+      this.ecg[this.ecgHead] = ecgValue(out.t, out.timing, out.simTime, c, this.miLevel,
+        { beat: out.beats, fluid: this.ov.fluid, coronary: this.ov.coronary, block: this.ov.block, paced: this.ov.paced, atrialRate: this.atrialRate });
       this.abp[this.ecgHead] = p;
       this.abpHist[this.abpH] = p; this.abpH = (this.abpH + 1) % this.abpHist.length;
       const delayed = this.abpHist[(this.abpH - PLETH_DELAY + this.abpHist.length * 2) % this.abpHist.length];
@@ -75,11 +81,17 @@ export class Engine {
   rhythm(s: HeartState): string {
     const c = effective(s); const hr = this.vitals(s).hr ?? 0;
     const sinus = hr > 100 ? 'Sinus tachycardia' : hr < 60 ? 'Sinus bradycardia' : 'Sinus rhythm';
+    if (this.ov.paced) return 'Ventricular paced rhythm';
+    if (c === 'chb' || this.ov.block) return 'Complete heart block (3rd degree)';
+    const extra = [this.ov.coronary ? 'ST elevation' : '', this.ov.fluid > 0.15 ? 'low voltage, alternans' : ''].filter(Boolean).join(', ');
+    if (extra && c !== 'vf' && c !== 'af') return `${sinus}, ${extra}`;
     switch (c) {
       case 'vf': return 'Ventricular fibrillation';
       case 'af': return hr > 100 ? 'Atrial fibrillation, fast ventricular rate' : 'Atrial fibrillation';
       case 'mi': return `${sinus}, ST elevation`;
       case 'as': return `${sinus}, LV hypertrophy`;
+      case 'mr': return `${sinus}, broad P waves`;
+      case 'tamp': return `${sinus}, low voltage, alternans`;
       default: return s.cond === 'mi' && this.miLevel > 0.15 ? `${sinus}, ST elevation settling` : sinus;
     }
   }

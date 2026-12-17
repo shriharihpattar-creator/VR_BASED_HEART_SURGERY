@@ -15,11 +15,15 @@ const KEYS: [string, string][] = [
   ['Space · [ ] · + −', 'Pause · slower or faster speed · heart rate'],
   ['M · R', 'Sound · reset the view'],
   ['N · D · H', 'New training case · diagnose · hint'],
+  ['Procedure: ↑ ↓ · Shift', 'Push or pull the catheter · fine moves (also Alt + mouse wheel)'],
+  ['Procedure: ← → · Space · Enter', 'Turn the clip · hold an action (inflate, expand, charge, aspirate) · press an action'],
+  ['Procedure: 1 – 4', 'Answer a question'],
   ['?', 'Show these shortcuts'],
   ['VR: grip · both grips', 'Grab and turn the heart · resize it'],
   ['VR: trigger', 'Press panel buttons, pick a part for details, teleport (point at the floor)'],
   ['VR: right stick · A · B', 'Snap-turn 30° · body or heart · close the details card'],
   ['VR: left X · Y · wrist', 'Skin · blood flow · turn the left controller to your face for the wrist menu'],
+  ['VR: left stick up · down', 'During a procedure: push or pull the catheter (tilt a little for fine moves)'],
 ];
 
 const CREDITS: [string, string][] = [
@@ -28,6 +32,7 @@ const CREDITS: [string, string][] = [
   ['3D engine', 'three.js (MIT), React Three Fiber, Drei and @react-three/xr by Poimandres (MIT).'],
   ['Interface', 'React, Tailwind CSS, Framer Motion, Lucide icons (ISC), Inter typeface (SIL Open Font License).'],
   ['VR', 'Controller models: WebXR Input Profiles (MIT). Testing: Meta IWER emulator (MIT).'],
+  ['Procedures', 'Steps follow public descriptions of each treatment (AHA and Mayo Clinic on TAVR, NICE on VSD closure, Siemens Healthineers on ICE, UCSF on the Watchman, AORN on cardiothoracic instruments), simplified for teaching.'],
   ['Medical content', 'Simplified for education. Vital signs follow textbook physiology (Frank–Starling, Windkessel, Bazett) but this is not a clinically validated training system.'],
 ];
 
@@ -39,7 +44,7 @@ export function Sheets() {
   }, [setSheet]);
   return (
     <AnimatePresence>
-      {sheet && (
+      {(sheet === 'help' || sheet === 'credits') && (
         <motion.div className="fixed inset-0 z-40 flex items-center justify-center bg-ink/20 p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
           onClick={() => setSheet(null)}>
           <motion.div role="dialog" aria-modal="true" aria-label={sheet === 'help' ? 'Shortcuts' : 'Credits'}

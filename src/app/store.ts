@@ -1,9 +1,13 @@
 import { create } from 'zustand';
-import { CASES, CONDITIONS, TREATMENT_WHY, scoreCase, type ConditionId, type DiagnosisId, type TreatmentId } from '../engine/conditions';
+import { CASES, CONDITIONS, TREATMENT_FOR, TREATMENT_WHY, TREATMENTS, DIAGNOSES, scoreCase, type ConditionId, type DiagnosisId, type TreatmentId } from '../engine/conditions';
 import { engine } from '../engine/engine';
 import { heartAudio } from '../engine/audio';
 import { bus } from './bus';
 import { DEFAULT_LAYERS, type LayerKey } from '../body/BodyScene';
+import { PROCEDURES, TOOLS, type ToolId } from '../procedures/defs';
+import { ProcedureRun, type Effect, type LogItem } from '../procedures/runtime';
+import { session } from '../procedures/session';
+import { saveAttempt } from './attempts';
 
 export type Screen = 'start' | 'sim';
 export type Space = 'body' | 'heart';
@@ -11,11 +15,29 @@ export type Space = 'body' | 'heart';
 export interface PickInfo { name: string; system: string; text: string | null; groups: string[]; kind: 'layer' | 'vessel' | 'heart'; inner?: boolean; at: [number, number, number] }
 export type ViewKey = 'xray' | 'slice' | 'elec' | 'flow' | 'labels';
 export type Speed = 0.25 | 1 | 2;
+export type TrainMode = 'learn' | 'practice' | 'exam';
 
 export interface CaseState {
-  k: Exclude<ConditionId, 'normal'>;
-  stage: 'explore' | 'diag' | 'treat' | 'done';
-  t0: number; hints: number; wrongD: number; wrongT: number; tDiag: number; score?: number;
+  k: DiagnosisId;
+  tm: TrainMode;
+  /** Practising one procedure directly (no diagnosis step). */
+  direct: boolean;
+  stage: 'explore' | 'diag' | 'treat' | 'proc' | 'done';
+  t0: number; hints: number; wrongD: number; wrongT: number; tDiag: number;
+  firstDiag: DiagnosisId | null;
+  treatment: TreatmentId | null;
+  events: LogItem[];
+  score?: number; total?: number; solved?: boolean;
+}
+
+/** What the UI shows of the running procedure (refreshed about 12 times a second). */
+export interface ProcSnap {
+  id: TreatmentId; name: string; i: number; n: number; done: boolean;
+  kind: string; text: string; tool: ToolId | null; held: ToolId | null;
+  label: string | null; question: string | null; options: { id: string; label: string }[];
+  holding: boolean; gauge: { label: string; value: number } | null; force: number;
+  offMm: number | null; tol: number | null; angle: number | null; moving: boolean;
+  target: string | null; targets: string[]; showGuide: boolean; wrong: number; complications: number;
 }
 
 interface AppState {
@@ -25,9 +47,14 @@ interface AppState {
   tour: boolean;
   hr: number; speed: Speed; paused: boolean; sound: boolean;
   cond: ConditionId; treated: boolean; fxStent: number;
+  /** Clot in the left atrial appendage dissolved by blood thinner. */
+  clotGone: boolean;
+  /** A clot reached the brain during the case. */
+  stroke: boolean;
   mode: 'explore' | 'case'; cs: CaseState | null;
+  proc: ProcSnap | null;
   msg: { t: string; b: string };
-  sheet: null | 'help' | 'credits' | 'settings';
+  sheet: null | 'help' | 'credits' | 'settings' | 'debrief' | 'newcase';
   quality: 'auto' | 'high' | 'quest';
   xr: boolean;
   space: Space;
@@ -46,7 +73,8 @@ interface AppState {
   restart(): void;
   toggleSound(): void;
   setCond(c: ConditionId): void;
-  startCase(): void;
+  startCase(tm?: TrainMode, k?: DiagnosisId): void;
+  practise(id: TreatmentId): void;
   hint(): void;
   openDiagnosis(): void;
   diagnose(id: DiagnosisId): void;
@@ -54,6 +82,14 @@ interface AppState {
   exitCase(): void;
   setSheet(s: AppState['sheet']): void;
   setQuality(q: AppState['quality']): void;
+  // procedure controls
+  pickTool(t: ToolId): void;
+  clickTarget(id: string): void;
+  holdAction(on: boolean): void;
+  pressAction(): void;
+  chooseOption(id: string): void;
+  turn(deg: number): void;
+  syncProc(): void;
 }
 
 const heartState = () => {
@@ -61,13 +97,97 @@ const heartState = () => {
   return { cond: s.cond, treated: s.treated, hr: s.hr, speed: s.speed, paused: s.paused };
 };
 
+const lc = (t: string) => t[0].toLowerCase() + t.slice(1);
+const caseSeconds = (cs: CaseState) => (performance.now() - cs.t0) / 1000;
+const logCase = (cs: CaseState, kind: LogItem['kind'], text: string) => cs.events.push({ t: caseSeconds(cs), kind, text });
+
+function resetOverlays(c: ConditionId) {
+  engine.hemo.ov = { fluid: c === 'tamp' ? 1 : 0, coronary: false, block: false, paced: false };
+}
+
+/** Turn procedure effects into physiology, sound and messages. */
+function onEffect(e: Effect) {
+  const st = useApp.getState(); const cs = st.cs;
+  switch (e.type) {
+    case 'overlay': (engine.hemo.ov as unknown as Record<string, number | boolean>)[e.key] = e.value; break;
+    case 'treated': {
+      if (!cs) break;
+      // in an exam the student may perform a treatment that does not fit: then the patient does not improve
+      if (cs.treatment && TREATMENT_FOR[cs.treatment] !== cs.k) { logCase(cs, 'info', 'The patient did not improve.'); break; }
+      useApp.setState({ cond: cs.k, treated: true, fxStent: cs.k === 'mi' ? 0.0001 : 0 });
+      engine.reset(heartState());
+      break;
+    }
+    case 'cond': useApp.setState({ cond: e.cond, treated: false }); engine.reset(heartState()); break;
+    case 'shock': heartAudio.zap(); bus.emit({ type: 'flash', color: '#ffffff' }); break;
+    case 'clot': useApp.setState({ clotGone: !e.value }); break;
+    case 'stroke': useApp.setState({ stroke: true }); break;
+    case 'say': st.setMsg(e.title, e.body); break;
+  }
+}
+
+function snap(run: ProcedureRun, cs: CaseState | null): ProcSnap {
+  const s = run.step; const ti = run.tipInfo();
+  const ctx = run.ctx(s);
+  const tol = s && (s.kind === 'place' ? s.tol : (s.kind === 'hold' || s.kind === 'press') && s.needs ? s.needs.tol : s.kind === 'hold' && s.at ? 3.5 : null);
+  const targets = [...new Set(run.steps.filter((x) => x.kind === 'target').map((x) => (x as { target: string }).target))];
+  return {
+    id: run.id, name: run.name, i: Math.min(run.i, run.steps.length - 1), n: run.steps.length, done: run.done,
+    kind: s?.kind ?? 'done', text: s?.text ?? '', tool: s?.tool ?? null, held: run.tool,
+    label: s && (s.kind === 'hold' || s.kind === 'press' || s.kind === 'rotate') ? s.label : null,
+    question: s?.kind === 'choice' ? s.question : null,
+    options: s?.kind === 'choice' ? s.options.map((o) => ({ id: o.id, label: o.label })) : [],
+    holding: run.holding, gauge: run.gauge(), force: run.force,
+    offMm: ctx && ti && ti.route === ctx.route ? ti.offMm : null, tol: tol ?? null,
+    angle: s?.kind === 'rotate' ? run.d.clip.angle : null,
+    moving: !!ctx, target: s?.kind === 'target' ? s.target : null, targets,
+    showGuide: !cs || cs.tm === 'learn' || (cs.tm === 'practice' && guideFor === run.i),
+    wrong: run.wrong, complications: run.complications,
+  };
+}
+/** Practice mode: a hint lights up the guide for the current step only. */
+let guideFor = -1;
+
+function finishCase() {
+  const st = useApp.getState(); const cs = st.cs; const run = session.run; if (!cs) return;
+  const total = caseSeconds(cs);
+  const solved = !!run?.solved && !!cs.treatment && TREATMENT_FOR[cs.treatment] === cs.k;
+  const learn = cs.tm === 'learn';
+  const score = scoreCase({
+    wrongDiagnoses: cs.wrongD, wrongTreatments: cs.wrongT, hints: learn ? 0 : cs.hints + (run?.hints ?? 0),
+    secondsToDiagnosis: cs.direct ? 0 : cs.tDiag, wrongActions: run?.wrong ?? 0, complications: run?.complications ?? 0, solved,
+  });
+  const events = [...cs.events, ...(run?.log ?? []).map((l) => ({ ...l, t: l.t + session.offset }))].sort((a, b) => a.t - b.t);
+  useApp.setState({ cs: { ...cs, stage: 'done', score, total, solved, events }, sheet: 'debrief' });
+  st.setMsg(solved ? `Done. Score ${score}/100` : `Case over. Score ${score}/100`, solved ? TREATMENT_WHY[cs.treatment!] : `The patient had ${lc(CONDITIONS[cs.k].name)}. ${TREATMENT_WHY[CASES[cs.k].treat]}`);
+  void saveAttempt({
+    date: new Date().toISOString(), mode: cs.tm, condition: cs.k, conditionName: CONDITIONS[cs.k].name,
+    diagnosis: cs.direct ? '' : (DIAGNOSES.find(([d]) => d === cs.firstDiag)?.[1] ?? ''), diagnosisCorrect: cs.direct || cs.firstDiag === cs.k,
+    treatment: TREATMENTS.find(([t]) => t === cs.treatment)?.[1] ?? '', treatmentCorrect: cs.wrongT === 0 && !!cs.treatment && TREATMENT_FOR[cs.treatment] === cs.k,
+    wrongDiagnoses: cs.wrongD, wrongTreatments: cs.wrongT, wrongActions: run?.wrong ?? 0, complications: run?.complications ?? 0,
+    hints: cs.hints + (run?.hints ?? 0), secondsToDiagnosis: Math.round(cs.tDiag), totalSeconds: Math.round(total), solved, score,
+  });
+}
+
+function startProcedure(id: TreatmentId) {
+  const st = useApp.getState(); const cs = st.cs; const geo = session.geo; if (!cs || !geo) return;
+  session.offset = caseSeconds(cs); guideFor = -1;
+  session.run = new ProcedureRun(id, geo, onEffect, { fluid: engine.ov.fluid });
+  useApp.setState({ cs: { ...cs, stage: 'proc', treatment: id } });
+  if (st.inside) bus.emit({ type: 'outside' });
+  // catheters are watched through the X-ray view; open-chest and external tools on the closed heart
+  useApp.setState({ view: { ...useApp.getState().view, xray: PROCEDURES[id].kind === 'catheter', slice: false, labels: cs.tm === 'learn' && PROCEDURES[id].kind !== 'catheter' } });
+  st.syncProc();
+  st.setMsg(PROCEDURES[id].name, `${PROCEDURES[id].summary} ${session.run.step!.text}`);
+}
+
 export const useApp = create<AppState>((set, get) => ({
   screen: 'start',
   view: { xray: false, slice: false, elec: false, flow: true, labels: false },
   inside: null, tour: false,
   hr: 72, speed: 1, paused: false, sound: false,
-  cond: 'normal', treated: false, fxStent: 0,
-  mode: 'explore', cs: null,
+  cond: 'normal', treated: false, fxStent: 0, clotGone: false, stroke: false,
+  mode: 'explore', cs: null, proc: null,
   msg: { t: 'The body', b: 'Drag to turn, scroll to zoom. Click any bone, organ, artery or vein for details. Switch layers on the left.' },
   sheet: null, quality: 'auto', xr: false,
   space: 'body', layers: { ...DEFAULT_LAYERS }, pick: null,
@@ -77,6 +197,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (space === get().space) return;
     if (space === 'body' && get().inside) bus.emit({ type: 'outside' });
     set({ space, pick: null });
+    if (get().proc) return;
     if (space === 'heart') get().setMsg('The heart', 'Lifted out of the chest. Drag to turn it, scroll to zoom, click any part for details. Try X-ray (X), Slice (C) or go inside (1–4).');
     else get().setMsg('The body', 'Drag to turn, scroll to zoom. Click any bone, organ, artery or vein for details. Switch layers on the left.');
   },
@@ -86,7 +207,7 @@ export const useApp = create<AppState>((set, get) => ({
   toggleView: (k) => {
     const on = !get().view[k];
     set({ view: { ...get().view, [k]: on } });
-    if (!on) return;
+    if (!on || get().proc) return;
     if (k === 'xray') get().setMsg('X-ray', 'The outer wall turns to glass. Blue chambers carry low-oxygen blood, red chambers carry oxygen-rich blood.');
     if (k === 'slice') { bus.emit({ type: 'sliceFromCamera' }); get().setMsg('Slice', get().xr ? 'The cut follows your left controller. Pull the trigger to freeze it.' : 'W and S move the cut. A, D, Q and E turn it.'); }
     if (k === 'elec') get().setMsg('Electrical system', 'Each beat starts at the SA node at the top of the right atrium, spreads over the atria, pauses at the AV node, then races down the septum and through the ventricles.');
@@ -99,55 +220,106 @@ export const useApp = create<AppState>((set, get) => ({
   toggleSound: () => { const on = !get().sound; if (on) heartAudio.enable(); else heartAudio.disable(); set({ sound: on }); },
   setCond: (c) => {
     engine.miLevel = 1;
-    set({ cond: c, treated: false, fxStent: 0 });
+    session.run = null;
+    set({ cond: c, treated: false, fxStent: 0, clotGone: false, stroke: false, proc: null });
+    resetOverlays(c);
     engine.reset(heartState());
     if (get().mode === 'explore') get().setMsg(CONDITIONS[c].name, CONDITIONS[c].info);
   },
-  startCase: () => {
-    const keys = Object.keys(CASES) as CaseState['k'][];
-    let k = keys[Math.floor(Math.random() * keys.length)];
+  startCase: (tm, k0) => {
+    const mode = tm ?? get().cs?.tm ?? 'practice';
+    const keys = Object.keys(CASES) as DiagnosisId[];
+    let k = k0 ?? keys[Math.floor(Math.random() * keys.length)];
     const prev = get().cs?.k;
-    if (prev && keys.length > 1) while (k === prev) k = keys[Math.floor(Math.random() * keys.length)];
-    set({ mode: 'case', cs: { k, stage: 'explore', t0: performance.now(), hints: 0, wrongD: 0, wrongT: 0, tDiag: 0 } });
+    if (!k0 && prev) while (k === prev) k = keys[Math.floor(Math.random() * keys.length)];
+    set({ mode: 'case', sheet: null, cs: { k, tm: mode, direct: false, stage: 'explore', t0: performance.now(), hints: 0, wrongD: 0, wrongT: 0, tDiag: 0, firstDiag: null, treatment: null, events: [] } });
     get().setCond(k);
+    set({ view: { ...get().view, xray: false, slice: false, labels: mode === 'learn' } });
     if (get().inside) bus.emit({ type: 'outside' });
-    get().setMsg('New case', `${CASES[k].story} Explore the heart, then press Diagnose.`);
+    const cs = get().cs!; logCase(cs, 'info', `Case started (${mode}).`);
+    const how = mode === 'exam' ? 'Exam: no hints, and the condition is revealed only at the end.' : mode === 'learn' ? 'Learn: hints are free and every step is guided.' : 'Practice: hints are on request and each costs points.';
+    get().setMsg('New case', `${CASES[k].story} Explore the heart, then press Diagnose. ${how}`);
+  },
+  practise: (id) => {
+    const k = TREATMENT_FOR[id];
+    set({ mode: 'case', sheet: null, cs: { k, tm: 'learn', direct: true, stage: 'explore', t0: performance.now(), hints: 0, wrongD: 0, wrongT: 0, tDiag: 0, firstDiag: k, treatment: null, events: [] } });
+    get().setCond(k);
+    if (get().space !== 'heart') get().setSpace('heart');
+    logCase(get().cs!, 'info', `Practising: ${lc(PROCEDURES[id].name)} for ${lc(CONDITIONS[k].name)}.`);
+    startProcedure(id);
   },
   hint: () => {
     const cs = get().cs; if (!cs || cs.stage === 'done') return;
+    if (cs.tm === 'exam') { get().setMsg('No hints in the exam', 'Use every view, the monitor and the body to decide.'); return; }
+    if (cs.stage === 'proc' && session.run) {
+      const run = session.run; const txt = run.hint(); guideFor = run.i;
+      if (cs.tm === 'learn') run.hints--; // free in Learn
+      set({ cs: { ...cs } }); get().syncProc();
+      get().setMsg(`Hint for step ${run.i + 1}`, `${txt} The target is lit up${cs.tm === 'practice' ? ' (this hint costs points)' : ''}.`);
+      return;
+    }
     const h = CASES[cs.k].hints[Math.min(cs.hints, 1)];
-    set({ cs: { ...cs, hints: cs.hints + 1 } });
+    set({ cs: { ...cs, hints: cs.hints + 1 } }); logCase(cs, 'info', `Hint ${cs.hints + 1} used.`);
     get().setMsg(`Hint ${cs.hints + 1}`, h);
   },
   openDiagnosis: () => { const cs = get().cs; if (!cs || cs.stage !== 'explore') return; set({ cs: { ...cs, stage: 'diag' } }); get().setMsg('Diagnose', 'What is wrong with this heart?'); },
   diagnose: (id) => {
-    const cs = get().cs; if (!cs) return;
+    const cs = get().cs; if (!cs || cs.stage !== 'diag') return;
+    const first = cs.firstDiag ?? id;
+    const name = DIAGNOSES.find(([d]) => d === id)![1];
+    if (cs.tm === 'exam') {
+      // recorded silently: the condition is revealed only in the debrief
+      const ok = id === cs.k;
+      logCase(cs, ok ? 'ok' : 'wrong', `Diagnosis: ${name}.`);
+      set({ cs: { ...cs, stage: 'treat', firstDiag: first, wrongD: ok ? 0 : 1, tDiag: caseSeconds(cs) } });
+      get().setMsg('Diagnosis recorded', 'Now choose the treatment and perform it.');
+      return;
+    }
     if (id === cs.k) {
-      set({ cs: { ...cs, stage: 'treat', tDiag: (performance.now() - cs.t0) / 1000 } });
+      logCase(cs, 'ok', `Diagnosis: ${name}.`);
+      set({ cs: { ...cs, stage: 'treat', firstDiag: first, tDiag: caseSeconds(cs) } });
       get().setMsg('Correct diagnosis', `${CONDITIONS[cs.k].name}. ${CONDITIONS[cs.k].info} Now choose the treatment.`);
     } else {
-      const wrongD = cs.wrongD + 1; set({ cs: { ...cs, wrongD } });
+      const wrongD = cs.wrongD + 1; logCase(cs, 'wrong', `Diagnosis: ${name} (not right).`);
+      set({ cs: { ...cs, wrongD, firstDiag: first } });
       get().setMsg('Not quite', `Look again. ${CASES[cs.k].hints[Math.min(wrongD - 1, 1)]}`);
     }
   },
   treat: (id) => {
-    const cs = get().cs; if (!cs) return;
-    if (id !== CASES[cs.k].treat) {
-      set({ cs: { ...cs, wrongT: cs.wrongT + 1 } });
-      get().setMsg('Wrong treatment', id === 'mvr' ? TREATMENT_WHY.mvr : 'That treatment does not fix this problem. Think about what is actually wrong.');
+    const cs = get().cs; if (!cs || cs.stage !== 'treat') return;
+    const right = CASES[cs.k].treat === id;
+    const name = TREATMENTS.find(([t]) => t === id)![1];
+    if (!right && cs.tm !== 'exam') {
+      set({ cs: { ...cs, wrongT: cs.wrongT + 1 } }); logCase(cs, 'wrong', `Treatment: ${name} (does not fit).`);
+      get().setMsg('Wrong treatment', `${TREATMENT_WHY[id]} That does not fix this problem.`);
       return;
     }
-    if (id === 'defib' || id === 'cardio') { heartAudio.zap(); bus.emit({ type: 'flash', color: '#ffffff' }); }
-    set({ treated: true, fxStent: id === 'stent' ? 0.0001 : 0 });
-    engine.reset(heartState());
-    const total = (performance.now() - cs.t0) / 1000;
-    const score = scoreCase({ wrongDiagnoses: cs.wrongD, wrongTreatments: cs.wrongT, hints: cs.hints, secondsToDiagnosis: cs.tDiag });
-    set({ cs: { ...cs, stage: 'done', score } });
-    get().setMsg(`Treated. Score ${score}/100`, `${TREATMENT_WHY[id]} Diagnosis in ${Math.round(cs.tDiag)} s, total ${Math.round(total)} s. Wrong answers: ${cs.wrongD + cs.wrongT}. Hints: ${cs.hints}.`);
+    logCase(cs, right ? 'ok' : 'wrong', `Treatment: ${name}.`);
+    if (!right) set({ cs: { ...cs, wrongT: cs.wrongT + 1 } });
+    startProcedure(id);
   },
-  exitCase: () => { set({ mode: 'explore', cs: null }); get().setCond('normal'); },
+  exitCase: () => { session.run = null; set({ mode: 'explore', cs: null, proc: null, sheet: null }); get().setCond('normal'); },
   setSheet: (sheet) => set({ sheet }),
   setQuality: (quality) => set({ quality }),
+
+  pickTool: (t) => {
+    const run = session.run; if (!run || run.done) return;
+    run.pickTool(t);
+    if (run.step?.tool === t && !run.wrong) get().setMsg(TOOLS[t].name, `${TOOLS[t].how} ${run.step.text}`);
+    else if (run.step?.tool === t) get().setMsg(TOOLS[t].name, run.step.text);
+    get().syncProc();
+  },
+  clickTarget: (id) => { session.run?.clickTarget(id); get().syncProc(); },
+  holdAction: (on) => { const run = session.run; if (!run) return; if (on) run.holdStart(); else run.holdEnd(); get().syncProc(); },
+  pressAction: () => { session.run?.press(); get().syncProc(); },
+  chooseOption: (id) => { session.run?.choose(id); get().syncProc(); },
+  turn: (deg) => { session.run?.rotate(deg); get().syncProc(); },
+  syncProc: () => {
+    const run = session.run; const cs = get().cs;
+    if (!run) { if (get().proc) set({ proc: null }); return; }
+    set({ proc: snap(run, cs) });
+    if (run.done && cs && cs.stage === 'proc') finishCase();
+  },
 }));
 
 export const getHeartState = heartState;

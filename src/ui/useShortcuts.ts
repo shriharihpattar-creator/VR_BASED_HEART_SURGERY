@@ -1,6 +1,23 @@
 import { useEffect } from 'react';
 import { useApp } from '../app/store';
 import { bus } from '../app/bus';
+import { session } from '../procedures/session';
+
+/** Procedure keys: arrows move or turn the device, Space holds, Enter presses, 1-4 answer a question. */
+function procKey(e: KeyboardEvent, down: boolean): boolean {
+  const s = useApp.getState(); const p = s.proc;
+  if (!p || p.done || !session.run || s.sheet) return false;
+  const k = e.key;
+  if ((k === 'ArrowUp' || k === 'ArrowDown') && p.moving) {
+    session.input.dir = down ? (k === 'ArrowUp' ? 1 : -1) : 0; session.input.slow = e.shiftKey; e.preventDefault(); return true;
+  }
+  if ((k === 'ArrowLeft' || k === 'ArrowRight') && p.kind === 'rotate') { session.input.turn = down ? (k === 'ArrowRight' ? 1 : -1) : 0; e.preventDefault(); return true; }
+  if (k === ' ' && p.kind === 'hold') { if (!e.repeat) s.holdAction(down); e.preventDefault(); return true; }
+  if (k === 'Enter' && (p.kind === 'press' || p.kind === 'rotate')) { if (down && !e.repeat) s.pressAction(); e.preventDefault(); return true; }
+  if (p.kind === 'choice' && /^[1-4]$/.test(k)) { if (down) { const o = p.options[Number(k) - 1]; if (o) s.chooseOption(o.id); } return true; }
+  if (!down && (k === 'Shift')) { session.input.slow = false; return false; }
+  return false;
+}
 
 /** Keyboard shortcuts for every desktop action. */
 export function useShortcuts() {
@@ -9,6 +26,7 @@ export function useShortcuts() {
       const t = e.target as HTMLElement;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
       const s = useApp.getState(); const k = e.key; const lk = k.toLowerCase();
+      if (s.screen === 'sim' && procKey(e, true)) return;
       if (s.screen !== 'sim') { if (k === 'Enter') s.go('sim'); if (k === '?') s.setSheet('help'); return; }
       if (s.space === 'body') {
         if ('1234t'.includes(lk) && lk.length === 1) { s.setSpace('heart'); return; }
@@ -38,13 +56,23 @@ export function useShortcuts() {
         ' ': () => s.togglePause(), m: () => s.toggleSound(), r: () => bus.emit({ type: 'resetView' }),
         '[': () => s.setSpeed(speeds[Math.max(0, si - 1)]), ']': () => s.setSpeed(speeds[Math.min(2, si + 1)]),
         '+': () => s.setHr(6), '=': () => s.setHr(6), '-': () => s.setHr(-6),
-        n: () => s.startCase(), h: () => s.hint(), d: () => s.openDiagnosis(), '?': () => s.setSheet('help'),
+        n: () => s.setSheet('newcase'), h: () => s.hint(), d: () => s.openDiagnosis(), '?': () => s.setSheet('help'),
         pageup: () => bus.emit({ type: 'zoom', factor: 1.15 }), pagedown: () => bus.emit({ type: 'zoom', factor: 1 / 1.15 }),
       };
       const f = map[lk] ?? map[k];
       if (f) { f(); if (k === ' ' || k.startsWith('Page')) e.preventDefault(); }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    const onUp = (e: KeyboardEvent) => { procKey(e, false); };
+    // Alt + mouse wheel pushes or pulls the catheter (the plain wheel still zooms)
+    const onWheel = (e: WheelEvent) => {
+      const run = session.run; const p = useApp.getState().proc;
+      if (!e.altKey || !run || !p?.moving || p.done) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      run.move(e.deltaY < 0 ? 1 : -1, Math.min(0.1, Math.abs(e.deltaY) / 4000), false);
+    };
+    const blur = () => { session.input.dir = 0; session.input.turn = 0; if (session.run?.holding) useApp.getState().holdAction(false); };
+    window.addEventListener('keydown', onKey); window.addEventListener('keyup', onUp); window.addEventListener('blur', blur);
+    window.addEventListener('wheel', onWheel, { capture: true, passive: false });
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onUp); window.removeEventListener('blur', blur); window.removeEventListener('wheel', onWheel, { capture: true }); };
   }, []);
 }

@@ -21,15 +21,17 @@ import { fadeThen } from './ui/fade';
 /** Shifts the picture so the heart sits in the free space beside the panels. */
 function CameraFraming() {
   const screen = useApp((s) => s.screen);
+  // during a procedure the instrument tray takes the bottom of the screen: lift the picture
+  const inProc = useApp((s) => !!s.proc && s.cs?.stage === 'proc');
   const { camera, size } = useThree();
   useEffect(() => {
     const cam = camera as THREE.PerspectiveCamera;
     const w = size.width, h = size.height;
     if (w < 900) cam.clearViewOffset();
     else if (screen === 'start') cam.setViewOffset(w, h, -0.2 * w, 0.03 * h, w, h);
-    else cam.setViewOffset(w, h, 40, 0, w, h);
+    else cam.setViewOffset(w, h, 40, inProc ? 0.06 * h : 0, w, h);
     cam.updateProjectionMatrix();
-  }, [screen, camera, size]);
+  }, [screen, camera, size, inProc]);
   return null;
 }
 

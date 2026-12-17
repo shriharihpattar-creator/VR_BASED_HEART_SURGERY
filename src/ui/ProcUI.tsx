@@ -1,0 +1,261 @@
+// Desktop controls for the hands-on procedures: the step card with its controls, the instrument tray,
+// the live X-ray and ICE images, the case-mode chooser and the debrief.
+import { useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { ChevronUp, ChevronDown, RotateCcw, RotateCw, X, Download, Lightbulb, Timer } from 'lucide-react';
+import { useApp, type TrainMode } from '../app/store';
+import { session } from '../procedures/session';
+import { TOOLS, lower, TRAY, type ToolId } from '../procedures/defs';
+import { imaging } from '../procedures/Imaging';
+import { CONDITIONS, TREATMENT_WHY, TREATMENTS, CASES, DIAGNOSES } from '../engine/conditions';
+import { downloadCSV, listAttempts, type Attempt } from '../app/attempts';
+
+const TOOL_SHORT: Partial<Record<ToolId, string>> = { needle: 'Drain needle', pacingWire: 'Pacing wire', transseptal: 'Transseptal', leadless: 'Leadless pacer', pads: 'Pads', paddles: 'Paddles', stent: 'Stent', tavr: 'TAVR valve', occluder: 'Occluder', needleHolder: 'Needle holder' };
+
+/** A button that acts while it is held down (mouse, touch or pen). */
+function HoldButton({ onHold, children, label, className = 'pill pill-quiet', k }: { onHold: (on: boolean) => void; children: React.ReactNode; label: string; className?: string; k?: string }) {
+  const on = useRef(false);
+  const end = () => { if (on.current) { on.current = false; onHold(false); } };
+  return (
+    <button className={`${className} select-none touch-none`} aria-label={label}
+      onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture?.(e.pointerId); on.current = true; onHold(true); }}
+      onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
+      onKeyDown={(e) => { if ((e.key === ' ' || e.key === 'Enter') && !on.current) { e.preventDefault(); e.stopPropagation(); on.current = true; onHold(true); } }}
+      onKeyUp={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.stopPropagation(); end(); } }}>
+      {children}{k && <span className="kbd ml-2" aria-hidden>{k}</span>}
+    </button>
+  );
+}
+
+function Meter({ value, label, tone = 'accent' }: { value: number; label: string; tone?: 'accent' | 'warn' | 'ok' }) {
+  const c = tone === 'warn' ? 'bg-[#ff3b30]' : tone === 'ok' ? 'bg-[#30d158]' : 'bg-accent';
+  return (
+    <div className="mt-2">
+      <div className="mb-1 flex justify-between text-[12px] font-semibold text-ink-2"><span>{label}</span></div>
+      <div className="h-2 overflow-hidden rounded-pill bg-raised"><div className={`h-full ${c} transition-[width] duration-100`} style={{ width: `${Math.round(Math.min(1, Math.max(0, value)) * 100)}%` }} /></div>
+    </div>
+  );
+}
+
+function offsetText(off: number, tol: number | null) {
+  const a = Math.abs(off);
+  if (tol != null && a <= tol) return `On the mark (${off >= 0 ? '+' : '−'}${a.toFixed(1)} mm)`;
+  return off < 0 ? `${a.toFixed(1)} mm short of the mark: push` : `${a.toFixed(1)} mm past the mark: pull back`;
+}
+
+export function ProcRail() {
+  const p = useApp((s) => s.proc); const cs = useApp((s) => s.cs);
+  const { holdAction, pressAction, chooseOption, hint, exitCase } = useApp.getState();
+  const [now, setNow] = useState(0);
+  useEffect(() => { const id = setInterval(() => setNow(performance.now()), 500); return () => clearInterval(id); }, []);
+  if (!p || !cs) return null;
+  const move = (dir: number, slow = false) => (on: boolean) => { session.input.dir = on ? dir : 0; session.input.slow = slow; };
+  const turn = (dir: number) => (on: boolean) => { session.input.turn = on ? dir : 0; };
+  const needTool = p.tool && p.held !== p.tool;
+  const secs = Math.max(0, Math.round(((now || performance.now()) - cs.t0) / 1000));
+  return (
+    <aside className="glass pointer-events-auto absolute bottom-24 left-4 top-16 z-20 w-[300px] overflow-y-auto rounded-card p-5 shadow-card" aria-label="Procedure">
+      <div className="flex items-center justify-between">
+        <p className="text-[12px] font-semibold text-accent">{cs.tm === 'learn' ? 'Learn' : cs.tm === 'practice' ? 'Practice' : 'Exam'} · {p.name}</p>
+        {cs.tm === 'exam' && <span className="inline-flex items-center gap-1 text-[12px] font-semibold tabular-nums text-ink-2"><Timer size={13} aria-hidden />{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>}
+      </div>
+      <div className="mt-3 flex gap-1" aria-label={`Step ${p.i + 1} of ${p.n}`}>
+        {Array.from({ length: p.n }, (_, i) => <span key={i} className={`h-1.5 flex-1 rounded-pill ${i < p.i || p.done ? 'bg-[#30d158]' : i === p.i ? 'bg-accent' : 'bg-line'}`} />)}
+      </div>
+      <p className="mt-3 text-[12px] font-semibold text-ink-2">Step {p.i + 1} of {p.n}</p>
+      <h2 className="mt-1 text-[17px] font-semibold leading-snug" aria-live="polite">{p.done ? 'Finished' : p.text}</h2>
+      {needTool && <p className="mt-2 rounded-xl bg-[#fff4d6] px-3 py-2 text-[13px] text-[#6b4e00]">Take the <b>{lower(TOOLS[p.tool!].name)}</b> from the tray below.</p>}
+
+      {!p.done && p.kind === 'target' && !needTool && <p className="mt-3 text-[14px] text-ink-strong">{p.showGuide ? 'Click the glowing green zone on the heart.' : 'Click the right zone on the heart.'}</p>}
+
+      {!p.done && p.moving && p.kind !== 'choice' && (
+        <section className="mt-4">
+          <h3 className="mb-2 text-[12px] font-semibold text-ink-2">Catheter</h3>
+          <div className="flex flex-wrap gap-2">
+            <HoldButton label="Push the catheter" onHold={move(1)} k="↑"><ChevronUp size={16} aria-hidden /> Push</HoldButton>
+            <HoldButton label="Pull the catheter back" onHold={move(-1)} k="↓"><ChevronDown size={16} aria-hidden /> Pull</HoldButton>
+            <HoldButton label="Push slowly" onHold={move(1, true)}>Fine +</HoldButton>
+            <HoldButton label="Pull back slowly" onHold={move(-1, true)}>Fine −</HoldButton>
+          </div>
+          <p className="mt-1 text-[12px] text-ink-2">Keys: ↑ ↓ (hold Shift for fine moves), or Alt + mouse wheel.</p>
+          {p.offMm != null && <p className={`mt-2 text-[14px] font-semibold ${p.tol != null && Math.abs(p.offMm) <= p.tol ? 'text-[#1f9d45]' : 'text-ink'}`}>{offsetText(p.offMm, p.tol)}</p>}
+          <Meter value={p.force} label={p.force > 0.05 ? `Wall contact ${Math.round(p.force * 100)} %` : 'Wall contact'} tone={p.force > 0.6 ? 'warn' : 'accent'} />
+        </section>
+      )}
+
+      {!p.done && p.kind === 'rotate' && (
+        <section className="mt-4">
+          <div className="flex flex-wrap gap-2">
+            <HoldButton label="Turn the clip left" onHold={turn(-1)} k="←"><RotateCcw size={16} aria-hidden /> Turn</HoldButton>
+            <HoldButton label="Turn the clip right" onHold={turn(1)} k="→"><RotateCw size={16} aria-hidden /> Turn</HoldButton>
+          </div>
+          {p.angle != null && <p className={`mt-2 text-[14px] font-semibold ${Math.abs(p.angle) <= 12 ? 'text-[#1f9d45]' : ''}`}>Arms {Math.abs(Math.round(p.angle))}° off the leak</p>}
+          <button className="pill pill-primary mt-3" onClick={pressAction}>{p.label} <span className="kbd ml-2 !text-white" aria-hidden>Enter</span></button>
+        </section>
+      )}
+
+      {!p.done && p.kind === 'hold' && (
+        <section className="mt-4">
+          <HoldButton label={p.label ?? 'Hold'} onHold={holdAction} className="pill pill-primary w-full" k="Space">{p.label}</HoldButton>
+          {p.gauge && <Meter value={p.gauge.value} label={p.gauge.label} tone={p.gauge.value > 1.05 ? 'warn' : p.gauge.value >= 1 ? 'ok' : 'accent'} />}
+        </section>
+      )}
+
+      {!p.done && p.kind === 'press' && <button className="pill pill-primary mt-4 w-full" onClick={pressAction}>{p.label} <span className="kbd ml-2 !text-white" aria-hidden>Enter</span></button>}
+
+      {!p.done && p.kind === 'choice' && (
+        <section className="mt-4">
+          <p className="mb-2 text-[14px] font-semibold">{p.question}</p>
+          <div className="flex flex-col gap-2">{p.options.map((o) => <button key={o.id} className="pill pill-quiet text-left" onClick={() => chooseOption(o.id)}>{o.label}</button>)}</div>
+        </section>
+      )}
+
+      <div className="mt-5 flex flex-wrap gap-2 border-t border-line pt-4">
+        {cs.tm !== 'exam' && !p.done && <button className="chip" onClick={hint}><Lightbulb size={14} aria-hidden /> {cs.tm === 'learn' ? 'Show me' : 'Hint (−8)'}<span className="kbd" aria-hidden>H</span></button>}
+        <button className="chip" onClick={exitCase}>Stop</button>
+      </div>
+      <p className="mt-3 text-[12px] text-ink-2">Wrong actions {p.wrong} · Complications {p.complications}</p>
+    </aside>
+  );
+}
+
+export function ToolTray() {
+  const p = useApp((s) => s.proc); const cs = useApp((s) => s.cs);
+  if (!p || p.done || !cs) return null;
+  const glow = (t: ToolId) => p.tool === t && p.held !== t && (cs.tm === 'learn' || p.showGuide);
+  return (
+    <div className="glass pointer-events-auto absolute bottom-3 left-[328px] right-[408px] z-20 rounded-[20px] px-2 py-2 shadow-card" role="toolbar" aria-label="Instrument tray">
+      <div className="flex flex-wrap justify-center gap-1">
+        {TRAY.map((t) => (
+          <button key={t} title={`${TOOLS[t].name}: ${TOOLS[t].what} ${TOOLS[t].how}`} aria-label={TOOLS[t].name} aria-pressed={p.held === t} onClick={() => useApp.getState().pickTool(t)}
+            className={`chip !h-7 !px-2 !text-[11.5px] ${glow(t) ? 'ring-2 ring-[#30d158] ring-offset-1' : ''}`}>{TOOL_SHORT[t] ?? TOOLS[t].name}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CanvasSlot({ el, label }: { el: HTMLCanvasElement; label: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { const box = ref.current; if (!box) return; el.className = 'block h-full w-full rounded-[14px]'; el.setAttribute('role', 'img'); el.setAttribute('aria-label', label); box.appendChild(el); return () => { if (el.parentElement === box) box.removeChild(el); }; }, [el, label]);
+  return <div ref={ref} className="h-[176px] w-[176px] overflow-hidden rounded-[14px] bg-black" />;
+}
+
+export function ImagingCards() {
+  const p = useApp((s) => s.proc); const xr = useApp((s) => s.xr);
+  const [ice, setIce] = useState(false);
+  useEffect(() => { const id = setInterval(() => setIce(imaging.iceOn), 300); return () => clearInterval(id); }, []);
+  if (!p || p.done || xr) return null;
+  return (
+    <div className="pointer-events-none absolute left-[332px] top-16 z-20 flex gap-3">
+      <figure className="card p-2"><CanvasSlot el={imaging.fluoro} label="X-ray image of the heart and the instruments" /><figcaption className="px-1 pt-1 text-[12px] font-semibold text-ink-2">X-ray</figcaption></figure>
+      {ice && <figure className="card p-2"><CanvasSlot el={imaging.ice} label="ICE ultrasound image from the right atrium" /><figcaption className="px-1 pt-1 text-[12px] font-semibold text-ink-2">ICE ultrasound</figcaption></figure>}
+    </div>
+  );
+}
+
+export function StrokeBanner() {
+  const stroke = useApp((s) => s.stroke);
+  if (!stroke) return null;
+  return (
+    <div className="pointer-events-auto absolute left-1/2 top-16 z-30 -translate-x-1/2 rounded-pill bg-[#ff3b30] px-5 py-2 text-[14px] font-semibold text-white shadow-card" role="alert">
+      Stroke warning: a clot from the heart has reached the brain
+    </div>
+  );
+}
+
+function Sheet({ label, children, onClose, wide }: { label: string; children: React.ReactNode; onClose: () => void; wide?: boolean }) {
+  return (
+    <motion.div className="fixed inset-0 z-40 flex items-center justify-center bg-ink/20 p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
+      <motion.div role="dialog" aria-modal="true" aria-label={label} className={`max-h-[88vh] w-full ${wide ? 'max-w-[760px]' : 'max-w-[560px]'} overflow-y-auto rounded-sheet bg-surface p-8 shadow-card`}
+        initial={{ y: 24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 24, opacity: 0 }} transition={{ duration: 0.4, ease: [0, 0, 0.5, 1] }} onClick={(e) => e.stopPropagation()}>
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-[28px] font-semibold">{label}</h2>
+          <button className="flex h-10 w-10 items-center justify-center rounded-full bg-raised hover:bg-line" onClick={onClose} aria-label="Close"><X size={18} /></button>
+        </div>
+        {children}
+      </motion.div>
+    </motion.div>
+  );
+}
+
+const MODES: [TrainMode, string, string][] = [
+  ['learn', 'Learn', 'Hints are free, labels are on and every target lights up.'],
+  ['practice', 'Practice', 'Hints on request, each costs 8 points.'],
+  ['exam', 'Exam', 'No hints, a timer, and the condition is revealed only at the end.'],
+];
+
+export function NewCaseSheet() {
+  const sheet = useApp((s) => s.sheet);
+  return (
+    <AnimatePresence>
+      {sheet === 'newcase' && (
+        <Sheet label="New case" onClose={() => useApp.getState().setSheet(null)}>
+          <p className="mb-5 text-[15px] text-ink-strong">A patient arrives. Explore the heart, diagnose the problem, then treat it with the instruments.</p>
+          <div className="flex flex-col gap-3">
+            {MODES.map(([m, t, d]) => (
+              <button key={m} className="rounded-card bg-raised p-4 text-left transition-colors hover:bg-line" onClick={() => useApp.getState().startCase(m)}>
+                <span className="block text-[17px] font-semibold">{t}</span><span className="text-[14px] text-ink-2">{d}</span>
+              </button>
+            ))}
+          </div>
+        </Sheet>
+      )}
+    </AnimatePresence>
+  );
+}
+
+export function Debrief() {
+  const sheet = useApp((s) => s.sheet); const cs = useApp((s) => s.cs);
+  const [hist, setHist] = useState<Attempt[]>([]);
+  useEffect(() => { if (sheet === 'debrief') void listAttempts().then(setHist); }, [sheet]);
+  const close = () => useApp.getState().setSheet(null);
+  const run = session.run;
+  return (
+    <AnimatePresence>
+      {sheet === 'debrief' && cs && cs.stage === 'done' && (
+        <Sheet label="Debrief" onClose={close} wide>
+          <div className="flex items-baseline gap-4">
+            <p className="text-[56px] font-semibold leading-none tabular-nums">{cs.score}</p>
+            <div>
+              <p className="text-[17px] font-semibold">{cs.solved ? 'Patient treated' : 'Not solved'}</p>
+              <p className="text-[14px] text-ink-2">{cs.tm === 'learn' ? 'Learn mode' : cs.tm === 'practice' ? 'Practice' : 'Exam'} · {Math.round(cs.total ?? 0)} s{!cs.direct && ` · diagnosis after ${Math.round(cs.tDiag)} s`}</p>
+            </div>
+          </div>
+          <section className="mt-6">
+            <h3 className="text-[12px] font-semibold text-ink-2">The patient had</h3>
+            <p className="mt-1 text-[19px] font-semibold">{CONDITIONS[cs.k].name}</p>
+            <p className="mt-1 text-[15px] text-ink-strong">{CONDITIONS[cs.k].info}</p>
+            {!cs.direct && <p className="mt-2 text-[14px] text-ink-2">Clues: {CASES[cs.k].hints.join(' ')}</p>}
+          </section>
+          <section className="mt-5 grid grid-cols-2 gap-4 text-[14px]">
+            {!cs.direct && <div className="rounded-card bg-raised p-4"><p className="text-[12px] font-semibold text-ink-2">Your diagnosis</p><p className="mt-1 font-semibold">{DIAGNOSES.find(([d]) => d === cs.firstDiag)?.[1] ?? '—'} {cs.firstDiag === cs.k ? '✓' : '✗'}</p><p className="text-ink-2">Wrong tries: {cs.wrongD}</p></div>}
+            <div className="rounded-card bg-raised p-4"><p className="text-[12px] font-semibold text-ink-2">Treatment</p><p className="mt-1 font-semibold">{TREATMENTS.find(([t]) => t === cs.treatment)?.[1] ?? '—'} {cs.treatment && cs.wrongT === 0 ? '✓' : '✗'}</p><p className="text-ink-2">Wrong tries: {cs.wrongT}</p></div>
+            <div className="rounded-card bg-raised p-4"><p className="text-[12px] font-semibold text-ink-2">During the procedure</p><p className="mt-1">Wrong actions: <b>{run?.wrong ?? 0}</b> · Complications: <b>{run?.complications ?? 0}</b></p><p className="text-ink-2">Hints: {cs.hints + (run?.hints ?? 0)}{cs.tm === 'learn' ? ' (free in Learn)' : ''}</p></div>
+            <div className="rounded-card bg-raised p-4"><p className="text-[12px] font-semibold text-ink-2">Why this treatment</p><p className="mt-1">{TREATMENT_WHY[CASES[cs.k].treat]}</p></div>
+          </section>
+          <section className="mt-6">
+            <h3 className="mb-2 text-[12px] font-semibold text-ink-2">Timeline</h3>
+            <ol className="max-h-[260px] overflow-y-auto rounded-card border border-line">
+              {cs.events.map((e, i) => (
+                <li key={i} className="flex gap-3 border-b border-line px-4 py-2 text-[14px] last:border-0">
+                  <span className="w-12 shrink-0 tabular-nums text-ink-2">{Math.floor(e.t / 60)}:{String(Math.round(e.t % 60)).padStart(2, '0')}</span>
+                  <span className={`w-2 shrink-0 self-center rounded-full ${e.kind === 'ok' ? 'h-2 bg-[#30d158]' : e.kind === 'wrong' ? 'h-2 bg-[#ff9f0a]' : e.kind === 'complication' ? 'h-2 bg-[#ff3b30]' : 'h-2 bg-line'}`} aria-label={e.kind} />
+                  <span>{e.text}</span>
+                </li>
+              ))}
+            </ol>
+          </section>
+          <p className="mt-4 text-[13px] text-ink-2">Score: 100 minus 15 per wrong diagnosis, 10 per wrong treatment, 8 per hint, 4 per wrong action, 10 per complication and up to 30 for a slow diagnosis; at most 40 if the patient is not treated. Attempts saved in this browser: {hist.length}.</p>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <button className="pill pill-primary" onClick={() => useApp.getState().startCase(cs.tm)}>Next case</button>
+            {cs.direct ? <button className="pill pill-quiet" onClick={() => useApp.getState().practise(cs.treatment ?? CASES[cs.k].treat)}>Try again</button>
+              : <button className="pill pill-quiet" onClick={() => useApp.getState().startCase(cs.tm, cs.k)}>Same case again</button>}
+            <button className="pill pill-quiet inline-flex items-center gap-2" onClick={() => void downloadCSV()}><Download size={16} aria-hidden /> Export attempts (CSV)</button>
+            <button className="pill pill-quiet" onClick={() => useApp.getState().exitCase()}>Exit training</button>
+          </div>
+        </Sheet>
+      )}
+    </AnimatePresence>
+  );
+}

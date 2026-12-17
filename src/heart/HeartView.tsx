@@ -13,6 +13,24 @@ import { handlePick } from '../body/BodyView';
 import { heartGrabHandlers, vrOrigin } from '../vr/VRRig';
 import { xrStore } from '../vr/xrStore';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import type { ThreeEvent } from '@react-three/fiber';
+import { buildGeometry } from '../procedures/geometry';
+import { session } from '../procedures/session';
+import { ProcScene } from '../procedures/ProcScene';
+import { Imager } from '../procedures/Imaging';
+import { vrLog as vrLogT } from '../vr/ui3d';
+import { PROCEDURES, TOOLS } from '../procedures/defs';
+
+/** A target zone along the pointer ray (targets win over the heart wall in front of them). */
+function targetHit(e: ThreeEvent<MouseEvent | PointerEvent>): string | null {
+  const direct = ProcScene.targetOf(e.object); if (direct) return direct;
+  for (const h of e.intersections ?? []) {
+    const id = ProcScene.targetOf(h.object); if (!id) continue;
+    let shown = true; for (let p: THREE.Object3D | null = h.object; p; p = p.parent) if (!p.visible) { shown = false; break; }
+    if (shown) return id;
+  }
+  return null;
+}
 
 const TOUR_SECONDS = 9;
 const BODY_VIEW = { xray: false, slice: false, elec: false, flow: false, labels: false };
@@ -26,11 +44,21 @@ export function HeartView() {
   const saved = useRef<{ p: THREE.Vector3; q: THREE.Quaternion; s: number; cam: THREE.Vector3; tgt: THREE.Vector3 } | null>(null);
   const stentProgress = useRef(0);
   const tourT = useRef(0);
+  const procRef = useRef<ProcScene | null>(null);
+  const imagerRef = useRef<Imager | null>(null);
+  const syncAcc = useRef(0);
+  const downOn = useRef(new Map<number, { id: string; x: number; y: number }>());
 
   useEffect(() => {
     let alive = true;
     loadHeart(import.meta.env.BASE_URL)
-      .then(({ D, buf }) => { if (!alive) return; const s = new HeartSim(D, buf); s.limitPicking(); world.sim = s; setSim(s); })
+      .then(({ D, buf }) => {
+        if (!alive) return; const s = new HeartSim(D, buf); s.limitPicking(); world.sim = s;
+        const info = D.mesh.normal; const [pv, pn, pa] = info.parts;
+        session.geo = buildGeometry(D, { pos: new Float32Array(buf, pv[0], info.nv * 3), nrm: new Int8Array(buf, pn[0], info.nv * 3), attr: new Uint8Array(buf, pa[0], info.nv * 4) });
+        procRef.current = new ProcScene(s, session.geo); imagerRef.current = new Imager();
+        setSim(s);
+      })
       .catch((e) => useApp.getState().setMsg('Could not load the heart', String(e)));
     return () => { alive = false; };
   }, []);
@@ -42,7 +70,8 @@ export function HeartView() {
     if (!sim) return;
     scene.add(sim.world);
     (window as unknown as { __RC?: unknown }).__RC = THREE.Raycaster;
-    (window as unknown as { __sim?: unknown }).__sim = { sim, engine, useApp, bus, world, xr: xrStore, vrOrigin, scene,
+    (window as unknown as { __sim?: unknown }).__sim = { sim, engine, useApp, bus, world, xr: xrStore, vrOrigin, scene, session, proc: procRef.current,
+      defs: { tools: Object.fromEntries(Object.entries(TOOLS).map(([k, v]) => [k, v.name])), procNames: Object.fromEntries(Object.entries(PROCEDURES).map(([k, v]) => [k, v.name])) },
       project: (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(camera); const r = gl.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; } };
     return () => { scene.remove(sim.world); };
   }, [sim, scene, camera, gl]);
@@ -109,7 +138,7 @@ export function HeartView() {
     });
   }, [sim, camera, controls, gl]);
 
-  const inputs = useMemo<SimInputs>(() => ({ view: { xray: false, slice: false, elec: false, flow: true, labels: false }, inside: null, cond: 'normal', treated: false, stentProgress: 0 }), []);
+  const inputs = useMemo<SimInputs>(() => ({ view: { xray: false, slice: false, elec: false, flow: true, labels: false }, inside: null, cond: 'normal', treated: false, stentProgress: 0, fluid: 0, clotGone: false, device: null }), []);
 
   useFrame((state, dtRaw) => {
     const dt = Math.min(dtRaw, 0.05);
@@ -123,14 +152,48 @@ export function HeartView() {
     else stentProgress.current = 0;
     world.beat = out; world.simDt = simDt;
     inputs.view = st.space === 'heart' && world.transition > 0.98 ? st.view : BODY_VIEW; inputs.inside = st.inside; inputs.cond = st.cond; inputs.treated = st.treated; inputs.stentProgress = stentProgress.current;
+    inputs.fluid = engine.ov.fluid; inputs.clotGone = st.clotGone; inputs.device = st.cs?.treatment ?? null;
     if (st.view.slice && !st.inside && !gl.xr.isPresenting) sim.updateSliceDesktop();
     const cam = state.camera as THREE.PerspectiveCamera;
     const pixelScale = gl.xr.isPresenting ? 900 : state.size.height * state.viewport.dpr / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)));
     world.pixelScale = pixelScale;
     sim.update(simDt, out, inputs, camera, pixelScale);
+    // the hands-on procedure: held controls move the device, the run checks the step, the scene shows the tools
+    const run = session.run;
+    if (run) {
+      const inp = session.input; const stick = Math.abs(inp.stick) > 0.18 ? inp.stick : 0; const dir = inp.dir || stick;
+      if (dir) run.move(Math.sign(dir), dt * (inp.dir ? 1 : Math.min(1, Math.abs(stick) * 1.2)), inp.slow || (!inp.dir && Math.abs(stick) < 0.6));
+      if (inp.turn) run.rotate(inp.turn * 50 * dt);
+      run.update(dt);
+      syncAcc.current += dt;
+      if (syncAcc.current > 0.08 || run.done) { syncAcc.current = 0; st.syncProc(); }
+    }
+    procRef.current?.update(run, useApp.getState().proc, state.clock.elapsedTime);
+    if (run && procRef.current && imagerRef.current) imagerRef.current.update(gl, scene, sim, procRef.current, run, dt);
     if (st.tour && st.inside) { tourT.current += dt; if (tourT.current > TOUR_SECONDS) { tourT.current = 0; bus.emit({ type: 'nextStop', dir: 1 }); } }
     else tourT.current = 0;
   });
 
-  return sim ? <primitive object={sim.root} onClick={handlePick} {...(xrOn ? heartGrabHandlers() : {})} /> : null;
+  // target zones act on press and release over the same zone (no click time limit, so a slow trigger pull works)
+  const onDown = (e: ThreeEvent<PointerEvent>) => {
+    const id = session.run && e.pointerType !== 'grab' ? targetHit(e) : null;
+    if (id) { e.stopPropagation(); downOn.current.set(e.pointerId, { id, x: e.nativeEvent?.clientX ?? 0, y: e.nativeEvent?.clientY ?? 0 }); vrLogT('target down ' + id); return; }
+    grab?.onPointerDown(e);
+  };
+  const onUp = (e: ThreeEvent<PointerEvent>) => {
+    const d = downOn.current.get(e.pointerId); downOn.current.delete(e.pointerId);
+    if (d) {
+      const id = targetHit(e); const moved = Math.hypot((e.nativeEvent?.clientX ?? 0) - d.x, (e.nativeEvent?.clientY ?? 0) - d.y) > 6;
+      e.stopPropagation(); vrLogT('target up ' + id);
+      if (id === d.id && !moved) useApp.getState().clickTarget(id);
+      return;
+    }
+    grab?.onPointerUp(e);
+  };
+  const onClick = (e: ThreeEvent<MouseEvent>) => { if (session.run && targetHit(e)) { e.stopPropagation(); return; } handlePick(e); };
+  const onMove = (e: ThreeEvent<PointerEvent>) => { if (procRef.current) procRef.current.hover = session.run ? targetHit(e) : null; };
+  const grab = xrOn ? heartGrabHandlers() : null;
+  return sim ? <primitive object={sim.root} onClick={onClick} onPointerDown={onDown} onPointerUp={onUp}
+    onPointerMove={(e: ThreeEvent<PointerEvent>) => { onMove(e); grab?.onPointerMove(e); }}
+    onPointerOut={() => { if (procRef.current) procRef.current.hover = null; }} /> : null;
 }

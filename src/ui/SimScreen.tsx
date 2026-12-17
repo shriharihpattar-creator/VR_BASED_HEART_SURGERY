@@ -5,7 +5,9 @@ import { PartCard } from './PartCard';
 import { useApp, type ViewKey } from '../app/store';
 import { bus } from '../app/bus';
 import { CONDITIONS, DIAGNOSES, TREATMENTS, type ConditionId } from '../engine/conditions';
+import { PROCEDURES } from '../procedures/defs';
 import { Monitor } from './Monitor';
+import { ProcRail, ToolTray, ImagingCards, StrokeBanner, NewCaseSheet, Debrief } from './ProcUI';
 
 const VIEWS: [ViewKey, string, string][] = [['xray', 'X-ray', 'X'], ['slice', 'Slice', 'C'], ['elec', 'Electrical', 'E'], ['flow', 'Blood flow', 'B'], ['labels', 'Labels', 'L']];
 const STOPS: [string, string, string][] = [['RA', 'Right atrium', '1'], ['RV', 'Right ventricle', '2'], ['LA', 'Left atrium', '3'], ['LV', 'Left ventricle', '4']];
@@ -65,15 +67,19 @@ function Rail() {
           <Section title="Condition">
             {(Object.keys(CONDITIONS) as ConditionId[]).map((c) => <Chip key={c} on={s.cond === c} label={CONDITIONS[c].short} onClick={() => s.setCond(c)} />)}
           </Section>
-          <Section title="Training"><Chip label="Start a case" k="N" onClick={s.startCase} /></Section>
+          <Section title="Training"><Chip label="Start a case" k="N" onClick={() => s.setSheet('newcase')} /></Section>
+          <Section title="Practise a procedure">
+            {TREATMENTS.map(([id]) => <Chip key={id} label={PROCEDURES[id].name} onClick={() => s.practise(id)} />)}
+          </Section>
         </>
       ) : s.cs && (
-        <Section title={s.cs.stage === 'diag' ? 'Your diagnosis' : s.cs.stage === 'treat' ? 'Choose the treatment' : 'Training case'}>
+        <Section title={s.cs.stage === 'diag' ? 'Your diagnosis' : s.cs.stage === 'treat' ? 'Choose the treatment' : `Training case · ${s.cs.tm === 'learn' ? 'Learn' : s.cs.tm === 'practice' ? 'Practice' : 'Exam'}`}>
           {s.cs.stage === 'explore' && <Chip label="Diagnose" k="D" onClick={s.openDiagnosis} />}
           {s.cs.stage === 'diag' && DIAGNOSES.map(([id, l]) => <Chip key={id} label={l} onClick={() => s.diagnose(id)} />)}
           {s.cs.stage === 'treat' && TREATMENTS.map(([id, l]) => <Chip key={id} label={l} onClick={() => s.treat(id)} />)}
-          {s.cs.stage !== 'done' && <Chip label="Hint" k="H" onClick={s.hint} />}
-          <Chip label="Next case" k="N" onClick={s.startCase} />
+          {s.cs.stage !== 'done' && s.cs.tm !== 'exam' && <Chip label={s.cs.tm === 'learn' ? 'Hint' : 'Hint (−8)'} k="H" onClick={s.hint} />}
+          {s.cs.stage === 'done' && <Chip label="Debrief" onClick={() => s.setSheet('debrief')} />}
+          <Chip label="New case" k="N" onClick={() => s.setSheet('newcase')} />
           <Chip label="Exit training" onClick={s.exitCase} />
         </Section>
       )}
@@ -108,7 +114,7 @@ function InfoCard() {
     <div className="card pointer-events-auto p-6" aria-live="polite">
       <AnimatePresence mode="wait">
         <motion.div key={msg.t + msg.b} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.24 }}>
-          <p className="text-[12px] font-semibold text-ink-2">{mode === 'case' ? 'Training case' : 'Information'}</p>
+          <p className="text-[12px] font-semibold text-ink-2">{mode === 'case' ? 'Training' : 'Information'}</p>
           <h2 className="mt-1 text-[20px] font-semibold leading-tight">{msg.t}</h2>
           <p className="mt-2 text-[15px] leading-relaxed text-ink-strong">{msg.b}</p>
         </motion.div>
@@ -119,14 +125,20 @@ function InfoCard() {
 
 export function SimScreen() {
   const space = useApp((s) => s.space); const pick = useApp((s) => s.pick);
+  const inProc = useApp((s) => !!s.proc && s.cs?.stage === 'proc');
   return (
     <div className="pointer-events-none absolute inset-0 z-10">
-      {space === 'body' ? <BodyRail /> : <Rail />}
+      {inProc ? <ProcRail /> : space === 'body' ? <BodyRail /> : <Rail />}
+      <ToolTray />
+      <ImagingCards />
+      <StrokeBanner />
+      <NewCaseSheet />
+      <Debrief />
       <div className="pointer-events-none absolute right-4 top-16 z-20 flex w-[380px] flex-col gap-4">
         {pick ? <PartCard /> : <InfoCard />}
       </div>
       <div className="pointer-events-auto absolute bottom-24 right-4 z-20 w-[380px]"><Monitor /></div>
-      <PlaybackBar />
+      {!inProc && <PlaybackBar />}
     </div>
   );
 }

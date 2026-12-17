@@ -11,7 +11,8 @@ import { engine } from '../engine/engine';
 import { fadeState, fadeThen } from '../ui/fade';
 import { handOf, pulse } from './haptics';
 import { Button3D, Panel3D, grid } from './ui3d';
-import { VRPanel, VRMonitor } from './VRPanel';
+import { VRPanel, VRMonitor, VRImaging } from './VRPanel';
+import { session } from '../procedures/session';
 import { xrStore } from './xrStore';
 
 export const vrOrigin: { obj: THREE.Group | null } = { obj: null };
@@ -72,10 +73,18 @@ export function heartGrabHandlers() {
 export function VRRig() {
   const origin = useRef<THREE.Group>(null);
   useXRControllerLocomotion(origin, false, { type: 'snap', degrees: 30, deadZone: 0.6 }, 'left');
-  useFrame(() => {
+  const left = useXRInputSourceState('controller', 'left');
+  const buzz = useRef(0);
+  useFrame((_, dt) => {
     vrOrigin.obj = origin.current;
     // heartbeat in the hand while holding the heart
     if (grabState.holding() && engine.out.events.includes('qrs')) for (const g of grabs.values()) pulse(g.hand, 0.3, 35);
+    // during a procedure the left stick pushes (forward) or pulls (back) the catheter; wall contact buzzes the hand
+    const run = session.run;
+    const y = left?.gamepad?.['xr-standard-thumbstick']?.yAxis ?? 0;
+    session.input.stick = run && !run.done ? -y : 0;
+    buzz.current += dt;
+    if (run && run.force > 0.2 && buzz.current > 0.12) { buzz.current = 0; pulse('left', Math.min(1, run.force), 60); }
   });
   return (
     <>
@@ -89,6 +98,7 @@ export function VRRig() {
         </TeleportTarget>
         <VRPanel />
         <VRMonitor />
+        <VRImaging />
         <WristMenu />
         <VRFade />
       </IfInSessionMode>

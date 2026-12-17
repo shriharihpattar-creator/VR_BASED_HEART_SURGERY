@@ -40,7 +40,8 @@ export function Monitor() {
       };
 
       // ECG (lead II), 1 mV spans about 60 px
-      const caseHidden = st.mode === 'case' && st.cs?.stage !== 'done';
+      const cs = st.cs;
+      const caseHidden = st.mode === 'case' && !!cs && cs.stage !== 'done' && (cs.tm === 'exam' || cs.stage === 'explore' || cs.stage === 'diag') && !cs.direct;
       label('ECG  II', 18, 30, 'rgba(255,255,255,0.6)');
       label(caseHidden ? 'Rhythm hidden' : engine.rhythm(hs), W - 18, 30, 'rgba(255,255,255,0.6)', 20, 600, 'right');
       trace(engine.ecg, 44, 168, (x) => (x + 0.6) / 2.2, GREEN);
