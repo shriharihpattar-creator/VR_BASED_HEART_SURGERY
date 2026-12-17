@@ -1,4 +1,4 @@
-import { Suspense, useEffect } from 'react';
+import { Component, Suspense, useEffect, type ReactNode } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { XR, IfInSessionMode } from '@react-three/xr';
@@ -17,6 +17,27 @@ import { useShortcuts } from './ui/useShortcuts';
 import { useApp } from './app/store';
 import { bus } from './app/bus';
 import { fadeThen } from './ui/fade';
+
+/** Shows a clear message instead of a blank page when the browser cannot draw 3D (no WebGL). */
+class GLBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#f5f5f7] p-8 text-center" role="alert">
+        <div className="card max-w-[520px] p-8">
+          <h1 className="text-[24px] font-semibold">3D graphics are switched off in this browser</h1>
+          <p className="mt-3 text-[15px] text-ink-strong">CARDIOVERSE needs WebGL. Open it in Chrome or Edge on a computer with graphics turned on
+            (Settings → System → Use graphics acceleration), or in the Meta Quest Browser.</p>
+        </div>
+      </div>
+    );
+  }
+}
+
+function GLMissing(): ReactNode { throw new Error('WebGL unavailable'); }
+const hasWebGL = (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } })();
 
 /** Shifts the picture so the heart sits in the free space beside the panels. */
 function CameraFraming() {
@@ -43,7 +64,7 @@ export default function App() {
   return (
     <div className="relative h-full w-full">
       <div className="absolute inset-0" aria-label="3D heart view">
-        <Canvas camera={{ position: [0.35, 1.15, 1.7], fov: 45, near: 0.005, far: 60 }} dpr={[1, 2]}
+        <GLBoundary>{!hasWebGL ? <GLMissing /> : <Canvas camera={{ position: [0.35, 1.15, 1.7], fov: 45, near: 0.005, far: 60 }} dpr={[1, 2]}
           gl={{ antialias: true, stencil: true, powerPreference: 'high-performance' }}>
           <XR store={xrStore}>
             <CameraFraming />
@@ -57,7 +78,7 @@ export default function App() {
             <Director />
             <VRRig />
           </XR>
-        </Canvas>
+        </Canvas>}</GLBoundary>
       </div>
       <GlobalBar />
       {screen === 'start' ? <StartScreen /> : <SimScreen />}
