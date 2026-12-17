@@ -5,6 +5,8 @@ import { XR, IfInSessionMode } from '@react-three/xr';
 import * as THREE from 'three';
 import { xrStore } from './vr/xrStore';
 import { HeartView } from './heart/HeartView';
+import { BodyView } from './body/BodyView';
+import { Director } from './app/Director';
 import { Lab, HeadLamp } from './heart/Lab';
 import { GlobalBar } from './ui/GlobalBar';
 import { StartScreen } from './ui/StartScreen';
@@ -38,16 +40,18 @@ export default function App() {
   return (
     <div className="relative h-full w-full">
       <div className="absolute inset-0" aria-label="3D heart view">
-        <Canvas camera={{ position: [0.24, 1.44, 0.3], fov: 45, near: 0.01, far: 60 }} dpr={[1, 2]}
+        <Canvas camera={{ position: [0.35, 1.15, 1.7], fov: 45, near: 0.005, far: 60 }} dpr={[1, 2]}
           gl={{ antialias: true, stencil: true, powerPreference: 'high-performance' }}>
           <XR store={xrStore}>
             <CameraFraming />
             <IfInSessionMode deny={['immersive-vr', 'immersive-ar']}>
-              <OrbitControls makeDefault target={[0, 1.3, -0.7]} enableDamping minDistance={0.25} maxDistance={3} />
+              <OrbitControls makeDefault target={[0, 0.95, -1.05]} enableDamping minDistance={0.12} maxDistance={6} />
             </IfInSessionMode>
             <Lab />
             <HeadLamp />
             <Suspense fallback={null}><HeartView /></Suspense>
+            <Suspense fallback={null}><BodyView /></Suspense>
+            <Director />
           </XR>
         </Canvas>
       </div>

@@ -3,8 +3,12 @@ import { CASES, CONDITIONS, TREATMENT_WHY, scoreCase, type ConditionId, type Dia
 import { engine } from '../engine/engine';
 import { heartAudio } from '../engine/audio';
 import { bus } from './bus';
+import { DEFAULT_LAYERS, type LayerKey } from '../body/BodyScene';
 
 export type Screen = 'start' | 'sim';
+export type Space = 'body' | 'heart';
+/** A picked part, as shown in the details card. */
+export interface PickInfo { name: string; system: string; text: string | null; groups: string[]; kind: 'layer' | 'vessel' | 'heart'; inner?: boolean; at: [number, number, number] }
 export type ViewKey = 'xray' | 'slice' | 'elec' | 'flow' | 'labels';
 export type Speed = 0.25 | 1 | 2;
 
@@ -26,8 +30,14 @@ interface AppState {
   sheet: null | 'help' | 'credits' | 'settings';
   quality: 'auto' | 'high' | 'quest';
   xr: boolean;
+  space: Space;
+  layers: Record<LayerKey, boolean>;
+  pick: PickInfo | null;
 
   go(screen: Screen): void;
+  setSpace(s: Space): void;
+  toggleLayer(k: LayerKey): void;
+  setPick(p: PickInfo | null): void;
   toggleView(k: ViewKey): void;
   setMsg(t: string, b: string): void;
   setHr(delta: number): void;
@@ -58,10 +68,20 @@ export const useApp = create<AppState>((set, get) => ({
   hr: 72, speed: 1, paused: false, sound: false,
   cond: 'normal', treated: false, fxStent: 0,
   mode: 'explore', cs: null,
-  msg: { t: 'Welcome', b: 'Drag to turn the heart and scroll to zoom. Try X-ray (X), Slice (C) or go inside a chamber (1–4). Press ? for every shortcut.' },
+  msg: { t: 'The body', b: 'Drag to turn, scroll to zoom. Click any bone, organ, artery or vein for details. Switch layers on the left.' },
   sheet: null, quality: 'auto', xr: false,
+  space: 'body', layers: { ...DEFAULT_LAYERS }, pick: null,
 
   go: (screen) => set({ screen }),
+  setSpace: (space) => {
+    if (space === get().space) return;
+    if (space === 'body' && get().inside) bus.emit({ type: 'outside' });
+    set({ space, pick: null });
+    if (space === 'heart') get().setMsg('The heart', 'Lifted out of the chest. Drag to turn it, scroll to zoom, click any part for details. Try X-ray (X), Slice (C) or go inside (1–4).');
+    else get().setMsg('The body', 'Drag to turn, scroll to zoom. Click any bone, organ, artery or vein for details. Switch layers on the left.');
+  },
+  toggleLayer: (k) => set({ layers: { ...get().layers, [k]: !get().layers[k] } }),
+  setPick: (pick) => set({ pick }),
   setMsg: (t, b) => set({ msg: { t, b } }),
   toggleView: (k) => {
     const on = !get().view[k];

@@ -10,6 +10,12 @@ export function useShortcuts() {
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
       const s = useApp.getState(); const k = e.key; const lk = k.toLowerCase();
       if (s.screen !== 'sim') { if (k === 'Enter') s.go('sim'); if (k === '?') s.setSheet('help'); return; }
+      if (s.space === 'body') {
+        if ('1234t'.includes(lk) && lk.length === 1) { s.setSpace('heart'); return; }
+        if (k === 'Escape') { s.setPick(null); return; }
+      }
+      if (k === 'Escape' && s.pick) { s.setPick(null); return; }
+      if (lk === 'g') { s.setSpace(s.space === 'body' ? 'heart' : 'body'); return; }
       if (s.view.slice && !s.inside && 'wsadqe'.includes(lk) && lk.length === 1) {
         const m: Record<string, object> = { w: { move: 1 }, s: { move: -1 }, a: { yaw: 0.12 }, d: { yaw: -0.12 }, q: { pitch: 0.12 }, e: { pitch: -0.12 } };
         bus.emit({ type: 'sliceNudge', ...m[lk] }); e.preventDefault(); return;

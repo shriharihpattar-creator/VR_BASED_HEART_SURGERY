@@ -4,7 +4,9 @@ import { useEffect } from 'react';
 import { useApp } from '../app/store';
 
 const KEYS: [string, string][] = [
-  ['Drag · scroll · right-drag', 'Turn the camera, zoom, move'],
+  ['Drag · scroll · right-drag', 'Turn the camera, zoom (towards the pointer in the body view), move'],
+  ['Click', 'Show details for any bone, organ, vessel or heart part'],
+  ['G · Esc', 'Switch between the body and the heart · close the details card'],
   ['Arrow keys', 'Turn the heart. Inside a chamber: previous or next chamber'],
   ['X · C · E · B · L', 'X-ray · Slice · Electrical · Blood flow · Labels'],
   ['W S · A D · Q E', 'In Slice: move the cut · turn it · tilt it'],
@@ -17,7 +19,8 @@ const KEYS: [string, string][] = [
 ];
 
 const CREDITS: [string, string][] = [
-  ['Heart model', 'Built for CARDIOVERSE from code (signed-distance anatomy and marching cubes). Z-Anatomy (CC BY-SA 4.0) and BodyParts3D (CC BY 4.0) models arrive in phase 3.'],
+  ['Body and heart models', 'Z-Anatomy by Gauthier Kervyn (CC BY-SA 4.0), built on BodyParts3D by DBCLS (CC BY 4.0). Adapted for the web (decimated, packed, heart landmarks measured) by CARDIOVERSE; the adapted models are shared under CC BY-SA 4.0.'],
+  ['Descriptions', 'Short “what it is” texts from Wikipedia contributors (CC BY-SA 4.0), as bundled in Z-Anatomy.'],
   ['3D engine', 'three.js (MIT), React Three Fiber, Drei and @react-three/xr by Poimandres (MIT).'],
   ['Interface', 'React, Tailwind CSS, Framer Motion, Lucide icons (ISC), Inter typeface (SIL Open Font License).'],
   ['Medical content', 'Simplified for education. Not a clinically validated training system.'],

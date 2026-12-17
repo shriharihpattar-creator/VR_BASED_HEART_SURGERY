@@ -1,5 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Pause, Play, RotateCcw, Minus, Plus, Volume2, VolumeX, LocateFixed } from 'lucide-react';
+import { Pause, Play, RotateCcw, Minus, Plus, Volume2, VolumeX, LocateFixed, HeartPulse, PersonStanding } from 'lucide-react';
+import { LAYER_LABELS } from '../body/BodyScene';
+import { PartCard } from './PartCard';
 import { useApp, type ViewKey } from '../app/store';
 import { bus } from '../app/bus';
 import { CONDITIONS, DIAGNOSES, TREATMENTS, type ConditionId } from '../engine/conditions';
@@ -25,6 +27,25 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
+function BodyRail() {
+  const s = useApp();
+  return (
+    <aside className="glass pointer-events-auto absolute bottom-24 left-4 top-16 z-20 w-[300px] overflow-y-auto rounded-card p-5 shadow-card" aria-label="Body controls">
+      <Section title="Layers">{LAYER_LABELS.map(([k, l]) => <Chip key={k} on={s.layers[k]} label={l} onClick={() => s.toggleLayer(k)} />)}</Section>
+      <section className="mb-5">
+        <h2 className="mb-2 text-[12px] font-semibold text-ink-2">Heart</h2>
+        <button className="pill pill-primary inline-flex items-center gap-2" onClick={() => s.setSpace('heart')}><HeartPulse size={16} aria-hidden /> Open the heart</button>
+      </section>
+      <section className="text-[13px] leading-relaxed text-ink-2">
+        <h2 className="mb-2 text-[12px] font-semibold text-ink-2">Blood flow</h2>
+        <p className="flex items-center gap-2"><span className="inline-block h-2.5 w-2.5 rounded-full bg-[#d0242a]" /> Oxygen-rich blood (arteries, pulmonary veins)</p>
+        <p className="mt-1 flex items-center gap-2"><span className="inline-block h-2.5 w-2.5 rounded-full bg-[#2f5fd6]" /> Low-oxygen blood (veins, pulmonary arteries)</p>
+        <p className="mt-2">The bright wave running out along the arteries is the pulse from each heartbeat. Click any part to see what it is and how it works.</p>
+      </section>
+    </aside>
+  );
+}
+
 function Rail() {
   const s = useApp();
   const insideChips = (
@@ -36,6 +57,7 @@ function Rail() {
   );
   return (
     <aside className="glass pointer-events-auto absolute bottom-24 left-4 top-16 z-20 w-[300px] overflow-y-auto rounded-card p-5 shadow-card" aria-label="Controls">
+      <button className="mb-4 inline-flex items-center gap-2 text-[15px] font-semibold text-accent hover:underline" onClick={() => s.setSpace('body')}><PersonStanding size={16} aria-hidden /> Back to the body</button>
       <Section title="View">{VIEWS.map(([k, l, key]) => <Chip key={k} on={s.view[k]} label={l} k={key} onClick={() => s.toggleView(k)} />)}</Section>
       {insideChips}
       {s.mode === 'explore' ? (
@@ -96,11 +118,12 @@ function InfoCard() {
 }
 
 export function SimScreen() {
+  const space = useApp((s) => s.space); const pick = useApp((s) => s.pick);
   return (
     <div className="pointer-events-none absolute inset-0 z-10">
-      <Rail />
+      {space === 'body' ? <BodyRail /> : <Rail />}
       <div className="pointer-events-none absolute right-4 top-16 z-20 flex w-[380px] flex-col gap-4">
-        <InfoCard />
+        {pick ? <PartCard /> : <InfoCard />}
       </div>
       <div className="pointer-events-auto absolute bottom-24 right-4 z-20 w-[380px]"><Monitor /></div>
       <PlaybackBar />

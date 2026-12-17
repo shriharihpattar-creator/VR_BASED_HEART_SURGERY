@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { BeatOutputs } from '../engine/physiology';
 import { flowSpeed, clamp } from '../engine/physiology';
 import type { ConditionId } from '../engine/conditions';
-import type { HeartData, MeshInfo } from './types';
+import type { CoronaryInfo, HeartData, MeshInfo } from './types';
 
 const V3 = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
 
@@ -16,10 +16,22 @@ export interface SimInputs { view: SimView; inside: string | null; cond: Conditi
 const GLSL_COMMON = /* glsl */`
 uniform float uCv, uCa, uQv, uQa, uTime, uTc, uL, uMI, uAmp, uElec, uAfib, uVfib, uXray;
 uniform vec3 uB, uD, uRA, uLA, uSA, uApexSept;
+uniform float uS, uDetail;
 float hash3(vec3 p){ p = fract(p*0.3183099+.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
 float vnoise(vec3 x){ vec3 i=floor(x); vec3 f=fract(x); f=f*f*(3.-2.*f);
   return mix(mix(mix(hash3(i),hash3(i+vec3(1,0,0)),f.x), mix(hash3(i+vec3(0,1,0)),hash3(i+vec3(1,1,0)),f.x),f.y),
              mix(mix(hash3(i+vec3(0,0,1)),hash3(i+vec3(1,0,1)),f.x), mix(hash3(i+vec3(0,1,1)),hash3(i+vec3(1,1,1)),f.x),f.y),f.z); }
+float fbm(vec3 p){ return 0.55*vnoise(p) + 0.30*vnoise(p*2.03+7.1) + 0.15*vnoise(p*4.1+3.3); }
+`;
+const GLSL_FRAG = /* glsl */`
+// Bump from a height field using screen-space derivatives of the view position (scale-aware, cheap).
+vec3 surfBump(vec3 pos, vec3 n, float h, float k){
+  vec3 dpdx = dFdx(pos), dpdy = dFdy(pos); float dhdx = dFdx(h), dhdy = dFdy(h);
+  vec3 r1 = cross(dpdy, n), r2 = cross(n, dpdx); float det = dot(dpdx, r1);
+  if (abs(det) < 1e-12) return n;
+  vec3 g = (dhdx*r1 + dhdy*r2) / det;
+  return normalize(n - k * uS * g);
+}
 `;
 const GLSL_DEFORM = /* glsl */`
 vec3 deform(vec3 p, float lad){
@@ -49,29 +61,26 @@ export class HeartSim {
   /** World-space helpers (slice cap). Add to the scene beside root. */
   readonly world = new THREE.Group();
   readonly heart = new THREE.Group();
-  readonly C0 = new THREE.Vector3(0.0, 0.06, -0.08);
-  readonly HOME = { p: new THREE.Vector3(0, 1.3, -0.7), q: new THREE.Quaternion(), s: 0.36 };
+  readonly C0: THREE.Vector3;
+  readonly HOME = { p: new THREE.Vector3(0, 1.28, -0.7), q: new THREE.Quaternion(), s: 0.3 };
   readonly D: HeartData;
 
   readonly U: Uniforms;
   private passInner = { uPass: { value: 0 } };
-  private matHeart!: THREE.MeshStandardMaterial;
+  private matHeart!: THREE.MeshPhysicalMaterial;
   private matShell!: THREE.ShaderMaterial;
-  private matStB!: THREE.MeshBasicMaterial;
-  private matStF!: THREE.MeshBasicMaterial;
-  private capMat!: THREE.MeshStandardMaterial;
-  private cap!: THREE.Mesh;
   readonly slicePlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0);
   private geoN!: THREE.BufferGeometry;
   private geoV!: THREE.BufferGeometry;
   private meshes: THREE.Mesh[] = [];
   private meshShell!: THREE.Mesh;
-  private meshStB!: THREE.Mesh;
-  private meshStF!: THREE.Mesh;
+  /** The main heart muscle mesh (for picking). */
+  mainMesh!: THREE.Mesh;
   private corGroup = new THREE.Group();
-  private matArt!: THREE.MeshStandardMaterial;
-  private matVein!: THREE.MeshStandardMaterial;
-  private matIsch!: THREE.MeshStandardMaterial;
+  private matArt!: THREE.MeshPhysicalMaterial;
+  private matVein!: THREE.MeshPhysicalMaterial;
+  private matIsch!: THREE.MeshPhysicalMaterial;
+  readonly pickables: THREE.Object3D[] = [];
   private plaque!: THREE.Mesh;
   private stent!: THREE.Mesh;
   private ringGroup = new THREE.Group();
@@ -93,12 +102,13 @@ export class HeartSim {
 
   constructor(D: HeartData, buf: ArrayBuffer) {
     this.D = D;
+    this.C0 = D.c0 ? V3(D.c0) : new THREE.Vector3(0.0, 0.06, -0.08);
     const ax = D.axis;
     this.U = {
       uCv: { value: 0 }, uCa: { value: 0 }, uQv: { value: 0 }, uQa: { value: 0 }, uTime: { value: 0 }, uTc: { value: 0 },
       uB: { value: V3(ax.B) }, uD: { value: V3(ax.d) }, uL: { value: ax.L }, uRA: { value: V3(D.atria.RA) }, uLA: { value: V3(D.atria.LA) },
       uMI: { value: 0 }, uAmp: { value: 1 }, uElec: { value: 0 }, uAfib: { value: 0 }, uVfib: { value: 0 }, uXray: { value: 0 },
-      uSA: { value: V3(D.nodes.SA) },
+      uSA: { value: V3(D.nodes.SA) }, uS: { value: 1 }, uDetail: { value: 1 },
       uApexSept: { value: V3(ax.B).add(V3(ax.d).multiplyScalar(0.7 * ax.L)).add(V3(ax.er).multiplyScalar(0.115)) },
     };
     this.root.add(this.heart);
@@ -122,34 +132,56 @@ export class HeartSim {
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U, extra);
       const heart = kind === 'heart';
-      sh.vertexShader = GLSL_COMMON + GLSL_DEFORM + (heart ? 'attribute vec4 aAttr; varying vec4 vAttr; varying vec3 vObj;\n' : '') + sh.vertexShader
-        .replace('#include <begin_vertex>', heart ? 'vec3 transformed = deform(position, aAttr.w/255.); vAttr = aAttr; vObj = position;' : 'vec3 transformed = deform(position, 0.0);');
+      sh.vertexShader = GLSL_COMMON + GLSL_DEFORM + (heart ? 'attribute vec4 aAttr; attribute float aAO; varying vec4 vAttr; varying vec3 vObj; varying float vAO;\n' : '') + sh.vertexShader
+        .replace('#include <begin_vertex>', heart ? 'vec3 transformed = deform(position, aAttr.w/255.); vAttr = aAttr; vObj = position; vAO = aAO;' : 'vec3 transformed = deform(position, 0.0);');
       if (!heart || !sh.fragmentShader.includes('<color_fragment>')) return;
-      sh.fragmentShader = GLSL_COMMON + 'varying vec4 vAttr; varying vec3 vObj; uniform float uPass;\n' + sh.fragmentShader
+      sh.fragmentShader = GLSL_COMMON + GLSL_FRAG + 'varying vec4 vAttr; varying vec3 vObj; varying float vAO; uniform float uPass;\n' + sh.fragmentShader
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
           if (uPass > 0.5 && vAttr.y < 127.5) discard;`)
         .replace('#include <color_fragment>', `#include <color_fragment>
           float reg = vAttr.x; float innerS = smoothstep(0.25, 0.75, vAttr.y/255.); float inner = step(0.5, innerS); float fat = vAttr.z/255.; float lad = vAttr.w/255.;
           bool isV = reg > 3.5;
           bool right = reg < 0.5 || abs(reg-2.)<0.5 || abs(reg-5.)<0.5 || abs(reg-6.)<0.5 || abs(reg-7.)<0.5;
-          float n1 = vnoise(vObj*26.0), n2 = vnoise(vObj*85.0);
-          vec3 cin = right ? vec3(0.30,0.040,0.05) : vec3(0.46,0.05,0.045);
-          if (isV) cin = reg < 5.5 ? vec3(0.58,0.36,0.33) : vec3(0.38,0.14,0.18);
-          cin *= 0.72 + 0.55*n1;
-          vec3 cout = vec3(0.40,0.032,0.028)*(0.70+0.55*n1) + vec3(0.03,0.0,0.0)*n2;
-          if (isV) cout = reg < 5.5 ? vec3(0.66,0.43,0.38)*(0.88+0.24*n1) : vec3(0.32,0.09,0.13)*(0.85+0.3*n1);
-          cout = mix(cout, vec3(0.90,0.74,0.42)*(0.85+0.3*n2), smoothstep(0.42,0.85, fat + 0.35*(n1-0.5)));
+          float n1 = fbm(vObj*14.0), n2 = vnoise(vObj*60.0), n3 = uDetail > 0.5 ? vnoise(vObj*190.0) : 0.5;
+          // epicardium: dark red-brown muscle under a wet surface, yellow fat along the vessels and grooves
+          vec3 myo = vec3(0.17,0.022,0.019)*(0.78+0.45*n1);
+          myo = mix(myo, vec3(0.26,0.035,0.03), 0.35*smoothstep(0.45,0.8,n2));
+          float fm = smoothstep(0.30, 0.70, fat + 0.5*(n1-0.5) + 0.2*(n2-0.5));
+          vec3 cout = mix(myo, vec3(0.62,0.40,0.11)*(0.78+0.34*n3), fm);
+          // endocardium with trabeculae (ridges running along the long axis of the ventricles)
+          vec3 tq = vObj - uB; float al = dot(tq, uD); vec3 tp = tq - al*uD;
+          float trv = vnoise(vec3(al*9.0, tp.x*70.0 + 3.0*n1, tp.z*70.0 + tp.y*55.0));
+          float trab = reg < 1.5 ? smoothstep(0.32, 0.78, trv) : 0.55 + 0.45*n2;
+          vec3 cin = vec3(0.26,0.032,0.03)*(0.75+0.35*n1) * mix(0.5, 1.05, trab);
+          if (isV) {
+            if (reg < 5.5) { cout = vec3(0.70,0.46,0.38)*(0.88+0.2*n1); cin = vec3(0.66,0.40,0.36)*(0.9+0.15*n2); }
+            else if (reg < 7.5) { cout = vec3(0.12,0.04,0.09)*(0.85+0.3*n1); cin = vec3(0.22,0.06,0.09); }
+            else { cout = vec3(0.19,0.025,0.03)*(0.85+0.3*n1); cin = vec3(0.26,0.04,0.045); }
+          }
           vec3 col = mix(cout, cin, innerS);
-          col = mix(col, vec3(0.66,0.56,0.52)*(0.85+0.3*n1), pow(max(lad,1e-3),0.6)*step(0.002,lad)*uMI*0.9);
+          col = mix(col, vec3(0.30,0.17,0.15)*(0.85+0.3*n1), pow(max(lad,1e-3),0.6)*step(0.002,lad)*uMI*0.9);
           if (uXray > 0.5 && inner > 0.5) col = right ? vec3(0.10,0.22,0.85) : vec3(0.85,0.09,0.07);
+          if (!gl_FrontFacing) col = isV ? vec3(0.66,0.42,0.36) : vec3(0.30,0.024,0.02)*(0.75+0.4*vnoise(vObj*vec3(40.,170.,40.)));
           col *= mix(1.0, 0.45, uElec);
+          float aoF = gl_FrontFacing ? vAO : 1.0;
+          col *= mix(0.55, 1.0, aoF);
           diffuseColor.rgb = col;`)
+        .replace('#include <aomap_fragment>', `
+          { float ambientOcclusion = mix(0.15, 1.0, aoF);
+            reflectedLight.indirectDiffuse *= ambientOcclusion;
+            reflectedLight.indirectSpecular *= mix(0.3, 1.0, aoF); }`)
+        .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+          material.clearcoat *= isV ? 0.25 : (gl_FrontFacing ? mix(0.4, 1.0, aoF) : 0.0);`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          roughnessFactor = mix(mix(0.30, 0.5, fat), 0.34, innerS);`)
+          roughnessFactor = isV ? 0.40 : mix(mix(0.34, 0.28, fm), 0.24, innerS);
+          if (!gl_FrontFacing) roughnessFactor = 0.62;`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-          { vec3 q = vObj*vec3(70.,55.,63.); float s1 = sin(q.y*0.8+q.z*0.3);
-            vec3 g = vec3(cos(q.x)*s1, sin(q.x)*cos(q.y*0.8+q.z*0.3)*0.8, 0.3*sin(q.x)*cos(q.y*0.8+q.z*0.3));
-            normal = normalize(normal + (mat3(viewMatrix) * g) * (inner > 0.5 ? 0.20 : 0.06)); }`)
+          if (gl_FrontFacing) {
+            float h = 0.55*n2 + 0.30*n3 + fm*0.8*vnoise(vObj*95.0);
+            if (inner > 0.5 && reg < 1.5) h += 2.2*trab;
+            if (isV) h = 0.35*n3 + 0.2*n2;
+            normal = surfBump(-vViewPosition, normal, h, inner > 0.5 ? 0.003 : 0.0016);
+          }`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           { float a = dot(vObj-uB, uD); float isVent = smoothstep(-0.03, 0.05, a);
             float actA = length(vObj-uSA)/5.5; float actV = 0.185 + 0.07*clamp(length(vObj-uApexSept)/0.75, 0., 1.);
@@ -161,7 +193,7 @@ export class HeartSim {
             totalEmissiveRadiance += uElec * glow * vec3(1.0,0.82,0.25) * 1.8;
             if (uXray > 0.5 && inner > 0.5) totalEmissiveRadiance += diffuseColor.rgb*0.35; }`);
     };
-    mat.customProgramCacheKey = () => 'heart-' + kind + (mat.stencilWrite ? 's' : '');
+    mat.customProgramCacheKey = () => 'heart2-' + kind;
     return mat;
   }
 
@@ -173,10 +205,12 @@ export class HeartSim {
       g.setAttribute('normal', new THREE.BufferAttribute(new Int8Array(buf, pn[0], info.nv * 3), 3, true));
       g.setAttribute('aAttr', new THREE.BufferAttribute(new Uint8Array(buf, pa[0], info.nv * 4), 4, false));
       g.setIndex(new THREE.BufferAttribute(info.idx32 ? new Uint32Array(buf, pf[0], info.nf * 3) : new Uint16Array(buf, pf[0], info.nf * 3), 1));
+      const pao = info.parts[4];
+      g.setAttribute('aAO', new THREE.BufferAttribute(pao ? new Uint8Array(buf, pao[0], info.nv) : new Uint8Array(info.nv).fill(255), 1, true));
       g.computeBoundingSphere(); g.boundingSphere!.radius *= 1.1; return g;
     };
     this.geoN = mk(this.D.mesh.normal); this.geoV = mk(this.D.mesh.vsd);
-    this.matHeart = this.patch(new THREE.MeshStandardMaterial({ roughness: 0.3, metalness: 0 }), 'heart', this.passInner);
+    this.matHeart = this.patch(new THREE.MeshPhysicalMaterial({ roughness: 0.3, metalness: 0, clearcoat: 0.55, clearcoatRoughness: 0.22 }), 'heart', this.passInner);
     this.matShell = new THREE.ShaderMaterial({
       uniforms: this.U as THREE.ShaderMaterial['uniforms'], transparent: true, depthWrite: false, clipping: true,
       vertexShader: GLSL_COMMON + GLSL_DEFORM + `attribute vec4 aAttr; varying vec4 vAttr; varying vec3 vN, vV;
@@ -196,21 +230,10 @@ export class HeartSim {
           gl_FragColor = vec4(col*(0.45+0.8*fr), 0.06 + 0.55*fr);
         }`,
     });
-    const stencil = (side: THREE.Side, op: THREE.StencilOp) => this.patch(new THREE.MeshBasicMaterial({
-      side, colorWrite: false, depthWrite: false, depthTest: false, stencilWrite: true,
-      stencilFunc: THREE.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op }), 'plain');
-    this.matStB = stencil(THREE.BackSide, THREE.IncrementWrapStencilOp);
-    this.matStF = stencil(THREE.FrontSide, THREE.DecrementWrapStencilOp);
-    this.capMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, emissive: 0x2a0503, stencilWrite: true, stencilRef: 0,
-      stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp });
-    this.capMat.map = fibreTexture();
-    this.cap = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), this.capMat); this.cap.renderOrder = 2; this.cap.visible = false;
-    this.world.add(this.cap);
     const main = new THREE.Mesh(this.geoN, this.matHeart); main.renderOrder = 3; main.name = 'heart-muscle';
+    this.mainMesh = main; this.pickables.push(main);
     this.meshShell = new THREE.Mesh(this.geoN, this.matShell); this.meshShell.renderOrder = 8; this.meshShell.visible = false;
-    this.meshStB = new THREE.Mesh(this.geoN, this.matStB); this.meshStB.renderOrder = 1; this.meshStB.visible = false;
-    this.meshStF = new THREE.Mesh(this.geoN, this.matStF); this.meshStF.renderOrder = 1; this.meshStF.visible = false;
-    this.meshes = [main, this.meshShell, this.meshStB, this.meshStF];
+    this.meshes = [main, this.meshShell];
     this.heart.add(...this.meshes);
   }
 
@@ -221,21 +244,23 @@ export class HeartSim {
   }
   private buildCoronary() {
     this.heart.add(this.corGroup);
-    this.matArt = this.patch(new THREE.MeshStandardMaterial({ color: 0x9a1410, roughness: 0.28 }), 'plain');
-    this.matVein = this.patch(new THREE.MeshStandardMaterial({ color: 0x3a2450, roughness: 0.32 }), 'plain');
-    this.matIsch = this.patch(new THREE.MeshStandardMaterial({ color: 0x9a1410, roughness: 0.3 }), 'plain');
-    let cut = 0;
+    const phys = (color: number, rough: number) => this.patch(new THREE.MeshPhysicalMaterial({ color, roughness: rough, clearcoat: 0.25, clearcoatRoughness: 0.35 }), 'plain');
+    this.matArt = phys(0x9c1812, 0.42); this.matVein = phys(0x4a2048, 0.45); this.matIsch = phys(0x9c1812, 0.42);
+    const lad = this.D.coronary.LAD; const cut = Math.floor(lad.p.length / 4);
+    const rr = (c: CoronaryInfo) => c.rr ?? c.p.map(() => c.r);
     for (const [k, c] of Object.entries(this.D.coronary)) {
-      if (k === 'LAD') {
-        cut = Math.floor(c.p.length / 4);
-        this.corGroup.add(this.tube(c.p.slice(0, cut + 1), c.r, this.matArt), this.tube(c.p.slice(cut), c.r * 0.92, this.matIsch));
-      } else this.corGroup.add(this.tube(c.p, c.r, c.t === 'a' ? this.matArt : this.matVein));
+      const name = k === 'LAD' ? 'Anterior interventricular artery' : (c.n ?? k.split('#')[0]);
+      const add = (p: number[][], r: number[], mat: THREE.Material) => {
+        const m = new THREE.Mesh(varTube(p, r, 8), mat); m.name = name; m.userData.pick = { kind: 'heart', name }; this.corGroup.add(m); this.pickables.push(m);
+      };
+      if (k === 'LAD') { add(c.p.slice(0, cut + 1), rr(c).slice(0, cut + 1), this.matArt); add(c.p.slice(cut), rr(c).slice(cut), this.matIsch); }
+      else add(c.p, rr(c), c.t === 'a' ? this.matArt : this.matVein);
     }
-    const pp = V3(this.D.plaque);
-    this.plaque = new THREE.Mesh(new THREE.SphereGeometry(0.03, 20, 14), this.patch(new THREE.MeshStandardMaterial({ color: 0xf2d060, emissive: 0x3a2a00, roughness: 0.6 }), 'plain'));
+    const pr = rr(lad)[cut]; const pp = V3(this.D.plaque);
+    this.plaque = new THREE.Mesh(new THREE.SphereGeometry(pr * 1.9, 20, 14), this.patch(new THREE.MeshStandardMaterial({ color: 0xf2d060, emissive: 0x3a2a00, roughness: 0.6 }), 'plain'));
     this.plaque.position.copy(pp); this.plaque.scale.set(1, 0.75, 1); this.plaque.visible = false; this.corGroup.add(this.plaque);
-    const lad = this.D.coronary.LAD.p; const dir = V3(lad[cut + 1]).sub(V3(lad[cut - 1])).normalize();
-    this.stent = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.07, 14, 6, true),
+    const dir = V3(lad.p[cut + 1]).sub(V3(lad.p[cut - 1])).normalize();
+    this.stent = new THREE.Mesh(new THREE.CylinderGeometry(pr * 1.3, pr * 1.3, pr * 7, 14, 6, true),
       this.patch(new THREE.MeshStandardMaterial({ color: 0xd8dde6, metalness: 0.9, roughness: 0.25, wireframe: true }), 'plain'));
     this.stent.position.copy(pp); this.stent.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); this.stent.visible = false;
     this.corGroup.add(this.stent);
@@ -244,10 +269,10 @@ export class HeartSim {
   /* ---------------------------------------------------------------- valves */
   private buildValves() {
     this.heart.add(this.ringGroup);
-    this.matLeaf = this.patch(new THREE.MeshStandardMaterial({ color: 0xe6b8aa, roughness: 0.5, side: THREE.DoubleSide, transparent: true, opacity: 0.88 }), 'plain');
+    this.matLeaf = this.patch(new THREE.MeshPhysicalMaterial({ color: 0xe6cdb0, roughness: 0.5, sheen: 0.5, sheenColor: new THREE.Color(0xfff0e0), side: THREE.DoubleSide, transparent: true, opacity: 0.8, depthWrite: false }), 'plain');
     this.matLeafCalc = this.patch(new THREE.MeshStandardMaterial({ color: 0xe8dca8, roughness: 0.7, side: THREE.DoubleSide }), 'plain');
     this.matLeafNew = this.patch(new THREE.MeshStandardMaterial({ color: 0xbfd6ee, roughness: 0.35, metalness: 0.2, side: THREE.DoubleSide }), 'plain');
-    const ringMat = this.patch(new THREE.MeshStandardMaterial({ color: 0xf2e2c8, roughness: 0.5 }), 'plain');
+    const ringMat = this.patch(new THREE.MeshStandardMaterial({ color: 0xc98f80, roughness: 0.55 }), 'plain');
     for (const [name, v] of Object.entries(this.D.valves)) {
       const g = new THREE.BufferGeometry(); const k = v.k;
       const pos = new Float32Array(k * NU * NV * 3); const idx: number[] = [];
@@ -256,7 +281,9 @@ export class HeartSim {
       }
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
       const mesh = new THREE.Mesh(g, this.matLeaf); mesh.frustumCulled = false; this.heart.add(mesh);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(v.r * 0.98, 0.0045, 6, 40), ringMat);
+      const vname = name[0].toUpperCase() + name.slice(1) + ' valve';
+      mesh.name = vname; mesh.userData.pick = { kind: 'heart', name: vname }; this.pickables.push(mesh);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(v.r * 0.98, 0.0028 * v.r / 0.065, 6, 40), ringMat);
       ring.position.copy(V3(v.c)); ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), V3(v.n)); this.ringGroup.add(ring);
       this.valves[name] = { v, g, mesh, c: V3(v.c), n: V3(v.n), a: V3(v.a), b: V3(v.b), edge: [] };
     }
@@ -266,19 +293,22 @@ export class HeartSim {
     this.chordae.frustumCulled = false; this.heart.add(this.chordae);
   }
   private updateValve(V: ValveRec, open: number) {
-    const { v, c, n, a, b } = V; const k = v.k, R = v.r; const pos = V.g.attributes.position.array as Float32Array; const sl = v.kind === 'sl';
+    const { v, c, n, a, b } = V; const k = v.k; const pos = V.g.attributes.position.array as Float32Array; const sl = v.kind === 'sl';
+    const S = v.r / 0.065; const rr = v.rr;
     V.edge.length = 0;
     for (let l = 0; l < k; l++) {
       const t0 = (l / k) * Math.PI * 2 + 0.04, t1 = ((l + 1) / k) * Math.PI * 2 - 0.04;
       for (let i = 0; i < NU; i++) {
         const th = t0 + (t1 - t0) * (i / (NU - 1)); const mid = Math.sin(Math.PI * i / (NU - 1));
+        let R = v.r;
+        if (rr) { const u = (((Math.atan2(Math.sin(th), Math.cos(th)) + Math.PI) / (2 * Math.PI)) * rr.length) % rr.length; const i0 = Math.floor(u), f = u - i0; R = rr[i0] * (1 - f) + rr[(i0 + 1) % rr.length] * f; }
         _r.copy(a).multiplyScalar(Math.cos(th) * R).addScaledVector(b, Math.sin(th) * R);
         for (let j = 0; j < NV; j++) {
           const t = j / (NV - 1); const belly = Math.sin(Math.PI * t) * mid;
-          const cl = sl ? -0.030 * belly + 0.012 * t : -0.016 * belly + 0.018 * t;
+          const cl = (sl ? -0.030 * belly + 0.012 * t : -0.016 * belly + 0.018 * t) * S;
           const closed = _p.copy(_r).multiplyScalar(1 - t).addScaledVector(n, cl);
-          const len = sl ? 0.065 : 0.105, shrink = sl ? 0.12 : 0.28;
-          const opened = _q.copy(_r).multiplyScalar(1 - shrink * t).addScaledVector(n, len * t - (sl ? 0 : 0.01 * belly));
+          const len = (sl ? 0.065 : 0.105) * S, shrink = sl ? 0.12 : 0.28;
+          const opened = _q.copy(_r).multiplyScalar(1 - shrink * t).addScaledVector(n, len * t - (sl ? 0 : 0.01 * belly * S));
           closed.lerp(opened, open);
           const o = ((l * NU + i) * NV + j) * 3; pos[o] = c.x + closed.x; pos[o + 1] = c.y + closed.y; pos[o + 2] = c.z + closed.z;
           if (j === NV - 1 && i % 3 === 1) V.edge.push(new THREE.Vector3(pos[o], pos[o + 1], pos[o + 2]));
@@ -299,10 +329,11 @@ export class HeartSim {
 
   /* ---------------------------------------------------------------- extras */
   private buildExtras() {
-    this.vsdPatch = new THREE.Mesh(new THREE.CircleGeometry(0.05, 28), this.patch(new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.8, side: THREE.DoubleSide }), 'plain'));
-    const n = V3(this.D.vsd.n); this.vsdPatch.position.copy(V3(this.D.vsd.c)).addScaledVector(n, 0.055);
+    this.vsdPatch = new THREE.Mesh(new THREE.CircleGeometry(this.D.vsd.r * 1.7, 28), this.patch(new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.8, side: THREE.DoubleSide }), 'plain'));
+    const n = V3(this.D.vsd.n);
+    if (this.D.vsd.p) this.vsdPatch.position.copy(V3(this.D.vsd.p)); else this.vsdPatch.position.copy(V3(this.D.vsd.c)).addScaledVector(n, 0.055);
     this.vsdPatch.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n); this.vsdPatch.visible = false; this.heart.add(this.vsdPatch);
-    this.clot = new THREE.Mesh(new THREE.IcosahedronGeometry(0.026, 3), this.patch(new THREE.MeshStandardMaterial({ color: 0x3a0606, roughness: 0.9 }), 'plain'));
+    this.clot = new THREE.Mesh(new THREE.IcosahedronGeometry(this.D.unit_mm ? this.D.unit_mm * 5 : 0.026, 3), this.patch(new THREE.MeshStandardMaterial({ color: 0x3a0606, roughness: 0.9 }), 'plain'));
     this.clot.position.copy(V3(this.D.clot)); this.clot.scale.set(1.2, 0.8, 1); this.clot.visible = false; this.heart.add(this.clot);
   }
 
@@ -346,7 +377,7 @@ export class HeartSim {
 
   /* ----------------------------------------------------------------- state */
   private clipMats(): THREE.Material[] {
-    return [this.matHeart, this.matShell, this.matStB, this.matStF, this.matArt, this.matVein, this.matIsch, this.matLeaf, this.matLeafCalc,
+    return [this.matHeart, this.matShell, this.matArt, this.matVein, this.matIsch, this.matLeaf, this.matLeafCalc,
       this.matLeafNew, this.flow.material, this.chordae.material as THREE.Material, this.plaque.material as THREE.Material,
       this.stent.material as THREE.Material, this.vsdPatch.material as THREE.Material, this.clot.material as THREE.Material];
   }
@@ -360,7 +391,8 @@ export class HeartSim {
     this.U.uXray.value = v.xray ? 1 : 0; this.passInner.uPass.value = v.xray ? 1 : 0; this.meshShell.visible = v.xray;
     this.U.uElec.value = v.elec ? 1 : 0; this.elecGroup.visible = v.elec;
     for (const m of this.clipMats()) { m.clippingPlanes = sl ? [this.slicePlane] : null; m.needsUpdate = true; }
-    this.meshStB.visible = this.meshStF.visible = this.cap.visible = sl;
+    // the cut face: back faces seen through the cut are shaded as cut muscle in the heart shader
+    this.matHeart.side = sl ? THREE.DoubleSide : THREE.FrontSide;
     this.flow.points.visible = v.flow && seeIn;
     this.labelGroup.visible = v.labels;
     for (const k of ['tricuspid', 'mitral', 'aortic', 'pulmonary']) this.valves[k].mesh.visible = seeIn;
@@ -382,6 +414,7 @@ export class HeartSim {
     U.uTc.value = o.tc; U.uCv.value = o.cv; U.uCa.value = o.ca; U.uQv.value = o.qv; U.uQa.value = o.qa;
     U.uAfib.value = o.afib; U.uVfib.value = o.vfib;
     U.uAmp.value = st.inside ? 0.45 : 1;
+    U.uS.value = this.root.scale.x;
     U.uMI.value = st.cond === 'mi' ? (st.treated ? Math.max(0, 1 - st.stentProgress) : 1) : 0;
     if (st.cond === 'mi' && st.treated) this.plaque.scale.y = 0.75 * (1 - Math.min(1, st.stentProgress * 2)) + 0.25;
     else this.plaque.scale.y = 0.75;
@@ -397,7 +430,6 @@ export class HeartSim {
       const h = (st.inside ? 0.09 : 0.022) / this.root.scale.x; L.s.scale.set(h * L.aspect, h, 1);
       L.s.visible = !L.valve || st.view.xray || st.view.slice || !!st.inside;
     }
-    if (st.view.slice && !st.inside) this.placeCap();
     void camera;
   }
 
@@ -411,10 +443,32 @@ export class HeartSim {
     const side = new THREE.Vector3().crossVectors(n, new THREE.Vector3(0, 1, 0)).normalize(); n.applyAxisAngle(side, this.SL.pitch).normalize();
     this.slicePlane.setFromNormalAndCoplanarPoint(n, c.addScaledVector(n, this.SL.off));
   }
-  private placeCap() {
-    const p = this.slicePlane.coplanarPoint(new THREE.Vector3()); this.cap.position.copy(p);
-    this.cap.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), this.slicePlane.normal.clone().negate());
-    this.cap.scale.setScalar(this.root.scale.x / 0.36);
+  /** Is this object one of the heart's pickable parts (and currently shown)? */
+  owns(o: THREE.Object3D): boolean {
+    if (!this.pickables.includes(o)) return false;
+    for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false;
+    return true;
+  }
+  /** Name of the heart part for a raycast hit, or null (respects the slice plane). */
+  resolveHit(h: THREE.Intersection): { name: string; point: THREE.Vector3; inner: boolean } | null {
+    if (!this.owns(h.object)) return null;
+    const plane = this.matHeart.clippingPlanes?.[0];
+    if (plane && plane.distanceToPoint(h.point) < 0) return null;
+    if (h.object === this.mainMesh && h.face) {
+      const at = this.mainMesh.geometry.getAttribute('aAttr');
+      const reg = at.getX(h.face.a), inner = at.getY(h.face.a) > 127;
+      return { name: REGION_NAMES[reg] ?? 'Heart', point: h.point.clone(), inner };
+    }
+    const nm = (h.object.userData.pick?.name as string) ?? h.object.name;
+    return nm ? { name: nm, point: h.point.clone(), inner: false } : null;
+  }
+
+  /** Root pose that puts the heart where it sits inside the body (body group in metres). */
+  bodyPose(body: THREE.Object3D) {
+    const f = this.D.frame; if (!f) return null;
+    const p = V3(f.c).add(this.C0.clone().divideScalar(f.K)); body.updateWorldMatrix(true, false);
+    const q = new THREE.Quaternion(); body.getWorldQuaternion(q); const sc = new THREE.Vector3(); body.getWorldScale(sc);
+    return { p: p.applyMatrix4(body.matrixWorld), q, s: sc.x / f.K };
   }
 
   /* ---------------------------------------------------------------- inside */
@@ -431,22 +485,38 @@ export class HeartSim {
 }
 
 /* -------------------------------------------------------------- helpers */
+/** Tube along a polyline with a radius per point (parallel-transport frames). */
+export function varTube(pts: number[][], radii: number[], seg = 8): THREE.BufferGeometry {
+  const n = pts.length; const P = pts.map(V3);
+  const T: THREE.Vector3[] = P.map((p, i) => P[Math.min(n - 1, i + 1)].clone().sub(P[Math.max(0, i - 1)]).normalize());
+  const N: THREE.Vector3[] = []; const B: THREE.Vector3[] = [];
+  const up = Math.abs(T[0].y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+  N[0] = new THREE.Vector3().crossVectors(T[0], up).normalize();
+  for (let i = 1; i < n; i++) { const v = N[i - 1].clone().addScaledVector(T[i], -N[i - 1].dot(T[i])); N[i] = v.lengthSq() > 1e-12 ? v.normalize() : N[i - 1].clone(); }
+  for (let i = 0; i < n; i++) B[i] = new THREE.Vector3().crossVectors(T[i], N[i]);
+  const pos = new Float32Array((n * seg + 2) * 3), nor = new Float32Array((n * seg + 2) * 3); const idx: number[] = [];
+  for (let i = 0; i < n; i++) for (let j = 0; j < seg; j++) {
+    const a = (j / seg) * Math.PI * 2, c = Math.cos(a), s = Math.sin(a); const o = (i * seg + j) * 3;
+    const dx = N[i].x * c + B[i].x * s, dy = N[i].y * c + B[i].y * s, dz = N[i].z * c + B[i].z * s; const r = radii[i];
+    pos[o] = P[i].x + dx * r; pos[o + 1] = P[i].y + dy * r; pos[o + 2] = P[i].z + dz * r; nor[o] = dx; nor[o + 1] = dy; nor[o + 2] = dz;
+  }
+  for (let i = 0; i < n - 1; i++) for (let j = 0; j < seg; j++) {
+    const a = i * seg + j, b = i * seg + (j + 1) % seg, c = a + seg, d = b + seg; idx.push(a, c, b, b, c, d);
+  }
+  const e0 = n * seg, e1 = n * seg + 1;  // end caps
+  pos.set([P[0].x, P[0].y, P[0].z], e0 * 3); nor.set([-T[0].x, -T[0].y, -T[0].z], e0 * 3);
+  pos.set([P[n - 1].x, P[n - 1].y, P[n - 1].z], e1 * 3); nor.set([T[n - 1].x, T[n - 1].y, T[n - 1].z], e1 * 3);
+  for (let j = 0; j < seg; j++) { idx.push(e0, j, (j + 1) % seg); idx.push(e1, (n - 1) * seg + (j + 1) % seg, (n - 1) * seg + j); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(idx);
+  g.computeBoundingSphere(); return g;
+}
+
+const REGION_NAMES = ['Right ventricle', 'Left ventricle', 'Right atrium', 'Left atrium', 'Aorta', 'Pulmonary trunk', 'Superior vena cava', 'Inferior vena cava', 'Pulmonary veins'];
+
 const NU = 12, NV = 7;
 const _p = new THREE.Vector3(), _r = new THREE.Vector3(), _q = new THREE.Vector3();
 interface ValveRec { v: HeartData['valves'][string]; g: THREE.BufferGeometry; mesh: THREE.Mesh; c: THREE.Vector3; n: THREE.Vector3; a: THREE.Vector3; b: THREE.Vector3; edge: THREE.Vector3[] }
-
-function fibreTexture() {
-  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d')!;
-  g.fillStyle = '#b03028'; g.fillRect(0, 0, 256, 256);
-  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 900; i++) {
-    g.strokeStyle = `rgba(${90 + rnd() * 60},${10 + rnd() * 20},${10 + rnd() * 15},0.35)`;
-    g.lineWidth = 0.6 + rnd() * 1.6; const y = rnd() * 256; g.beginPath(); g.moveTo(0, y);
-    g.bezierCurveTo(80, y + rnd() * 20 - 10, 170, y + rnd() * 20 - 10, 256, y); g.stroke();
-  }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(5, 5);
-  return t;
-}
 
 function makeLabel(text: string) {
   const c = document.createElement('canvas'); const g = c.getContext('2d')!; const fs = 44;
@@ -468,14 +538,15 @@ const _t = new THREE.Vector3(), _u = new THREE.Vector3(), _w = new THREE.Vector3
 class FlowSystem {
   points: THREE.Points;
   material: THREE.ShaderMaterial;
-  private paths: { side: string; pts: THREE.Vector3[]; cls: number[]; cum: number[]; len: number; firstOut: number }[];
+  private paths: { side: string; pts: THREE.Vector3[]; cls: number[]; rad: number[]; cum: number[]; len: number; firstOut: number; mixAt: number }[];
   private part: { p: number; s: number; ang: number; rad: number; seg: number }[] = [];
   private pos: Float32Array; private col: Float32Array;
   constructor(D: HeartData) {
     this.paths = D.paths.map((p) => {
       const pts = p.pts.map((q) => new THREE.Vector3(q[0], q[1], q[2])); const cls = p.pts.map((q) => q[3]);
       const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + pts[i].distanceTo(pts[i - 1]));
-      return { side: p.side, pts, cls, cum, len: cum[cum.length - 1], firstOut: cum[Math.max(0, cls.indexOf(3))] };
+      const rad = p.pts.map((q) => q[4] ?? 0.034);
+      return { side: p.side, pts, cls, rad, cum, len: cum[cum.length - 1], firstOut: cum[Math.max(0, cls.indexOf(3))], mixAt: p.mixAt ?? 4 };
     });
     const per: Record<string, number> = { R: 230, L: 230, S: 260 };
     let n = 0; for (const p of this.paths) n += per[p.side];
@@ -521,13 +592,13 @@ class FlowSystem {
       const a = path.pts[i], b = path.pts[i + 1];
       const t = clamp((P.s - path.cum[i]) / Math.max(1e-6, path.cum[i + 1] - path.cum[i]), 0, 1);
       _t.subVectors(b, a).normalize(); _u.set(0.3, 1, 0.2).cross(_t).normalize(); _w.crossVectors(_t, _u);
-      let rad = 0.034 * P.rad; if (as && afterAV) rad *= 0.3; if (vf) rad *= 1.2;
+      let rad = (path.rad[i] * (1 - t) + path.rad[i + 1] * t) * 0.85 * P.rad; if (as && afterAV) rad *= 0.3; if (vf) rad *= 1.2;
       const cs = Math.cos(P.ang) * rad, sn = Math.sin(P.ang) * rad;
       this.pos[k * 3] = a.x + (b.x - a.x) * t + _u.x * cs + _w.x * sn;
       this.pos[k * 3 + 1] = a.y + (b.y - a.y) * t + _u.y * cs + _w.y * sn;
       this.pos[k * 3 + 2] = a.z + (b.z - a.z) * t + _u.z * cs + _w.z * sn;
       let col = path.side === 'R' ? BLUE : RED;
-      if (path.side === 'S') col = P.s > path.cum[4] ? PURP : RED;
+      if (path.side === 'S') col = P.s > path.cum[path.mixAt] ? PURP : RED;
       this.col[k * 3] = col.r; this.col[k * 3 + 1] = col.g; this.col[k * 3 + 2] = col.b;
       k++;
     }

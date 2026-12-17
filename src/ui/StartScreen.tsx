@@ -6,13 +6,14 @@ import { useVRSupport } from '../vr/useVRSupport';
 
 /** Start screen: the live beating heart is the picture; one primary action. */
 export function StartScreen() {
-  const { go, startCase, toggleView, view } = useApp();
+  const { go, startCase, setSpace } = useApp();
   const vr = useVRSupport();
+  const heart = (then?: () => void) => { go('sim'); setSpace('heart'); if (then) setTimeout(then, 1900); };
   const tiles = [
-    { icon: Activity, t: 'Explore anatomy', d: 'Turn, slice and label the beating heart.', fn: () => go('sim') },
-    { icon: Droplets, t: 'Blood circulation', d: 'See blue and red blood move with each beat.', fn: () => { go('sim'); if (!view.xray) toggleView('xray'); } },
-    { icon: Footprints, t: 'Go inside', d: 'Ride the blood through all four chambers.', fn: () => { go('sim'); useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); } },
-    { icon: Stethoscope, t: 'Complication training', d: 'Diagnose and treat a patient case.', fn: () => { go('sim'); startCase(); } },
+    { icon: Activity, t: 'Explore the body', d: 'Skin, bones, organs and every vessel. Click any part.', fn: () => { go('sim'); setSpace('body'); } },
+    { icon: Droplets, t: 'Blood circulation', d: 'Watch red and blue blood flow through the body with each beat.', fn: () => { go('sim'); setSpace('body'); useApp.setState({ layers: { ...useApp.getState().layers, skin: true, skeleton: false, organs: false, brain: false, arteries: true, veins: true, flow: true } }); } },
+    { icon: Footprints, t: 'Go inside the heart', d: 'Ride the blood through all four chambers.', fn: () => heart(() => { useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); }) },
+    { icon: Stethoscope, t: 'Complication training', d: 'Diagnose and treat a patient case.', fn: () => heart(startCase) },
   ];
   return (
     <div className="pointer-events-none absolute inset-0 z-10 flex flex-col pt-11">
@@ -20,12 +21,13 @@ export function StartScreen() {
         <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease: [0, 0, 0.5, 1] }}
           className="pointer-events-auto max-w-[560px]">
           <p className="mb-3 text-[17px] font-semibold text-critical">VR-based surgical complication training</p>
-          <h1 className="text-[44px] font-semibold leading-[1.05] tracking-tight md:text-[80px]">See the heart from the inside.</h1>
-          <p className="mt-5 max-w-[460px] text-[20px] leading-[1.4] text-ink-strong">
-            A beating 3D heart you can open, enter and treat. Built for the laptop and the Meta Quest 3.
+          <h1 className="text-[44px] font-semibold leading-[1.05] tracking-tight md:text-[76px]">From the body to inside the heart.</h1>
+          <p className="mt-5 max-w-[470px] text-[20px] leading-[1.4] text-ink-strong">
+            A real human body with blood flowing through every vessel. Open the beating heart, go inside and treat it. For the laptop and the Meta Quest 3.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-6">
-            <button className="pill pill-primary !min-h-12 !px-7 !text-[17px]" onClick={() => go('sim')}>Start simulation</button>
+            <button className="pill pill-primary !min-h-12 !px-7 !text-[17px]" onClick={() => { go('sim'); setSpace('body'); }}>Start simulation</button>
+            <button className="pill !min-h-12 !px-6 !text-[17px]" onClick={() => heart()}>Open the heart</button>
             <button className="flex items-center gap-1 text-[17px] text-accent hover:underline" onClick={vr.enter}>
               Enter VR <ArrowRight size={16} aria-hidden />
             </button>

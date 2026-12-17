@@ -8,6 +8,7 @@ import { useApp } from '../app/store';
 export function Lab() {
   const { gl, scene } = useThree();
   const inside = useApp((s) => s.inside);
+  const space = useApp((s) => s.space);
 
   useEffect(() => {
     const pmrem = new THREE.PMREMGenerator(gl);
@@ -18,7 +19,7 @@ export function Lab() {
   }, [gl, scene]);
 
   useEffect(() => {
-    scene.environmentIntensity = inside ? 0.25 : 0.55;
+    scene.environmentIntensity = inside ? 0.25 : 0.4;
     scene.background = new THREE.Color(inside ? '#140608' : '#f5f5f7');
   }, [inside, scene]);
 
@@ -34,13 +35,15 @@ export function Lab() {
 
   return (
     <group visible={!inside}>
-      <hemisphereLight args={['#ffffff', '#d8d0cc', 0.9]} />
-      <directionalLight position={[1.2, 3, 1.5]} intensity={2.4} color="#fff4ea" />
-      <directionalLight position={[-2, 1.5, -2.5]} intensity={1.1} color="#dfe8ff" />
+      <hemisphereLight args={['#ffffff', '#cfc4bf', 0.35]} />
+      <directionalLight position={[-1.2, 3, 2.2]} intensity={2.8} color="#fff2e6" />
+      <directionalLight position={[2.4, 1.2, 0.4]} intensity={0.7} color="#ffe9e0" />
+      <directionalLight position={[0.5, 2.0, -3]} intensity={1.6} color="#e6eeff" />
       <mesh rotation-x={-Math.PI / 2}>
         <circleGeometry args={[3.2, 64]} />
         <meshBasicMaterial map={floorTex} transparent />
       </mesh>
+      <group visible={space === 'heart'}>
       <mesh position={[0, 0.45, -0.7]}>
         <cylinderGeometry args={[0.16, 0.22, 0.9, 48]} />
         <meshStandardMaterial color="#d2d2d7" metalness={0.6} roughness={0.25} />
@@ -49,6 +52,7 @@ export function Lab() {
         <torusGeometry args={[0.17, 0.005, 8, 64]} />
         <meshStandardMaterial color="#b7b7bd" metalness={0.9} roughness={0.2} />
       </mesh>
+      </group>
     </group>
   );
 }

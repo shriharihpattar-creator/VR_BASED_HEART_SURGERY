@@ -1,0 +1,407 @@
+// The whole body (Z-Anatomy / BodyParts3D): skin, skeleton, organs, brain, muscles, and every named artery and vein
+// with blood flowing through it. Layers can be shown or hidden; any part can be picked.
+import * as THREE from 'three';
+import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+import type { BodyIndex, LayerInfo, VesselInfo } from './bodyData';
+import { loadLayer } from './bodyData';
+import type { BeatOutputs } from '../engine/physiology';
+
+(THREE.BufferGeometry.prototype as unknown as { computeBoundsTree: unknown }).computeBoundsTree = computeBoundsTree;
+(THREE.BufferGeometry.prototype as unknown as { disposeBoundsTree: unknown }).disposeBoundsTree = disposeBoundsTree;
+
+export type LayerKey = 'skin' | 'muscles' | 'skeleton' | 'organs' | 'brain' | 'arteries' | 'veins' | 'flow' | 'heart';
+export const LAYER_LABELS: [LayerKey, string][] = [
+  ['skin', 'Skin'], ['muscles', 'Muscles'], ['skeleton', 'Skeleton'], ['organs', 'Organs'], ['brain', 'Brain'],
+  ['arteries', 'Arteries'], ['veins', 'Veins'], ['flow', 'Blood flow'], ['heart', 'Heart'],
+];
+export const DEFAULT_LAYERS: Record<LayerKey, boolean> = { skin: true, muscles: false, skeleton: true, organs: true, brain: true, arteries: true, veins: true, flow: true, heart: true };
+
+export interface PickRef { kind: 'layer' | 'vessel' | 'heart'; layer?: string; id: number; name: string; text: string | null; groups: string[]; system: string; point: THREE.Vector3 }
+
+/** Where the body stands in the room (feet on the floor, facing the viewer). */
+export const BODY_POS = new THREE.Vector3(0, 0, -1.05);
+
+const SEL = new THREE.Color(0x0a84ff);
+
+/* ----------------------------------------------------------------- colours */
+function organColour(name: string): THREE.Color {
+  const n = name.toLowerCase();
+  const c = (h: number) => new THREE.Color(h);
+  if (n.includes('lung')) return c(0xd99a96);
+  if (n.includes('liver')) return c(0x6e2a22);
+  if (n.includes('gallbladder')) return c(0x5c7a3a);
+  if (n.includes('stomach')) return c(0xd29384);
+  if (n.includes('pancreas')) return c(0xe2b878);
+  if (n.includes('colon') || n.includes('duodenum') || n.includes('appendix') || n.includes('caecum') || n.includes('rectum')) return c(0xd7a48e);
+  if (n.includes('kidney')) return c(0x8b3126);
+  if (n.includes('suprarenal')) return c(0xd9a24a);
+  if (n.includes('bladder')) return c(0xe0b4a4);
+  if (n.includes('thyroid')) return c(0xa8443e);
+  if (n.includes('spleen')) return c(0x6b2238);
+  if (n.includes('diaphragm')) return c(0xa4473d);
+  if (n.includes('trachea')) return c(0xe9dacb);
+  return c(0xc88878);
+}
+
+/* ------------------------------------------------------------ materials */
+type U = Record<string, { value: unknown }>;
+function anatomyMaterial(kind: string, shared: U): THREE.MeshStandardMaterial {
+  const rough = kind === 'bone' ? 0.62 : kind === 'brain' ? 0.5 : kind === 'muscle' ? 0.48 : 0.42;
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: rough, metalness: 0 });
+  const local = { uSel: { value: -1 } };
+  m.userData.local = local;
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, shared, local);
+    sh.vertexShader = 'attribute float aPart; uniform float uSel; varying float vSel; varying vec3 vObjP;\n' + sh.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSel = abs(aPart - uSel) < 0.5 ? 1.0 : 0.0; vObjP = position;');
+    sh.fragmentShader = 'uniform float uFade; varying float vSel; varying vec3 vObjP;\n' + sh.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        { vec3 q = vObjP * ${kind === 'muscle' ? 'vec3(900.0, 120.0, 900.0)' : '420.0'};
+          float g = fract(sin(dot(floor(q), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+          diffuseColor.rgb *= 0.93 + 0.1 * g; }
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SEL.r.toFixed(3)}, ${SEL.g.toFixed(3)}, ${SEL.b.toFixed(3)}), vSel * 0.5);
+        diffuseColor.a *= uFade;`)
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vSel * vec3(0.0, 0.10, 0.25);');
+  };
+  m.customProgramCacheKey = () => 'anat-' + kind;
+  return m;
+}
+
+function skinMaterial(shared: U): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...shared, uSel: { value: -1 } } as THREE.ShaderMaterial['uniforms'],
+    transparent: true, depthWrite: false,
+    vertexShader: `attribute float aPart; uniform float uSel; varying vec3 vN, vV; varying float vSel;
+      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz;
+        vSel = abs(aPart - uSel) < 0.5 ? 1.0 : 0.0; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float uFade; varying vec3 vN, vV; varying float vSel;
+      void main(){ vec3 n = normalize(vN), v = normalize(vV); float ndv = abs(dot(n, v));
+        float fr = pow(1.0 - ndv, 2.4);
+        float lit = 0.55 + 0.45 * max(dot(n, normalize(vec3(-0.3, 0.8, 0.6))), 0.0);
+        vec3 col = vec3(0.95, 0.78, 0.68) * lit + fr * 0.25;
+        col = mix(col, vec3(0.04, 0.52, 1.0), vSel * 0.55);
+        float a = (0.10 + 0.6 * fr + vSel * 0.25) * uFade;
+        gl_FragColor = vec4(col, a);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+/* --------------------------------------------------------------- vessels */
+const KIND_COLOUR: Record<VesselInfo['k'], THREE.Color> = {
+  art: new THREE.Color(0xd0242a), pven: new THREE.Color(0xd0242a), ven: new THREE.Color(0x2f5fd6), part: new THREE.Color(0x2f5fd6),
+  air: new THREE.Color(0xe8d9c8), gut: new THREE.Color(0xd9a48e),
+};
+const RBC_RED = new THREE.Color(1.0, 0.1, 0.08), RBC_BLUE = new THREE.Color(0.16, 0.28, 1.0);
+const PWV = 1.6; // visual pulse-wave speed (m/s), slowed so the wave can be seen
+
+export class VesselSystem {
+  readonly group = new THREE.Group();
+  readonly meshes: Record<'art' | 'ven' | 'other', THREE.Mesh> = {} as never;
+  readonly points: THREE.Points;
+  readonly info: VesselInfo[];
+  private U = { uWave: { value: -1 }, uFade: { value: 1 }, uSelV: { value: -1 }, uScale: { value: 900 } };
+  private sp: { off: number; n: number; v: number; k: VesselInfo['k']; len: number; rm: number }[] = [];
+  private cum: Float32Array;
+  private data: Float32Array;
+  private pSp!: Int32Array; private pSeg!: Int32Array; private pS!: Float32Array; private pAng!: Float32Array; private pRad!: Float32Array; private pK!: Float32Array;
+  private pos!: Float32Array; private size!: Float32Array; private col!: Float32Array;
+  private tSys = 0;
+
+  constructor(idx: BodyIndex, data: Float32Array, opts: { particles: number; skip: Set<string> }) {
+    this.info = idx.vessels.info; this.data = data;
+    this.cum = new Float32Array(idx.vessels.count);
+    for (const [v, off, n] of idx.vessels.splines) {
+      const vi = this.info[v]; if (opts.skip.has(vi.n)) continue;
+      let L = 0; let rs = 0; this.cum[off] = 0;
+      for (let i = 1; i < n; i++) { const a = (off + i - 1) * 5, b = (off + i) * 5; L += Math.hypot(data[b] - data[a], data[b + 1] - data[a + 1], data[b + 2] - data[a + 2]); this.cum[off + i] = L; }
+      for (let i = 0; i < n; i++) rs += data[(off + i) * 5 + 3];
+      if (L > 1e-4) this.sp.push({ off, n, v, k: vi.k, len: L, rm: rs / n });
+    }
+    const groups: Record<'art' | 'ven' | 'other', number[]> = { art: [], ven: [], other: [] };
+    this.sp.forEach((s, i) => (s.k === 'art' || s.k === 'pven' ? groups.art : s.k === 'ven' || s.k === 'part' ? groups.ven : groups.other).push(i));
+    for (const g of ['art', 'ven', 'other'] as const) {
+      const mesh = new THREE.Mesh(this.tubes(groups[g]), this.shellMaterial(g));
+      mesh.renderOrder = g === 'other' ? 5 : 6; mesh.name = 'vessels-' + g; mesh.userData.vesselGroup = g;
+      this.meshes[g] = mesh; this.group.add(mesh);
+    }
+    this.points = this.particles(opts.particles);
+    this.group.add(this.points);
+  }
+
+  private tubes(list: number[]): THREE.BufferGeometry {
+    const segOf = (r: number) => (r < 0.0008 ? 4 : r < 0.002 ? 6 : r < 0.006 ? 10 : 18);
+    let nv = 0, ni = 0;
+    for (const i of list) { const s = this.sp[i]; const seg = segOf(s.rm); nv += s.n * seg; ni += (s.n - 1) * seg * 6; }
+    const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), aD = new Float32Array(nv), aV = new Float32Array(nv), aP = new Float32Array(nv), col = new Float32Array(nv * 3);
+    const index = new Uint32Array(ni);
+    const D = this.data; let vo = 0, io = 0;
+    const t = new THREE.Vector3(), nrm = new THREE.Vector3(), b = new THREE.Vector3(), tmp = new THREE.Vector3();
+    for (const i of list) {
+      const s = this.sp[i]; const seg = segOf(s.rm); const base = vo; const c = KIND_COLOUR[s.k];
+      nrm.set(0, 0, 0);
+      for (let j = 0; j < s.n; j++) {
+        const o = (s.off + j) * 5; const jn = Math.min(s.n - 1, j + 1), jp = Math.max(0, j - 1);
+        t.set(D[(s.off + jn) * 5] - D[(s.off + jp) * 5], D[(s.off + jn) * 5 + 1] - D[(s.off + jp) * 5 + 1], D[(s.off + jn) * 5 + 2] - D[(s.off + jp) * 5 + 2]).normalize();
+        if (j === 0) { tmp.set(Math.abs(t.y) < 0.9 ? 0 : 1, Math.abs(t.y) < 0.9 ? 1 : 0, 0); nrm.crossVectors(t, tmp).normalize(); }
+        else { nrm.addScaledVector(t, -nrm.dot(t)); if (nrm.lengthSq() < 1e-10) nrm.crossVectors(t, tmp.set(0, 1, 0)); nrm.normalize(); }
+        b.crossVectors(t, nrm);
+        const r = D[o + 3];
+        for (let k = 0; k < seg; k++) {
+          const a = (k / seg) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+          const dx = nrm.x * ca + b.x * sa, dy = nrm.y * ca + b.y * sa, dz = nrm.z * ca + b.z * sa;
+          pos[vo * 3] = D[o] + dx * r; pos[vo * 3 + 1] = D[o + 1] + dy * r; pos[vo * 3 + 2] = D[o + 2] + dz * r;
+          nor[vo * 3] = dx; nor[vo * 3 + 1] = dy; nor[vo * 3 + 2] = dz;
+          aD[vo] = D[o + 4]; aV[vo] = s.v; aP[vo] = s.k === 'art' || s.k === 'part' ? 1 : 0;
+          col[vo * 3] = c.r; col[vo * 3 + 1] = c.g; col[vo * 3 + 2] = c.b; vo++;
+        }
+      }
+      for (let j = 0; j < s.n - 1; j++) for (let k = 0; k < seg; k++) {
+        const a = base + j * seg + k, bb = base + j * seg + (k + 1) % seg, c2 = a + seg, d2 = bb + seg;
+        index[io++] = a; index[io++] = c2; index[io++] = bb; index[io++] = bb; index[io++] = c2; index[io++] = d2;
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    g.setAttribute('aD', new THREE.BufferAttribute(aD, 1)); g.setAttribute('aV', new THREE.BufferAttribute(aV, 1)); g.setAttribute('aP', new THREE.BufferAttribute(aP, 1));
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setIndex(new THREE.BufferAttribute(index, 1)); g.computeBoundingSphere();
+    return g;
+  }
+
+  private shellMaterial(g: string): THREE.ShaderMaterial {
+    const solid = g === 'other';
+    return new THREE.ShaderMaterial({
+      uniforms: this.U as unknown as THREE.ShaderMaterial['uniforms'], transparent: true, depthWrite: solid,
+      vertexShader: `attribute float aD, aV, aP; attribute vec3 color; varying vec3 vN, vV, vC; varying float vD, vSel, vP;
+        uniform float uSelV;
+        void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; vC = color;
+          vD = aD; vP = aP; vSel = abs(aV - uSelV) < 0.5 ? 1.0 : 0.0; gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform float uWave, uFade; varying vec3 vN, vV, vC; varying float vD, vSel, vP;
+        void main(){ vec3 n = normalize(vN), v = normalize(vV); float ndv = abs(dot(n, v)); float fr = pow(1.0 - ndv, 2.0);
+          float lit = 0.5 + 0.5 * max(dot(n, normalize(vec3(-0.3, 0.8, 0.6))), 0.0);
+          float spec = pow(max(dot(reflect(-normalize(vec3(-0.3, 0.8, 0.6)), n), v), 0.0), 24.0);
+          float w = vD - uWave; float pulse = vP * exp(-w * w / 0.0025) * step(0.0, uWave);
+          vec3 col = vC * lit * (1.0 + 0.9 * pulse) + spec * 0.35 + vec3(1.0, 0.55, 0.45) * pulse * 0.35;
+          col = mix(col, vec3(0.04, 0.52, 1.0), vSel * 0.6);
+          float a = ${solid ? '0.92' : '(0.38 + 0.55 * fr + 0.35 * pulse + 0.3 * vSel)'} * uFade;
+          gl_FragColor = vec4(col, a);
+          #include <colorspace_fragment>
+        }`,
+    });
+  }
+
+  private particles(N: number): THREE.Points {
+    const flowing = this.sp.map((s, i) => ({ s, i })).filter(({ s }) => s.k !== 'air' && s.k !== 'gut' && s.rm > 0.00045);
+    const w = flowing.map(({ s }) => s.len * Math.pow(Math.min(Math.max(s.rm * 1000, 0.5), 6), 0.8));
+    const W = w.reduce((a, b) => a + b, 0);
+    const counts = w.map((x) => Math.round((x / W) * N));
+    const total = counts.reduce((a, b) => a + b, 0);
+    this.pSp = new Int32Array(total); this.pSeg = new Int32Array(total); this.pS = new Float32Array(total);
+    this.pAng = new Float32Array(total); this.pRad = new Float32Array(total); this.pK = new Float32Array(total);
+    this.pos = new Float32Array(total * 3); this.size = new Float32Array(total); this.col = new Float32Array(total * 3);
+    let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    let k = 0;
+    flowing.forEach(({ s, i }, fi) => {
+      for (let c = 0; c < counts[fi]; c++, k++) {
+        this.pSp[k] = i; this.pS[k] = rnd() * s.len; this.pAng[k] = rnd() * Math.PI * 2; this.pRad[k] = Math.sqrt(rnd()) * 0.62; this.pK[k] = 0.75 + 0.5 * rnd();
+        const red = s.k === 'art' || s.k === 'pven'; const cc = red ? RBC_RED : RBC_BLUE;
+        this.col[k * 3] = cc.r; this.col[k * 3 + 1] = cc.g; this.col[k * 3 + 2] = cc.b;
+        this.size[k] = Math.min(Math.max(s.rm * 0.5, 0.0005), 0.0028);
+      }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(this.col, 3)); g.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1));
+    const m = new THREE.ShaderMaterial({
+      uniforms: this.U as unknown as THREE.ShaderMaterial['uniforms'],
+      vertexShader: `attribute vec3 color; attribute float aSize; uniform float uScale; varying vec3 vC;
+        void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vC = color;
+          gl_PointSize = clamp(aSize * uScale / max(-mv.z, 0.01), 1.6, 40.0); gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform float uFade; varying vec3 vC;
+        void main(){ vec2 c = gl_PointCoord * 2.0 - 1.0; float r = dot(c, c); if (r > 1.0 || uFade < 0.5) discard;
+          float dip = 1.0 - 0.4 * exp(-r * 5.0); gl_FragColor = vec4(vC * (0.55 + 0.5 * smoothstep(0.1, 1.0, r)) * dip, 1.0);
+          #include <colorspace_fragment>
+        }`,
+    });
+    const p = new THREE.Points(g, m); p.frustumCulled = false; p.renderOrder = 4;
+    return p;
+  }
+
+  setSelected(v: number) { this.U.uSelV.value = v; }
+  setFade(f: number) { this.U.uFade.value = f; }
+
+  update(dt: number, o: BeatOutputs, pixelScale: number) {
+    const T = o.T > 0 ? o.T : 0.83; const hrK = 0.83 / T;
+    this.tSys = (o.ph - 0.185) * T; if (this.tSys < 0) this.tSys += T;
+    this.U.uWave.value = this.tSys * PWV;
+    this.U.uScale.value = pixelScale;
+    if (!this.points.visible || dt <= 0) return;
+    const D = this.data, cum = this.cum;
+    const tx = new THREE.Vector3(), ux = new THREE.Vector3(), wx = new THREE.Vector3(), ref = new THREE.Vector3();
+    for (let k = 0; k < this.pS.length; k++) {
+      const s = this.sp[this.pSp[k]];
+      const rmm = s.rm * 1000; let v: number;
+      if (s.k === 'art' || s.k === 'part') {
+        const dAt = D[(s.off + Math.min(this.pSeg[k], s.n - 1)) * 5 + 4];
+        let delta = (this.tSys - dAt / PWV) % T; if (delta < 0) delta += T; if (delta > T / 2) delta -= T;
+        v = (0.045 + 0.03 * Math.sqrt(rmm)) * (0.3 + 1.6 * Math.exp(-(delta * delta) / 0.012)) * hrK;
+      } else {
+        v = -(0.03 + 0.018 * Math.sqrt(rmm)) * hrK;
+      }
+      let sv = this.pS[k] + v * this.pK[k] * dt;
+      if (sv > s.len) { sv = Math.random() * 0.01; this.pSeg[k] = 0; }
+      if (sv < 0) { sv = s.len - Math.random() * 0.01; this.pSeg[k] = s.n - 2; }
+      this.pS[k] = sv;
+      let i = this.pSeg[k];
+      while (i < s.n - 2 && cum[s.off + i + 1] < sv) i++;
+      while (i > 0 && cum[s.off + i] > sv) i--;
+      this.pSeg[k] = i;
+      const a = (s.off + i) * 5, b = a + 5; const c0 = cum[s.off + i], c1 = cum[s.off + i + 1];
+      const f = c1 > c0 ? Math.min(1, Math.max(0, (sv - c0) / (c1 - c0))) : 0;
+      tx.set(D[b] - D[a], D[b + 1] - D[a + 1], D[b + 2] - D[a + 2]).normalize();
+      ref.set(Math.abs(tx.z) < 0.9 ? 0 : 1, 0, Math.abs(tx.z) < 0.9 ? 1 : 0);
+      ux.crossVectors(tx, ref).normalize(); wx.crossVectors(tx, ux);
+      const r = (D[a + 3] * (1 - f) + D[b + 3] * f) * this.pRad[k];
+      const ca = Math.cos(this.pAng[k]) * r, sa = Math.sin(this.pAng[k]) * r;
+      this.pos[k * 3] = D[a] + (D[b] - D[a]) * f + ux.x * ca + wx.x * sa;
+      this.pos[k * 3 + 1] = D[a + 1] + (D[b + 1] - D[a + 1]) * f + ux.y * ca + wx.y * sa;
+      this.pos[k * 3 + 2] = D[a + 2] + (D[b + 2] - D[a + 2]) * f + ux.z * ca + wx.z * sa;
+    }
+    this.points.geometry.attributes.position.needsUpdate = true;
+  }
+
+  vesselOf(hit: THREE.Intersection): number {
+    const g = (hit.object as THREE.Mesh).geometry; const a = g.getAttribute('aV'); return hit.face ? Math.round(a.getX(hit.face.a)) : -1;
+  }
+}
+
+/* --------------------------------------------------------------- the body */
+export class BodyScene {
+  readonly root = new THREE.Group();
+  readonly idx: BodyIndex;
+  readonly layers: Partial<Record<string, THREE.Mesh>> = {};
+  vessels: VesselSystem | null = null;
+  private shared = { uFade: { value: 1 } };
+  private loading = new Map<string, Promise<void>>();
+  private base: string;
+  private sel: PickRef | null = null;
+
+  constructor(idx: BodyIndex, base: string) {
+    this.idx = idx; this.base = base;
+    this.root.position.copy(BODY_POS);
+    this.root.name = 'body';
+  }
+
+  /** Load a layer once (muscles are only fetched when first shown). */
+  ensureLayer(name: string): Promise<void> {
+    if (this.layers[name] || !this.idx.layers[name]) return Promise.resolve();
+    let p = this.loading.get(name);
+    if (!p) {
+      const info = this.idx.layers[name];
+      p = loadLayer(this.base, name, info).then((g) => this.addLayer(name, info, g));
+      this.loading.set(name, p);
+    }
+    return p;
+  }
+
+  private addLayer(name: string, info: LayerInfo, g: THREE.BufferGeometry) {
+    const part = g.getAttribute('aPart');
+    const col = new Float32Array(info.nv * 3);
+    const pc = info.partsInfo.map((p, i) => {
+      if (info.kind === 'organ') return organColour(p.n);
+      if (info.kind === 'bone') return new THREE.Color(/tooth|teeth/i.test(p.n) ? 0xf4efe4 : /cartilage/i.test(p.n) ? 0xc9d6dc : 0xe6dac2).offsetHSL(0, 0, ((i * 37) % 7 - 3) * 0.004);
+      if (info.kind === 'brain') return new THREE.Color(0xe0b3a8).offsetHSL(0, 0, ((i * 13) % 5 - 2) * 0.01);
+      if (info.kind === 'muscle') return new THREE.Color(/tendon|aponeuros/i.test(p.n) ? 0xe8dccb : 0x9b3a31).offsetHSL(0, 0, ((i * 29) % 7 - 3) * 0.01);
+      return new THREE.Color(0xf0c8b4);
+    });
+    for (let v = 0; v < info.nv; v++) { const c = pc[part.getX(v)] ?? pc[0]; col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b; }
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const mat = info.kind === 'skin' ? skinMaterial(this.shared) : anatomyMaterial(info.kind, this.shared);
+    const mesh = new THREE.Mesh(g, mat); mesh.name = 'layer-' + name; mesh.userData.layer = name;
+    mesh.renderOrder = info.kind === 'skin' ? 10 : 1;
+    mesh.raycast = function (r, i) { if (this.visible) acceleratedRaycast.call(this, r, i); };
+    this.layers[name] = mesh; this.root.add(mesh);
+    const idle = (window as unknown as { requestIdleCallback?: (f: () => void) => void }).requestIdleCallback ?? ((f: () => void) => setTimeout(f, 50));
+    idle(() => (g as unknown as { computeBoundsTree: () => void }).computeBoundsTree());
+  }
+
+  setVessels(data: Float32Array, particles: number, skip: Set<string>) {
+    this.vessels = new VesselSystem(this.idx, data, { particles, skip });
+    for (const m of Object.values(this.vessels.meshes)) {
+      m.raycast = function (r, i) { if (this.visible) acceleratedRaycast.call(this, r, i); };
+      (m.geometry as unknown as { computeBoundsTree: () => void }).computeBoundsTree();
+    }
+    this.root.add(this.vessels.group);
+  }
+
+  applyLayers(L: Record<LayerKey, boolean>) {
+    for (const k of ['skin', 'muscles', 'skeleton', 'organs', 'brain'] as const) {
+      if (L[k]) void this.ensureLayer(k);
+      const m = this.layers[k]; if (m) m.visible = L[k];
+    }
+    if (this.vessels) {
+      this.vessels.meshes.art.visible = L.arteries; this.vessels.meshes.ven.visible = L.veins;
+      this.vessels.meshes.other.visible = L.organs;
+      this.vessels.points.visible = L.flow && (L.arteries || L.veins);
+    }
+  }
+
+  /** 1 = fully shown, 0 = gone (used while the heart lifts out of the chest). */
+  setFade(f: number) {
+    this.shared.uFade.value = f;
+    for (const m of Object.values(this.layers)) {
+      if (!m) continue; const mat = m.material as THREE.Material;
+      const wantT = m.userData.layer === 'skin' || f < 0.999;
+      if (mat.transparent !== wantT) { mat.transparent = wantT; mat.needsUpdate = true; }
+      mat.depthWrite = m.userData.layer !== 'skin' && f > 0.5;
+    }
+    this.vessels?.setFade(f);
+    this.root.visible = f > 0.001;
+  }
+
+  /** Resolve a raycast hit (on any body mesh) into a named part. */
+  resolve(hit: THREE.Intersection): PickRef | null {
+    const o = hit.object as THREE.Mesh; const point = hit.point.clone();
+    if (o.userData.layer && hit.face) {
+      const L = o.userData.layer as string; const id = Math.round(o.geometry.getAttribute('aPart').getX(hit.face.a));
+      const p = this.idx.layers[L].partsInfo[id]; if (!p) return null;
+      const sys = { skin: 'Skin', skeleton: 'Skeleton', organs: 'Organ', brain: 'Brain', muscles: 'Muscle' }[L] ?? L;
+      return { kind: 'layer', layer: L, id, name: p.n, text: p.t, groups: p.g, system: sys, point };
+    }
+    if (o.userData.vesselGroup && this.vessels) {
+      const id = this.vessels.vesselOf(hit); const v = this.vessels.info[id]; if (!v) return null;
+      const sys = { art: 'Artery', part: 'Pulmonary artery', ven: 'Vein', pven: 'Pulmonary vein', air: 'Airway', gut: 'Digestive tract' }[v.k];
+      return { kind: 'vessel', id, name: v.n, text: v.t, groups: v.g, system: sys, point };
+    }
+    return null;
+  }
+
+  /** Pick order: whatever is hit first, but the see-through skin only when nothing inside it is hit. */
+  pickFrom(hits: THREE.Intersection[]): PickRef | null {
+    let skin: THREE.Intersection | null = null;
+    for (const h of hits) {
+      const o = h.object; if (!o.visible) continue;
+      if (o.userData.layer === 'skin') { skin ??= h; continue; }
+      if (o.userData.layer || o.userData.vesselGroup) return this.resolve(h);
+    }
+    return skin ? this.resolve(skin) : null;
+  }
+
+  select(ref: PickRef | null) {
+    this.sel = ref;
+    for (const [k, m] of Object.entries(this.layers)) {
+      if (!m) continue; const id = ref && ref.kind === 'layer' && ref.layer === k ? ref.id : -1;
+      const mat = m.material as THREE.Material & { uniforms?: Record<string, { value: number }> };
+      if (mat.uniforms?.uSel) mat.uniforms.uSel.value = id;
+      const loc = (mat.userData.local as { uSel: { value: number } } | undefined); if (loc) loc.uSel.value = id;
+    }
+    this.vessels?.setSelected(ref && ref.kind === 'vessel' ? ref.id : -1);
+  }
+  get selected() { return this.sel; }
+
+  update(dt: number, o: BeatOutputs, pixelScale: number) { this.vessels?.update(dt, o, pixelScale); }
+
+  /** Centre of the body in world space (for framing). */
+  centre(out = new THREE.Vector3()) { return out.copy(BODY_POS).add(new THREE.Vector3(0, 0.92, 0)); }
+  heartWorld(out = new THREE.Vector3()) { const c = this.idx.heart.c; return out.set(c[0], c[1], c[2]).add(BODY_POS); }
+}

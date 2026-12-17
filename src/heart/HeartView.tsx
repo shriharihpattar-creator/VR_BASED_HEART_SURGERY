@@ -8,9 +8,12 @@ import { effective } from '../engine/physiology';
 import { useApp, getHeartState } from '../app/store';
 import { bus } from '../app/bus';
 import { fadeThen } from '../ui/fade';
+import { world } from '../app/world';
+import { handlePick } from '../body/BodyView';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 
 const TOUR_SECONDS = 9;
+const BODY_VIEW = { xray: false, slice: false, elec: false, flow: false, labels: false };
 
 /** Loads the heart, steps the engine every frame and connects UI commands to the 3D scene. */
 export function HeartView() {
@@ -24,7 +27,7 @@ export function HeartView() {
   useEffect(() => {
     let alive = true;
     loadHeart(import.meta.env.BASE_URL)
-      .then(({ D, buf }) => { if (alive) setSim(new HeartSim(D, buf)); })
+      .then(({ D, buf }) => { if (!alive) return; const s = new HeartSim(D, buf); world.sim = s; setSim(s); })
       .catch((e) => useApp.getState().setMsg('Could not load the heart', String(e)));
     return () => { alive = false; };
   }, []);
@@ -35,13 +38,15 @@ export function HeartView() {
   useEffect(() => {
     if (!sim) return;
     scene.add(sim.world);
-    (window as unknown as { __sim?: unknown }).__sim = { sim, engine, useApp };
+    (window as unknown as { __sim?: unknown }).__sim = { sim, engine, useApp, bus, world,
+      project: (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(camera); const r = gl.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; } };
     return () => { scene.remove(sim.world); };
-  }, [sim, scene]);
+  }, [sim, scene, camera, gl]);
 
   // UI commands
   useEffect(() => {
     if (!sim) return;
+    const w = (window as unknown as { __sim?: Record<string, unknown> }).__sim; if (w) { w.controls = controls; w.camera = camera; }
     const headPose = () => {
       const p = new THREE.Vector3(), d = new THREE.Vector3();
       if (gl.xr.isPresenting) { const xc = gl.xr.getCamera(); xc.getWorldPosition(p); xc.getWorldDirection(d); }
@@ -83,12 +88,13 @@ export function HeartView() {
         }
         case 'resetView':
           if (st.inside) { leave(); break; }
+          if (st.space === 'body') break;
           sim.setHome();
           if (!gl.xr.isPresenting && controls) { camera.position.set(0.24, 1.44, 0.3); controls.target.set(0, 1.3, -0.7); controls.update(); }
           break;
-        case 'turn': if (!st.inside) sim.root.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), c.angle); break;
-        case 'tilt': if (!st.inside) sim.root.rotateOnWorldAxis(new THREE.Vector3(1, 0, 0), c.angle); break;
-        case 'zoom': if (!st.inside) sim.root.scale.setScalar(THREE.MathUtils.clamp(sim.root.scale.x * c.factor, 0.12, 1.4)); break;
+        case 'turn': if (!st.inside && st.space === 'heart') sim.root.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), c.angle); break;
+        case 'tilt': if (!st.inside && st.space === 'heart') sim.root.rotateOnWorldAxis(new THREE.Vector3(1, 0, 0), c.angle); break;
+        case 'zoom': if (!st.inside && st.space === 'heart') sim.root.scale.setScalar(THREE.MathUtils.clamp(sim.root.scale.x * c.factor, 0.12, 1.4)); break;
         case 'sliceFromCamera': sim.sliceFromCamera(camera); break;
         case 'sliceNudge': {
           const step = 0.012 / 0.36 * sim.root.scale.x;
@@ -111,14 +117,16 @@ export function HeartView() {
     const simDt = hs.paused ? 0 : dt * hs.speed;
     if (st.cond === 'mi' && st.treated) { stentProgress.current = Math.min(1, stentProgress.current + dt / 4); engine.miLevel = 1 - stentProgress.current; }
     else stentProgress.current = 0;
-    inputs.view = st.view; inputs.inside = st.inside; inputs.cond = st.cond; inputs.treated = st.treated; inputs.stentProgress = stentProgress.current;
+    world.beat = out; world.simDt = simDt;
+    inputs.view = st.space === 'heart' && world.transition > 0.98 ? st.view : BODY_VIEW; inputs.inside = st.inside; inputs.cond = st.cond; inputs.treated = st.treated; inputs.stentProgress = stentProgress.current;
     if (st.view.slice && !st.inside && !gl.xr.isPresenting) sim.updateSliceDesktop();
     const cam = state.camera as THREE.PerspectiveCamera;
     const pixelScale = gl.xr.isPresenting ? 900 : state.size.height * state.viewport.dpr / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)));
+    world.pixelScale = pixelScale;
     sim.update(simDt, out, inputs, camera, pixelScale);
     if (st.tour && st.inside) { tourT.current += dt; if (tourT.current > TOUR_SECONDS) { tourT.current = 0; bus.emit({ type: 'nextStop', dir: 1 }); } }
     else tourT.current = 0;
   });
 
-  return sim ? <primitive object={sim.root} /> : null;
+  return sim ? <primitive object={sim.root} onClick={handlePick} /> : null;
 }
