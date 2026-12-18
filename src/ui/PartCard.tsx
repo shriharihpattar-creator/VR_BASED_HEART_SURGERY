@@ -34,6 +34,7 @@ export function PartCard() {
           {pick.kind === 'heart' && space === 'body' && (
             <button className="pill pill-primary mt-1 inline-flex items-center gap-2" onClick={() => useApp.getState().setSpace('heart')}><HeartPulse size={16} aria-hidden /> Open the heart</button>
           )}
+          <button className="chip mt-1" onClick={() => useApp.getState().quizPart()}>Quiz me <span className="kbd" aria-hidden>K</span></button>
           {t.fromWiki && <p className="text-[11px] text-ink-2">Description: Wikipedia contributors, CC BY-SA 4.0, via Z-Anatomy.</p>}
         </div>
       )}

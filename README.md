@@ -9,9 +9,14 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 
 **Live app:** https://shriharihpattar-creator.github.io/VR_BASED_HEART_SURGERY/
 
+![Procedure: mitral clip with live X-ray and ICE ultrasound](docs/screenshots/08-procedure-mitral-clip.jpg)
+
 ## Use it
 
 - **Laptop:** open the live app in Chrome or Edge. Drag to turn, scroll to zoom, press `?` for every shortcut.
+  A 3-step guide opens on the first visit (Settings → *Show the 3-step guide* brings it back).
+- **Offline:** after the first visit the whole app (about 27 MB) is cached; it opens without a network, also in the Quest
+  Browser, and can be installed as an app from the browser menu.
   Add `?emulate` to the address to try VR mode with Meta's emulator when no headset is connected.
 - **Meta Quest 3:** open the same address in the Quest Browser and press **Enter VR**.
 
@@ -22,9 +27,22 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 | W S · A D · Q E | Move, turn and tilt the slice |
 | 1 · 2 · 3 · 4 · T · O | Inside right atrium · right ventricle · left atrium · left ventricle · blood tour · outside |
 | Space · [ ] · + − · M | Pause · speed · heart rate · sound |
+| Mouse wheel | Zoom; keep zooming onto the heart to lift it out of the body, onto a wall to go inside, back out to leave |
 | N · D · H | Training case · diagnose · hint |
+| K · P | Quiz (on the selected part, or choose a topic) · progress |
 | ↑ ↓ (Shift) · Alt + wheel | Procedure: push or pull the catheter (fine) |
 | ← → · Space · Enter · 1–4 | Procedure: turn the clip · hold an action · press an action · answer |
+
+## Screenshots
+
+| | |
+| --- | --- |
+| ![Start](docs/screenshots/01-start.jpg) Start | ![Body](docs/screenshots/03-body.jpg) Body view, click any part |
+| ![Heart](docs/screenshots/04-heart.jpg) The heart with labels | ![Inside](docs/screenshots/05-inside-left-ventricle.jpg) Inside the left ventricle |
+| ![Slice](docs/screenshots/06-slice.jpg) Slice | ![Case](docs/screenshots/07-case.jpg) A training case (rhythm name hidden) |
+| ![Stent](docs/screenshots/09-procedure-stent.jpg) Coronary stent, inflating | ![Debrief](docs/screenshots/10-debrief.jpg) Debrief |
+| ![Quiz](docs/screenshots/11-quiz.jpg) Quiz | ![Progress](docs/screenshots/12-progress.jpg) Progress |
+| ![Guide](docs/screenshots/02-guide.jpg) 3-step guide | ![VR](docs/screenshots/13-vr-emulator.jpg) VR (Meta's emulator, Quest 3 profile) |
 
 ## What works now
 
@@ -89,6 +107,26 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
   point and pull the trigger (or pinch) on the heart's target zones; push the left thumbstick forward or back to move the
   catheter (Push and Pull buttons for hands); the left controller vibrates on wall contact. The X-ray and ICE images float
   above the monitor.
+- **Learning (phase 7):**
+  - **Zoom journey both ways:** scroll onto the chest to lift the heart out, onto any wall to enter the chamber behind it,
+    scroll forward and back inside it, and scroll out to leave.
+  - **Quizzes:** 42 questions on anatomy, blood flow, the electrical system, the 8 conditions and the treatments, each answer
+    with its reason; *Quiz me* on any part card asks about that part. Also in VR from the Training tab.
+  - **Progress:** cases, average score, patients treated, quiz results, a score chart, results by condition, CSV export and
+    *Clear progress*. Everything stays in the browser (IndexedDB); nothing is sent anywhere.
+  - **Settings:** picture quality (Automatic, High, Light) and heart sounds.
+- **Performance:** a lighter detail level (simplified body layers and heart for the body view, thinner vessel tubes, fewer
+  blood particles, lower resolution, fewer X-ray and ICE updates) is used on the Quest, with the Light setting, or
+  automatically when frames run slow. Measured with three.js render statistics (`tests/perf_stats.py`):
+
+  | View | High: draw calls / triangles | Light (Quest): draw calls / triangles | Budget, Quest |
+  | --- | --- | --- | --- |
+  | Body | 86 / 930k | 86 / 299k | under 100 / about 250k |
+  | Heart | 80 / 175k | 80 / 175k | under 100 / about 150k |
+  | Inside the left ventricle | 31 / 164k | 31 / 164k | under 100 / about 150k |
+  | Procedure (mitral clip, X-ray on) | 99 / 326k | 99 / 217k | under 100 / about 150k |
+
+  Frame rates on the headset have not been measured yet: they need the Quest checklist below.
 - Not built yet from the device list: the Watchman plug and pulsed field ablation catheter as hands-on procedures, and the
   open-surgery repairs (patch, valve suturing) with forceps, scissors and needle holder; those tools are in the tray and
   explain themselves, but no case needs them yet.
@@ -104,6 +142,9 @@ python3 tests/vr_emulator.py /tmp            # enter VR, grab, resize, panel pre
 python3 tests/e2e_procedures.py /tmp         # all 8 treatments with the mouse in the browser
 python3 tests/vr_procedures.py /tmp controller   # all 8 treatments with emulated Quest controllers
 python3 tests/vr_procedures.py /tmp hand stent   # with emulated hands (pinch)
+python3 tests/offline.py                     # loads once, goes offline, reloads: body and heart still load
+python3 tests/perf_stats.py                  # draw calls, triangles and particles per view, High and Light
+python3 tests/readme_shots.py docs/screenshots   # the screenshots above (PNG; the README uses JPEG copies)
 npm run build    # production build in dist/
 ```
 
@@ -118,12 +159,13 @@ src/procedures/ routes and targets measured on the heart (geometry), the 8 proce
               the step runner with complications (runtime), 3D instruments (ProcScene), X-ray and ICE images (Imaging)
 src/heart/    HeartSim (three.js scene: mesh, shaders, valves, particles, slice), HeartView, Lab
 src/body/     BodyScene (layers, picking, VesselSystem with blood flow), BodyView, loaders
-src/data/     curated anatomy notes (how it works, when it goes wrong)
-src/ui/       start screen, simulation screen, monitor, sheets, shortcuts
+src/data/     curated anatomy notes (how it works, when it goes wrong), quiz questions
+src/ui/       start screen, simulation screen, monitor, procedure controls, quiz, progress, settings, guide, shortcuts
 src/vr/       XR store and VR entry
 src/app/      zustand store (case flow, modes, scoring), attempts (IndexedDB, CSV), command bus
 public/models heart mesh, body layers, vessel centre-lines, descriptions
-tools/        za_export.py (Blender bpy export from Z-Anatomy), build_body.py, build_real_heart.py
+tools/        za_export.py (Blender bpy export from Z-Anatomy), build_body.py, build_real_heart.py,
+              make_lods.mjs (low-detail triangle lists with meshoptimizer)
 ```
 
 Rebuild the models (needs `pip install bpy==5.2.6 trimesh embreex networkx scipy` and the Z-Anatomy `Startup.blend`):
@@ -132,7 +174,18 @@ Rebuild the models (needs `pip install bpy==5.2.6 trimesh embreex networkx scipy
 python3 tools/za_export.py path/to/Startup.blend /tmp/za
 python3 tools/build_body.py /tmp/za public/models
 python3 tools/build_real_heart.py /tmp/za public/models
+node tools/make_lods.mjs
 ```
+
+## Quest checklist (to be confirmed on the headset)
+
+1. Enter VR from the Quest Browser; the scene is steady at 72 fps or more in the body view, the heart view and a procedure.
+2. Grab the heart with one hand, resize it with two; teleport and snap-turn work; the wrist menu appears when you look at your left wrist.
+3. Panel buttons press with the trigger and with a pinch; the controllers vibrate on presses and while holding the beating heart.
+4. Zoom journey and inside views are comfortable (no judder during the fades).
+5. A full case: diagnose, then complete the treatment with controllers (left stick moves the catheter) and with hands.
+6. Quiz from the Training tab; the result appears in Progress on the laptop of the same browser profile only.
+7. After one visit, turn Wi-Fi off and reload: the app still opens.
 
 ## Credits
 
@@ -142,4 +195,5 @@ python3 tools/build_real_heart.py /tmp/za public/models
 - Part descriptions: Wikipedia contributors (CC BY-SA 4.0), as bundled in Z-Anatomy.
 - Controller and hand models in `public/xr-profiles`: WebXR Input Profiles by the Immersive Web Community Group (MIT),
   bundled so VR works offline. Meta's IWER WebXR emulator (MIT) for testing.
+- Offline caching: vite-plugin-pwa and Workbox (MIT). Low-detail meshes: meshoptimizer (MIT).
 - three.js (MIT), React Three Fiber, Drei and @react-three/xr (MIT), React, Tailwind CSS, Framer Motion, Lucide (ISC), Inter (SIL OFL).

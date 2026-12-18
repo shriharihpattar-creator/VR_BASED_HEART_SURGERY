@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import type { BodyIndex, LayerInfo, VesselInfo } from './bodyData';
-import { loadLayer } from './bodyData';
+import { loadLayer, loadLayerLo } from './bodyData';
 import type { BeatOutputs } from '../engine/physiology';
 
 (THREE.BufferGeometry.prototype as unknown as { computeBoundsTree: unknown }).computeBoundsTree = computeBoundsTree;
@@ -95,6 +95,11 @@ const KIND_COLOUR: Record<VesselInfo['k'], THREE.Color> = {
 const RBC_RED = new THREE.Color(1.0, 0.1, 0.08), RBC_BLUE = new THREE.Color(0.16, 0.28, 1.0);
 const PWV = 1.6; // visual pulse-wave speed (m/s), slowed so the wave can be seen
 
+function idleRun(f: () => void) {
+  const idle = (window as unknown as { requestIdleCallback?: (f: () => void) => void }).requestIdleCallback ?? ((g: () => void) => setTimeout(g, 50));
+  idle(f);
+}
+
 export class VesselSystem {
   readonly group = new THREE.Group();
   readonly meshes: Record<'art' | 'ven' | 'other', THREE.Mesh> = {} as never;
@@ -119,6 +124,7 @@ export class VesselSystem {
       if (L > 1e-4) this.sp.push({ off, n, v, k: vi.k, len: L, rm: rs / n });
     }
     const groups: Record<'art' | 'ven' | 'other', number[]> = { art: [], ven: [], other: [] };
+    this.groups = groups;
     this.sp.forEach((s, i) => (s.k === 'art' || s.k === 'pven' ? groups.art : s.k === 'ven' || s.k === 'part' ? groups.ven : groups.other).push(i));
     for (const g of ['art', 'ven', 'other'] as const) {
       const mesh = new THREE.Mesh(this.tubes(groups[g]), this.shellMaterial(g));
@@ -129,8 +135,22 @@ export class VesselSystem {
     this.group.add(this.points);
   }
 
-  private tubes(list: number[]): THREE.BufferGeometry {
-    const segOf = (r: number) => (r < 0.0008 ? 4 : r < 0.002 ? 6 : r < 0.006 ? 10 : 18);
+  private groups!: Record<'art' | 'ven' | 'other', number[]>;
+  private geos: Partial<Record<'art' | 'ven' | 'other', { hi: THREE.BufferGeometry; lo?: THREE.BufferGeometry }>> = {};
+  /** Thinner tube meshes (fewer sides) for low detail. */
+  setLow(on: boolean) {
+    for (const g of ['art', 'ven', 'other'] as const) {
+      const m = this.meshes[g]; const e = (this.geos[g] ??= { hi: m.geometry });
+      if (on && !e.lo) {
+        e.lo = this.tubes(this.groups[g], true);
+        (e.lo as unknown as { computeBoundsTree: () => void }).computeBoundsTree();
+      }
+      m.geometry = on ? e.lo! : e.hi;
+    }
+  }
+
+  private tubes(list: number[], low = false): THREE.BufferGeometry {
+    const segOf = low ? (r: number) => (r < 0.002 ? 3 : r < 0.006 ? 4 : 6) : (r: number) => (r < 0.0008 ? 4 : r < 0.002 ? 6 : r < 0.006 ? 10 : 18);
     let nv = 0, ni = 0;
     for (const i of list) { const s = this.sp[i]; const seg = segOf(s.rm); nv += s.n * seg; ni += (s.n - 1) * seg * 6; }
     const pos = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), aD = new Float32Array(nv), aV = new Float32Array(nv), aP = new Float32Array(nv), col = new Float32Array(nv * 3);
@@ -210,6 +230,13 @@ export class VesselSystem {
         this.size[k] = Math.min(Math.max(s.rm * 0.5, 0.0005), 0.0028);
       }
     });
+    // shuffle so that any first part of the list is an even sample of every vessel (used for lower detail)
+    for (let a = total - 1; a > 0; a--) {
+      const b = Math.floor(rnd() * (a + 1));
+      for (const arr of [this.pSp, this.pSeg, this.pS, this.pAng, this.pRad, this.pK, this.size] as (Int32Array | Float32Array)[]) { const t = arr[a]; arr[a] = arr[b]; arr[b] = t; }
+      for (let c = 0; c < 3; c++) { const t = this.col[a * 3 + c]; this.col[a * 3 + c] = this.col[b * 3 + c]; this.col[b * 3 + c] = t; }
+    }
+    this.active = total;
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(this.col, 3)); g.setAttribute('aSize', new THREE.BufferAttribute(this.size, 1));
     const m = new THREE.ShaderMaterial({
@@ -227,6 +254,11 @@ export class VesselSystem {
     return p;
   }
 
+  /** Number of particles moved and drawn (lower on the Quest or when frames run slow). */
+  active = 0;
+  setActive(n: number) { this.active = Math.max(0, Math.min(this.pS.length, Math.round(n))); this.points.geometry.setDrawRange(0, this.active); }
+  get total() { return this.pS.length; }
+
   setSelected(v: number) { this.U.uSelV.value = v; }
   setFade(f: number) { this.U.uFade.value = f; }
 
@@ -238,7 +270,7 @@ export class VesselSystem {
     if (!this.points.visible || dt <= 0) return;
     const D = this.data, cum = this.cum;
     const tx = new THREE.Vector3(), ux = new THREE.Vector3(), wx = new THREE.Vector3(), ref = new THREE.Vector3();
-    for (let k = 0; k < this.pS.length; k++) {
+    for (let k = 0; k < this.active; k++) {
       const s = this.sp[this.pSp[k]];
       const rmm = s.rm * 1000; let v: number;
       if (s.k === 'art' || s.k === 'part') {
@@ -292,6 +324,26 @@ export class BodyScene {
     this.root.name = 'body';
   }
 
+  private geos: Record<string, { hi: THREE.BufferGeometry; lo?: THREE.BufferGeometry | null; loading?: boolean }> = {};
+  private low = false;
+  /** Draw the simplified layers (Quest, Light setting, or slow frames). Loads each low-detail index once. */
+  setDetail(low: boolean) {
+    this.low = low;
+    this.vessels?.setLow(low);
+    for (const [name, m] of Object.entries(this.layers)) if (m) this.applyDetail(name, m);
+  }
+  private applyDetail(name: string, mesh: THREE.Mesh) {
+    const e = this.geos[name]; if (!e) return;
+    if (!this.low) { if (mesh.geometry !== e.hi) mesh.geometry = e.hi; return; }
+    if (e.lo) { if (mesh.geometry !== e.lo) mesh.geometry = e.lo; return; }
+    if (e.loading || e.lo === null) return;
+    e.loading = true;
+    loadLayerLo(this.base, name, this.idx.layers[name], e.hi).then((g) => {
+      e.lo = g; e.loading = false;
+      if (g) { g.setAttribute('color', e.hi.getAttribute('color')); this.applyDetail(name, mesh); idleRun(() => (g as unknown as { computeBoundsTree: () => void }).computeBoundsTree()); }
+    }).catch(() => { e.lo = null; e.loading = false; });
+  }
+
   /** Load a layer once (muscles are only fetched when first shown). */
   ensureLayer(name: string): Promise<void> {
     if (this.layers[name] || !this.idx.layers[name]) return Promise.resolve();
@@ -321,8 +373,9 @@ export class BodyScene {
     mesh.renderOrder = info.kind === 'skin' ? 10 : 1;
     mesh.raycast = function (r, i) { for (let p: THREE.Object3D | null = this; p; p = p.parent) if (!p.visible) return; acceleratedRaycast.call(this, r, i); };
     this.layers[name] = mesh; this.root.add(mesh);
-    const idle = (window as unknown as { requestIdleCallback?: (f: () => void) => void }).requestIdleCallback ?? ((f: () => void) => setTimeout(f, 50));
-    idle(() => (g as unknown as { computeBoundsTree: () => void }).computeBoundsTree());
+    this.geos[name] = { hi: g };
+    idleRun(() => (g as unknown as { computeBoundsTree: () => void }).computeBoundsTree());
+    if (this.low) this.applyDetail(name, mesh);
   }
 
   setVessels(data: Float32Array, particles: number, skip: Set<string>) {

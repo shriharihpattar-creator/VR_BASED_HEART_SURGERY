@@ -95,6 +95,15 @@ const ALIASES: [RegExp, string][] = [
   [/pulmonary trunk|pulmonary artery$/, 'pulmonary trunk'],
 ];
 
+const HEART_KEYS = ['heart', 'right atrium', 'left atrium', 'right ventricle', 'left ventricle', 'septum', 'aorta', 'pulmonary trunk', 'superior vena cava',
+  'inferior vena cava', 'pulmonary veins', 'tricuspid valve', 'mitral valve', 'aortic valve', 'pulmonary valve', 'anterior interventricular artery',
+  'circumflex artery of heart', 'right coronary artery', 'left coronary artery', 'great cardiac vein', 'middle cardiac vein', 'coronary sinus', 'papillary muscle'];
+
+/** Parts with curated notes (lower-case names), with whether they belong to the heart. */
+export function curatedParts(): [string, PartNotes, boolean][] {
+  return Object.entries(N).filter(([k]) => k === k.toLowerCase()).map(([k, v]) => [k, v, HEART_KEYS.includes(k)]);
+}
+
 export function baseName(name: string) {
   return name.toLowerCase().replace(/\s*\((left|right)\)\s*$/, '').trim();
 }

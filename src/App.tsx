@@ -1,6 +1,6 @@
 import { Component, Suspense, useEffect, type ReactNode } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
-import { OrbitControls } from '@react-three/drei';
+import { OrbitControls, PerformanceMonitor } from '@react-three/drei';
 import { XR, IfInSessionMode } from '@react-three/xr';
 import * as THREE from 'three';
 import { xrStore } from './vr/xrStore';
@@ -13,10 +13,27 @@ import { GlobalBar } from './ui/GlobalBar';
 import { StartScreen } from './ui/StartScreen';
 import { SimScreen } from './ui/SimScreen';
 import { Sheets } from './ui/Sheets';
+import { QuizSheet, ProgressSheet, SettingsSheet, Guide } from './ui/Learning';
 import { useShortcuts } from './ui/useShortcuts';
 import { useApp } from './app/store';
 import { bus } from './app/bus';
+import { world } from './app/world';
 import { fadeThen } from './ui/fade';
+
+/** Picture quality: fixed High or Light, or Automatic (drops resolution and particle counts when frames run slow). */
+function Perf() {
+  const quality = useApp((s) => s.quality); const setDpr = useThree((s) => s.setDpr);
+  const quest = /OculusBrowser|Quest/i.test(navigator.userAgent);
+  const hi = Math.min(2, window.devicePixelRatio || 1);
+  useEffect(() => {
+    if (quality === 'high') { world.detail = 'high'; setDpr(hi); }
+    if (quality === 'quest') { world.detail = 'low'; setDpr(1); }
+    if (quality === 'auto') { world.detail = quest ? 'low' : 'high'; setDpr(quest ? 1 : hi); }
+  }, [quality, setDpr, hi, quest]);
+  if (quality !== 'auto') return null;
+  const low = () => { world.detail = 'low'; setDpr(1); };
+  return <PerformanceMonitor flipflops={3} onDecline={low} onFallback={low} onIncline={() => { if (!quest) { world.detail = 'high'; setDpr(hi); } }} />;
+}
 
 /** Shows a clear message instead of a blank page when the browser cannot draw 3D (no WebGL). */
 class GLBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -68,6 +85,7 @@ export default function App() {
           gl={{ antialias: true, stencil: true, powerPreference: 'high-performance' }}>
           <XR store={xrStore}>
             <CameraFraming />
+            <Perf />
             <IfInSessionMode deny={['immersive-vr', 'immersive-ar']}>
               <OrbitControls makeDefault target={[0, 0.95, -1.05]} enableDamping minDistance={0.12} maxDistance={6} />
             </IfInSessionMode>
@@ -83,6 +101,10 @@ export default function App() {
       <GlobalBar />
       {screen === 'start' ? <StartScreen /> : <SimScreen />}
       <Sheets />
+      <QuizSheet />
+      <ProgressSheet />
+      <SettingsSheet />
+      <Guide />
       <div id="fade" className="pointer-events-none fixed inset-0 z-50 opacity-0 transition-opacity duration-200" aria-hidden />
     </div>
   );

@@ -34,8 +34,9 @@ export function Director() {
   useEffect(() => {
     const body = space === 'body';
     if (controls) {
-      controls.minDistance = body ? 0.12 : 0.25; controls.maxDistance = body ? 6 : 3;
-      (controls as unknown as { zoomToCursor: boolean }).zoomToCursor = body;
+      controls.minDistance = body ? 0.12 : 0.06; controls.maxDistance = body ? 6 : 3;
+      (controls as unknown as { zoomToCursor: boolean }).zoomToCursor = true;
+      controls.zoomSpeed = body ? 1 : 1.6;
     }
     if (shown.current === null) { shown.current = space; world.transition = body ? 0 : 1; return; }
     if (shown.current === space) return;

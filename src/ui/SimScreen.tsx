@@ -67,7 +67,11 @@ function Rail() {
           <Section title="Condition">
             {(Object.keys(CONDITIONS) as ConditionId[]).map((c) => <Chip key={c} on={s.cond === c} label={CONDITIONS[c].short} onClick={() => s.setCond(c)} />)}
           </Section>
-          <Section title="Training"><Chip label="Start a case" k="N" onClick={() => s.setSheet('newcase')} /></Section>
+          <Section title="Training">
+            <Chip label="Start a case" k="N" onClick={() => s.setSheet('newcase')} />
+            <Chip label="Quiz" k="K" onClick={() => { useApp.setState({ quiz: null }); s.setSheet('quiz'); }} />
+            <Chip label="Progress" k="P" onClick={() => s.setSheet('progress')} />
+          </Section>
           <Section title="Practise a procedure">
             {TREATMENTS.map(([id]) => <Chip key={id} label={PROCEDURES[id].name} onClick={() => s.practise(id)} />)}
           </Section>

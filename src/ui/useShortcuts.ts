@@ -26,7 +26,13 @@ export function useShortcuts() {
       const t = e.target as HTMLElement;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
       const s = useApp.getState(); const k = e.key; const lk = k.toLowerCase();
+      // an open sheet or the guide is modal: only Escape (close) reaches the shortcuts
+      if (s.sheet || s.guide !== null) {
+        if (k === 'Escape') { if (s.guide !== null) s.setGuide(null); else if (s.sheet === 'quiz') s.closeQuiz(); else s.setSheet(null); }
+        return;
+      }
       if (s.screen === 'sim' && procKey(e, true)) return;
+      if (lk === 'p' && !e.ctrlKey && !e.metaKey) { s.setSheet('progress'); return; }
       if (s.screen !== 'sim') { if (k === 'Enter') s.go('sim'); if (k === '?') s.setSheet('help'); return; }
       if (s.space === 'body') {
         if ('1234t'.includes(lk) && lk.length === 1) { s.setSpace('heart'); return; }
@@ -57,6 +63,7 @@ export function useShortcuts() {
         '[': () => s.setSpeed(speeds[Math.max(0, si - 1)]), ']': () => s.setSpeed(speeds[Math.min(2, si + 1)]),
         '+': () => s.setHr(6), '=': () => s.setHr(6), '-': () => s.setHr(-6),
         n: () => s.setSheet('newcase'), h: () => s.hint(), d: () => s.openDiagnosis(), '?': () => s.setSheet('help'),
+        k: () => { if (s.pick) s.quizPart(); else useApp.setState({ quiz: null, sheet: 'quiz' }); },
         pageup: () => bus.emit({ type: 'zoom', factor: 1.15 }), pagedown: () => bus.emit({ type: 'zoom', factor: 1 / 1.15 }),
       };
       const f = map[lk] ?? map[k];

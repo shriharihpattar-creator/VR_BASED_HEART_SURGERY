@@ -21,6 +21,10 @@ import { Imager } from '../procedures/Imaging';
 import { vrLog as vrLogT } from '../vr/ui3d';
 import { PROCEDURES, TOOLS } from '../procedures/defs';
 
+/** Closest the orbit camera may come to its target in heart view (close enough to reach the wall and go inside). */
+export const HEART_MIN_DIST = 0.06;
+const V = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
+
 /** A target zone along the pointer ray (targets win over the heart wall in front of them). */
 function targetHit(e: ThreeEvent<MouseEvent | PointerEvent>): string | null {
   const direct = ProcScene.targetOf(e.object); if (direct) return direct;
@@ -70,7 +74,7 @@ export function HeartView() {
     if (!sim) return;
     scene.add(sim.world);
     (window as unknown as { __RC?: unknown }).__RC = THREE.Raycaster;
-    (window as unknown as { __sim?: unknown }).__sim = { sim, engine, useApp, bus, world, xr: xrStore, vrOrigin, scene, session, proc: procRef.current,
+    (window as unknown as { __sim?: unknown }).__sim = { sim, engine, useApp, bus, world, xr: xrStore, vrOrigin, scene, session, proc: procRef.current, gl,
       defs: { tools: Object.fromEntries(Object.entries(TOOLS).map(([k, v]) => [k, v.name])), procNames: Object.fromEntries(Object.entries(PROCEDURES).map(([k, v]) => [k, v.name])) },
       project: (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(camera); const r = gl.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; } };
     return () => { scene.remove(sim.world); };
@@ -103,14 +107,63 @@ export function HeartView() {
       if (sv) { sim.root.position.copy(sv.p); sim.root.quaternion.copy(sv.q); sim.root.scale.setScalar(sv.s); }
       if (!gl.xr.isPresenting && controls && sv) {
         camera.position.copy(sv.cam); controls.target.copy(sv.tgt);
-        controls.enableZoom = true; controls.enablePan = true; controls.minDistance = 0.25; controls.update();
+        controls.enableZoom = true; controls.enablePan = true; controls.minDistance = HEART_MIN_DIST; controls.update();
       }
       useApp.getState().setMsg('Outside', 'Back outside the heart.');
     });
-    return bus.on((c) => {
+    // Mouse wheel: zooming in onto the heart wall takes you inside the chamber behind it; inside, the wheel moves you
+    // forward and back through the chamber, and zooming back out past where you came in takes you outside again.
+    const rc = new THREE.Raycaster(); const ndc = new THREE.Vector2(); const v = new THREE.Vector3();
+    let fwd = 0, back = 0, lastWheel = 0, busy = false;
+    const onWheel = (e: WheelEvent) => {
+      const st = useApp.getState();
+      if (e.altKey || gl.xr.isPresenting || busy || !controls || st.screen !== 'sim') return;
+      const r = gl.domElement.getBoundingClientRect();
+      ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+      // in the body: zooming in close onto the heart lifts it out (then keep zooming to go inside)
+      if (st.space === 'body') {
+        if (e.deltaY >= 0 || world.transition > 0.02) return;
+        rc.setFromCamera(ndc, camera);
+        const hit = rc.intersectObject(sim.mainMesh, false)[0];
+        if (!hit || hit.distance > 0.3) return;
+        e.preventDefault(); busy = true; st.setSpace('heart'); setTimeout(() => { busy = false; }, 2200);
+        return;
+      }
+      if (world.transition < 0.98) return;
+      const now = performance.now(); if (now - lastWheel > 3000) back = 0; lastWheel = now;
+      if (!st.inside) {
+        if (e.deltaY >= 0) return;
+        rc.setFromCamera(ndc, camera);
+        const hit = rc.intersectObject(sim.mainMesh, false)[0];
+        if (!hit || hit.distance > 0.3 * sim.root.scale.x) return;
+        // the chamber just behind the wall under the cursor
+        const behind = hit.point.clone().addScaledVector(rc.ray.direction, 0.12 * sim.root.scale.x);
+        const local = sim.heart.worldToLocal(behind);
+        let best = sim.D.stops[0], bd = Infinity;
+        for (const s0 of sim.D.stops) { const d = local.distanceTo(V(s0.p)); if (d < bd) { bd = d; best = s0; } }
+        e.preventDefault(); busy = true; fwd = 0; back = 0;
+        enterStop(best.id); setTimeout(() => { busy = false; }, 900);
+        return;
+      }
+      e.preventDefault();
+      const dir = camera.getWorldDirection(v).clone();
+      const step = THREE.MathUtils.clamp(-e.deltaY * 0.0025, -0.25, 0.25);
+      if (step > 0) {
+        rc.set(camera.position, dir); const h = rc.intersectObject(sim.mainMesh, false)[0];
+        if (h && h.distance < 0.7 + step) { useApp.getState().setMsg('Chamber wall ahead', 'You are at the wall. Turn to look around, or zoom out to go back.'); return; }
+        camera.position.addScaledVector(dir, step); controls.target.addScaledVector(dir, step); fwd += step; back = 0; controls.update();
+      } else if (fwd > 0.001) {
+        const m = Math.min(fwd, -step); camera.position.addScaledVector(dir, -m); controls.target.addScaledVector(dir, -m); fwd -= m; controls.update();
+      } else {
+        back += -step;
+        if (back > 0.45) { busy = true; back = 0; leave(); setTimeout(() => { busy = false; }, 900); }
+      }
+    };
+    gl.domElement.addEventListener('wheel', onWheel, { passive: false });
+    const unsub = bus.on((c) => {
       const st = useApp.getState();
       switch (c.type) {
-        case 'inside': enterStop(c.id); break;
+        case 'inside': fwd = 0; enterStop(c.id); break;
         case 'outside': if (st.inside) leave(); break;
         case 'nextStop': {
           const ids = sim.D.stops.map((s) => s.id); let i = ids.indexOf(st.inside ?? ids[0]);
@@ -136,6 +189,7 @@ export function HeartView() {
         default: break;
       }
     });
+    return () => { unsub(); gl.domElement.removeEventListener('wheel', onWheel); };
   }, [sim, camera, controls, gl]);
 
   const inputs = useMemo<SimInputs>(() => ({ view: { xray: false, slice: false, elec: false, flow: true, labels: false }, inside: null, cond: 'normal', treated: false, stentProgress: 0, fluid: 0, clotGone: false, device: null }), []);
@@ -169,6 +223,9 @@ export function HeartView() {
       if (syncAcc.current > 0.08 || run.done) { syncAcc.current = 0; st.syncProc(); }
     }
     procRef.current?.update(run, useApp.getState().proc, state.clock.elapsedTime);
+    // the simplified heart muscle while it is small inside the body (Quest, Light mode, slow frames)
+    // (the see-through X-ray shell always uses it in low detail: it is a soft glow, not a surface)
+    sim.setLowDetail(world.detail === 'low' && world.transition < 0.3 && !st.inside, world.detail === 'low');
     if (run && procRef.current && imagerRef.current) imagerRef.current.update(gl, scene, sim, procRef.current, run, dt);
     if (st.tour && st.inside) { tourT.current += dt; if (tourT.current > TOUR_SECONDS) { tourT.current = 0; bus.emit({ type: 'nextStop', dir: 1 }); } }
     else tourT.current = 0;

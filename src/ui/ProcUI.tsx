@@ -164,7 +164,7 @@ export function StrokeBanner() {
   );
 }
 
-function Sheet({ label, children, onClose, wide }: { label: string; children: React.ReactNode; onClose: () => void; wide?: boolean }) {
+export function Sheet({ label, children, onClose, wide }: { label: string; children: React.ReactNode; onClose: () => void; wide?: boolean }) {
   return (
     <motion.div className="fixed inset-0 z-40 flex items-center justify-center bg-ink/20 p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
       <motion.div role="dialog" aria-modal="true" aria-label={label} className={`max-h-[88vh] w-full ${wide ? 'max-w-[760px]' : 'max-w-[560px]'} overflow-y-auto rounded-sheet bg-surface p-8 shadow-card`}

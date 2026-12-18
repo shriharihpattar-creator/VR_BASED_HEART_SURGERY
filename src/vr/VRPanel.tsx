@@ -68,6 +68,7 @@ export function VRPanel() {
   } else {
     if (!s.cs) {
       items.push({ label: 'Learn case', primary: true, act: () => s.startCase('learn') }, { label: 'Practice case', primary: true, act: () => s.startCase('practice') }, { label: 'Exam case', primary: true, act: () => s.startCase('exam') });
+      items.push({ label: 'Quiz', act: () => s.startQuiz('all') });
       for (const [id] of TREATMENTS) items.push({ label: SHORT[id], act: () => s.practise(id) });
     } else {
       if (s.cs.stage === 'explore') { items.push({ label: 'Diagnose', primary: true, act: s.openDiagnosis }); if (s.cs.tm !== 'exam') items.push({ label: 'Hint', act: s.hint }); }
@@ -81,6 +82,7 @@ export function VRPanel() {
   const tabs: [Tab, string][] = [['view', 'View'], ['inside', 'Go inside'], ['condition', 'Condition'], ['training', 'Training']];
   const msgY = -PH / 2 + 0.085;
   if (s.proc && s.cs?.stage === 'proc') return <group ref={ref} name="vr-panel"><VRProcPanel /></group>;
+  if (s.quiz) return <group ref={ref} name="vr-panel"><VRQuizPanel /></group>;
   const done = s.cs?.stage === 'done' ? s.cs : null;
 
   return (
@@ -97,10 +99,40 @@ export function VRPanel() {
   );
 }
 
+/** Quiz layout: the question, four answers, the reason and Next. */
+function VRQuizPanel() {
+  const qz = useApp((st) => st.quiz); const a = useApp.getState();
+  const W = 0.62, H = 0.62, x0 = -W / 2 + 0.02, top = H / 2 - 0.07;
+  if (!qz) return null;
+  if (qz.done) {
+    return (
+      <Panel3D w={W} h={H} eyebrow="Quiz finished" title={`${qz.correct} of ${qz.qs.length} right`}>
+        <Panel3D w={W - 0.04} h={0.2} position={[0, top - 0.12, 0.001]} body={qz.wrong.length ? `To look at again: ${qz.wrong.slice(0, 3).join(' ')}` : 'All correct.'} />
+        <Button3D label="New questions" primary w={0.28} h={0.05} position={[-0.15, -0.08, 0.002]} onPress={() => a.startQuiz('all')} />
+        <Button3D label="Close quiz" w={0.28} h={0.05} position={[0.15, -0.08, 0.002]} onPress={a.closeQuiz} />
+      </Panel3D>
+    );
+  }
+  const q = qz.qs[qz.i];
+  const pos = grid(q.options.length, 1, W - 0.04, 0.05, x0, top - 0.17, 0.008);
+  return (
+    <Panel3D w={W} h={H} eyebrow={`${qz.title} · question ${qz.i + 1} of ${qz.qs.length}`}>
+      <Panel3D w={W - 0.04} h={0.12} position={[0, top - 0.06, 0.001]} title={q.q} />
+      {q.options.map((o, i) => <Button3D key={qz.i + o} label={(qz.picked != null && i === q.answer ? '✓ ' : qz.picked === i ? '✗ ' : '') + o} w={W - 0.04} h={0.05} position={pos[i]}
+        active={qz.picked === i} primary={qz.picked != null && i === q.answer} onPress={() => a.answerQuiz(i)} />)}
+      {qz.picked != null && <Panel3D w={W - 0.04} h={0.1} position={[0, -H / 2 + 0.14, 0.001]} body={q.why} />}
+      {qz.picked != null && <Button3D label={qz.i + 1 < qz.qs.length ? 'Next question' : 'See result'} primary w={0.26} h={0.046} position={[W / 2 - 0.15, -H / 2 + 0.045, 0.002]} onPress={a.nextQuiz} />}
+      <Button3D label="Close quiz" w={0.2} h={0.046} position={[-W / 2 + 0.12, -H / 2 + 0.045, 0.002]} onPress={a.closeQuiz} />
+    </Panel3D>
+  );
+}
+
 /** Procedure layout: step, live readout, instrument tray, the step's controls and feedback. */
 function VRProcPanel() {
-  const p = useApp((st) => st.proc)!; const cs = useApp((st) => st.cs)!; const msg = useApp((st) => st.msg);
+  const p0 = useApp((st) => st.proc); const cs0 = useApp((st) => st.cs); const msg = useApp((st) => st.msg);
   const a = useApp.getState();
+  if (!p0 || !cs0) return null;
+  const p = p0, cs = cs0;
   const W = 0.68, H = 0.74, x0 = -W / 2 + 0.02, top = H / 2 - 0.07;
   const TW = (W - 0.04 - 5 * 0.006) / 6;
   const tools = grid(TRAY.length, 6, TW, 0.04, x0, top - 0.165, 0.006);

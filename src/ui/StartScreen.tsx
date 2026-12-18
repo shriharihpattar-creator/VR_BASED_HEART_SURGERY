@@ -1,19 +1,21 @@
 import { motion } from 'framer-motion';
-import { ArrowRight, Activity, Droplets, Stethoscope, Footprints } from 'lucide-react';
+import { ArrowRight, Activity, Droplets, Stethoscope, Footprints, BookOpenCheck, LineChart } from 'lucide-react';
 import { useApp } from '../app/store';
 import { bus } from '../app/bus';
 import { useVRSupport } from '../vr/useVRSupport';
 
 /** Start screen: the live beating heart is the picture; one primary action. */
 export function StartScreen() {
-  const { go, startCase, setSpace } = useApp();
+  const { go, setSpace, setSheet } = useApp();
   const vr = useVRSupport();
   const heart = (then?: () => void) => { go('sim'); setSpace('heart'); if (then) setTimeout(then, 1900); };
   const tiles = [
     { icon: Activity, t: 'Explore the body', d: 'Skin, bones, organs and every vessel. Click any part.', fn: () => { go('sim'); setSpace('body'); } },
     { icon: Droplets, t: 'Blood circulation', d: 'Watch red and blue blood flow through the body with each beat.', fn: () => { go('sim'); setSpace('body'); useApp.setState({ layers: { ...useApp.getState().layers, skin: true, skeleton: false, organs: false, brain: false, arteries: true, veins: true, flow: true } }); } },
     { icon: Footprints, t: 'Go inside the heart', d: 'Ride the blood through all four chambers.', fn: () => heart(() => { useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); }) },
-    { icon: Stethoscope, t: 'Complication training', d: 'Diagnose and treat a patient case.', fn: () => heart(startCase) },
+    { icon: Stethoscope, t: 'Complication training', d: 'Diagnose and treat a patient case.', fn: () => heart(() => setSheet('newcase')) },
+    { icon: BookOpenCheck, t: 'Quiz', d: 'Anatomy, blood flow, rhythms, conditions and tools.', fn: () => { useApp.setState({ quiz: null }); setSheet('quiz'); } },
+    { icon: LineChart, t: 'Progress', d: 'Your scores, quizzes and CSV export.', fn: () => setSheet('progress') },
   ];
   return (
     <div className="pointer-events-none absolute inset-0 z-10 flex flex-col pt-11">

@@ -6,6 +6,7 @@ import type { HeartSim } from '../heart/HeartSim';
 import { LAYER_DEV, LAYER_JET, LAYER_TISSUE, type ProcScene } from './ProcScene';
 import { add, mul, nrm, sub, type V3 } from './geometry';
 import type { ProcedureRun } from './runtime';
+import { world } from '../app/world';
 
 const S = 224;
 function canvas() { const c = document.createElement('canvas'); c.width = S; c.height = S; return c; }
@@ -44,7 +45,7 @@ export class Imager {
   /** Call every frame; renders one of the two views at about 8 images per second each. */
   update(gl: THREE.WebGLRenderer, scene: THREE.Scene, sim: HeartSim, ps: ProcScene, run: ProcedureRun | null, dt: number) {
     if (!run) return;
-    this.acc += dt; const every = gl.xr.isPresenting ? 1 / 10 : 1 / 16;
+    this.acc += dt; const every = world.detail === 'low' ? 1 / 6 : gl.xr.isPresenting ? 1 / 10 : 1 / 16;
     if (this.acc < every) return; this.acc = 0;
     const ice = ps.iceView(run); imaging.iceOn = !!ice;
     this.turn = ice ? 1 - this.turn : 0;

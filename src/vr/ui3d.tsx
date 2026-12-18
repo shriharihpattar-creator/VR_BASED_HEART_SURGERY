@@ -80,7 +80,10 @@ export function Panel3D({ w, h, title, body, children, position, eyebrow }: {
     g.strokeStyle = 'rgba(0,0,0,0.08)'; g.lineWidth = 3; g.stroke();
     let y = 0.035 * PX_PER_M; const x = 0.022 * PX_PER_M;
     if (eyebrow) { g.fillStyle = '#0066cc'; g.font = `600 ${0.012 * PX_PER_M}px ${FONT}`; g.fillText(eyebrow, x, y); y += 0.022 * PX_PER_M; }
-    if (title) { g.fillStyle = '#1d1d1f'; g.font = `600 ${0.02 * PX_PER_M}px ${FONT}`; g.fillText(title, x, y + 0.004 * PX_PER_M); y += 0.026 * PX_PER_M; }
+    if (title) {
+      g.fillStyle = '#1d1d1f'; g.font = `600 ${0.02 * PX_PER_M}px ${FONT}`;
+      for (const line of wrap(g, title, W - 2 * x).slice(0, 3)) { g.fillText(line, x, y + 0.004 * PX_PER_M); y += 0.026 * PX_PER_M; }
+    }
     if (body) {
       g.fillStyle = '#424245'; g.font = `400 ${0.0135 * PX_PER_M}px ${FONT}`;
       for (const line of wrap(g, body, W - 2 * x).slice(0, 7)) { g.fillText(line, x, y + 0.004 * PX_PER_M); y += 0.019 * PX_PER_M; }

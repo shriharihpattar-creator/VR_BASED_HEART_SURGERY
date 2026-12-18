@@ -3,6 +3,7 @@
 // Ported from the single-file prototype; driven every frame by the engine outputs.
 import * as THREE from 'three';
 import { acceleratedRaycast } from 'three-mesh-bvh';
+import { fetchMaybeGz } from '../body/bodyData';
 import type { BeatOutputs } from '../engine/physiology';
 import { flowSpeed, clamp } from '../engine/physiology';
 import type { ConditionId } from '../engine/conditions';
@@ -255,6 +256,27 @@ export class HeartSim {
     this.meshShell = new THREE.Mesh(this.geoN, this.matShell); this.meshShell.renderOrder = 8; this.meshShell.visible = false;
     this.meshes = [main, this.meshShell];
     this.heart.add(...this.meshes);
+  }
+
+  /* ------------------------------------------------------------ low detail */
+  private geoLo: THREE.BufferGeometry | null | undefined;
+  private loadingLo = false;
+  /** Draw the simplified heart muscle (used while it is small inside the body on the Quest or in Light mode). */
+  setLowDetail(on: boolean, shell = on) {
+    const main = this.mainMesh; if (!main) return;
+    if (this.meshShell) { const want = shell && this.geoLo ? this.geoLo : this.geoN; if (this.meshShell.geometry !== want) this.meshShell.geometry = want; }
+    if (!on && !shell) { if (main.geometry !== this.geoN) main.geometry = this.geoN; return; }
+    if (this.geoLo) { const want = on ? this.geoLo : this.geoN; if (main.geometry !== want) main.geometry = want; return; }
+    const info = this.D.mesh.normal; if (!info.loNf || this.loadingLo || this.geoLo === null) return;
+    this.loadingLo = true;
+    fetchMaybeGz(`${import.meta.env.BASE_URL}models/heart_mesh.lo.bin`).then((buf) => {
+      const g = new THREE.BufferGeometry();
+      for (const [k, a] of Object.entries(this.geoN.attributes)) g.setAttribute(k, a);
+      g.setIndex(new THREE.BufferAttribute(info.nv > 65535 ? new Uint32Array(buf, 0, info.loNf! * 3) : new Uint16Array(buf, 0, info.loNf! * 3), 1));
+      g.boundingSphere = this.geoN.boundingSphere;
+      (g as unknown as { computeBoundsTree?: () => void }).computeBoundsTree?.();
+      this.geoLo = g; this.loadingLo = false;
+    }).catch(() => { this.geoLo = null; this.loadingLo = false; });
   }
 
   /* --------------------------------------------------------------- vessels */

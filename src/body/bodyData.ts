@@ -2,7 +2,9 @@
 import * as THREE from 'three';
 
 export interface PartInfo { n: string; t: string | null; g: string[]; c: number[] }
-export interface LayerInfo { nv: number; nf: number; idx32: boolean; lo: number[]; hi: number[]; parts: [number, number][]; partsInfo: PartInfo[]; kind: string }
+export interface LayerInfo { nv: number; nf: number; idx32: boolean; lo: number[]; hi: number[]; parts: [number, number][]; partsInfo: PartInfo[]; kind: string;
+  /** Triangles in the low-detail index (tools/make_lods.mjs), if there is one. */
+  loNf?: number }
 export interface VesselInfo { n: string; t: string | null; k: 'art' | 'part' | 'ven' | 'pven' | 'air' | 'gut'; g: string[]; c: number[] }
 export interface BodyIndex {
   z0: number;
@@ -42,6 +44,17 @@ export async function loadLayer(base: string, name: string, info: LayerInfo): Pr
   g.setAttribute('aPart', new THREE.BufferAttribute(new Uint16Array(buf, pp[0], info.nv), 1, false));
   g.setIndex(new THREE.BufferAttribute(info.idx32 ? new Uint32Array(buf, pf[0], info.nf * 3) : new Uint16Array(buf, pf[0], info.nf * 3), 1));
   g.computeBoundingSphere();
+  return g;
+}
+
+/** The low-detail version of a loaded layer: same vertices, simplified triangle list. */
+export async function loadLayerLo(base: string, name: string, info: LayerInfo, hi: THREE.BufferGeometry): Promise<THREE.BufferGeometry | null> {
+  if (!info.loNf) return null;
+  const buf = await fetchMaybeGz(`${base}models/body/${name}.lo.bin`);
+  const g = new THREE.BufferGeometry();
+  for (const [k, a] of Object.entries(hi.attributes)) g.setAttribute(k, a);
+  g.setIndex(new THREE.BufferAttribute(info.nv > 65535 ? new Uint32Array(buf, 0, info.loNf * 3) : new Uint16Array(buf, 0, info.loNf * 3), 1));
+  g.boundingSphere = hi.boundingSphere;
   return g;
 }
 

@@ -7,7 +7,8 @@ import { DEFAULT_LAYERS, type LayerKey } from '../body/BodyScene';
 import { PROCEDURES, TOOLS, type ToolId } from '../procedures/defs';
 import { ProcedureRun, type Effect, type LogItem } from '../procedures/runtime';
 import { session } from '../procedures/session';
-import { saveAttempt } from './attempts';
+import { saveAttempt, saveQuiz } from './attempts';
+import { pickQuestions, questionsForPart, TOPICS, type Question, type QuizTopic } from '../data/quiz';
 
 export type Screen = 'start' | 'sim';
 export type Space = 'body' | 'heart';
@@ -40,6 +41,8 @@ export interface ProcSnap {
   target: string | null; targets: string[]; showGuide: boolean; wrong: number; complications: number;
 }
 
+export interface QuizState { title: string; topic: string; qs: Question[]; i: number; picked: number | null; correct: number; wrong: string[]; done: boolean }
+
 interface AppState {
   screen: Screen;
   view: Record<ViewKey, boolean>;
@@ -54,7 +57,10 @@ interface AppState {
   mode: 'explore' | 'case'; cs: CaseState | null;
   proc: ProcSnap | null;
   msg: { t: string; b: string };
-  sheet: null | 'help' | 'credits' | 'settings' | 'debrief' | 'newcase';
+  sheet: null | 'help' | 'credits' | 'settings' | 'debrief' | 'newcase' | 'quiz' | 'progress';
+  quiz: QuizState | null;
+  /** Step of the 3-step guide being shown (null when closed). */
+  guide: number | null;
   quality: 'auto' | 'high' | 'quest';
   xr: boolean;
   space: Space;
@@ -90,6 +96,13 @@ interface AppState {
   chooseOption(id: string): void;
   turn(deg: number): void;
   syncProc(): void;
+  // quizzes
+  startQuiz(topic: QuizTopic | 'all'): void;
+  quizPart(): void;
+  answerQuiz(i: number): void;
+  nextQuiz(): void;
+  closeQuiz(): void;
+  setGuide(step: number | null): void;
 }
 
 const heartState = () => {
@@ -97,6 +110,10 @@ const heartState = () => {
   return { cond: s.cond, treated: s.treated, hr: s.hr, speed: s.speed, paused: s.paused };
 };
 
+function savedQuality(): 'auto' | 'high' | 'quest' {
+  try { const q = localStorage.getItem('cv.quality'); if (q === 'high' || q === 'quest' || q === 'auto') return q; } catch { /* storage blocked */ }
+  return 'auto';
+}
 const lc = (t: string) => t[0].toLowerCase() + t.slice(1);
 const caseSeconds = (cs: CaseState) => (performance.now() - cs.t0) / 1000;
 const logCase = (cs: CaseState, kind: LogItem['kind'], text: string) => cs.events.push({ t: caseSeconds(cs), kind, text });
@@ -189,7 +206,7 @@ export const useApp = create<AppState>((set, get) => ({
   cond: 'normal', treated: false, fxStent: 0, clotGone: false, stroke: false,
   mode: 'explore', cs: null, proc: null,
   msg: { t: 'The body', b: 'Drag to turn, scroll to zoom. Click any bone, organ, artery or vein for details. Switch layers on the left.' },
-  sheet: null, quality: 'auto', xr: false,
+  sheet: null, quality: savedQuality(), xr: false, quiz: null, guide: null,
   space: 'body', layers: { ...DEFAULT_LAYERS }, pick: null,
 
   go: (screen) => set({ screen }),
@@ -300,7 +317,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
   exitCase: () => { session.run = null; set({ mode: 'explore', cs: null, proc: null, sheet: null }); get().setCond('normal'); },
   setSheet: (sheet) => set({ sheet }),
-  setQuality: (quality) => set({ quality }),
+  setQuality: (quality) => { set({ quality }); try { localStorage.setItem('cv.quality', quality); } catch { /* storage blocked */ } },
 
   pickTool: (t) => {
     const run = session.run; if (!run || run.done) return;
@@ -314,6 +331,40 @@ export const useApp = create<AppState>((set, get) => ({
   pressAction: () => { session.run?.press(); get().syncProc(); },
   chooseOption: (id) => { session.run?.choose(id); get().syncProc(); },
   turn: (deg) => { session.run?.rotate(deg); get().syncProc(); },
+  startQuiz: (topic) => {
+    const qs = pickQuestions(topic, 8);
+    const title = topic === 'all' ? 'Mixed quiz' : `${TOPICS.find(([t]) => t === topic)![1]} quiz`;
+    set({ quiz: { title, topic, qs, i: 0, picked: null, correct: 0, wrong: [], done: false }, sheet: get().xr ? get().sheet : 'quiz' });
+    get().setMsg(title, qs[0].q);
+  },
+  quizPart: () => {
+    const p = get().pick; if (!p) return;
+    const qs = questionsForPart(p.name, p.system);
+    if (!qs.length) { get().setMsg('No questions yet', `There are no quiz questions about the ${p.name.toLowerCase()} yet. Try a topic quiz from Training.`); return; }
+    set({ quiz: { title: `Quiz: ${p.name}`, topic: 'part:' + p.name, qs, i: 0, picked: null, correct: 0, wrong: [], done: false }, sheet: get().xr ? get().sheet : 'quiz' });
+    get().setMsg(`Quiz: ${p.name}`, qs[0].q);
+  },
+  answerQuiz: (i) => {
+    const qz = get().quiz; if (!qz || qz.done || qz.picked != null) return;
+    const q = qz.qs[qz.i]; const ok = i === q.answer;
+    set({ quiz: { ...qz, picked: i, correct: qz.correct + (ok ? 1 : 0), wrong: ok ? qz.wrong : [...qz.wrong, q.q] } });
+    get().setMsg(ok ? 'Right' : `Not quite: ${q.options[q.answer]}`, q.why);
+  },
+  nextQuiz: () => {
+    const qz = get().quiz; if (!qz || qz.picked == null) return;
+    if (qz.i + 1 < qz.qs.length) { set({ quiz: { ...qz, i: qz.i + 1, picked: null } }); get().setMsg(qz.title, qz.qs[qz.i + 1].q); return; }
+    set({ quiz: { ...qz, done: true } });
+    get().setMsg(`${qz.title}: ${qz.correct} of ${qz.qs.length}`, qz.correct === qz.qs.length ? 'All correct.' : 'Your result is saved in Progress. Try again to see different questions.');
+    void saveQuiz({ date: new Date().toISOString(), topic: qz.title, total: qz.qs.length, correct: qz.correct, wrong: qz.wrong });
+  },
+  closeQuiz: () => {
+    set({ quiz: null, sheet: get().sheet === 'quiz' ? null : get().sheet });
+    if (!get().proc && get().mode === 'explore') get().setMsg(get().space === 'heart' ? 'The heart' : 'The body', 'Quiz closed. Your finished quizzes are in Progress.');
+  },
+  setGuide: (guide) => {
+    set({ guide });
+    if (guide === null) { try { localStorage.setItem('cv.guide.done', '1'); } catch { /* storage may be blocked */ } }
+  },
   syncProc: () => {
     const run = session.run; const cs = get().cs;
     if (!run) { if (get().proc) set({ proc: null }); return; }

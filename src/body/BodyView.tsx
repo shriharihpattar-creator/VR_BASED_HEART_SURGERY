@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { BodyScene } from './BodyScene';
@@ -39,6 +39,7 @@ export function handlePick(e: ThreeEvent<MouseEvent>) {
 /** Loads the Z-Anatomy body and keeps its layers, selection and blood flow in step with the app. */
 export function BodyView() {
   const [body, setBody] = useState<BodyScene | null>(null);
+  const lowRef = useRef(false);
   const layers = useApp((s) => s.layers);
   const pick = useApp((s) => s.pick);
   const { gl } = useThree();
@@ -67,6 +68,8 @@ export function BodyView() {
   useEffect(() => { if (!pick || pick.kind === 'heart') body?.select(null); }, [body, pick]);
 
   useFrame(() => {
+    if (body?.vessels) { const want = world.detail === 'low' ? Math.min(body.vessels.total, 3000) : body.vessels.total; if (body.vessels.active !== want) body.vessels.setActive(want); }
+    if (body && lowRef.current !== (world.detail === 'low')) { lowRef.current = world.detail === 'low'; body.setDetail(lowRef.current); }
     if (!body || !world.beat) return;
     const visible = body.root.visible;
     if (visible) body.update(world.simDt, world.beat, gl.xr.isPresenting ? 900 : world.pixelScale);

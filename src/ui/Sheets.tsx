@@ -15,6 +15,8 @@ const KEYS: [string, string][] = [
   ['Space · [ ] · + −', 'Pause · slower or faster speed · heart rate'],
   ['M · R', 'Sound · reset the view'],
   ['N · D · H', 'New training case · diagnose · hint'],
+  ['K · P', 'Quiz (on the selected part, or pick a topic) · progress'],
+  ['Mouse wheel', 'Zoom; keep zooming onto the heart to lift it out of the body, then onto a wall to go inside; zoom out to leave'],
   ['Procedure: ↑ ↓ · Shift', 'Push or pull the catheter · fine moves (also Alt + mouse wheel)'],
   ['Procedure: ← → · Space · Enter', 'Turn the clip · hold an action (inflate, expand, charge, aspirate) · press an action'],
   ['Procedure: 1 – 4', 'Answer a question'],
@@ -32,6 +34,7 @@ const CREDITS: [string, string][] = [
   ['3D engine', 'three.js (MIT), React Three Fiber, Drei and @react-three/xr by Poimandres (MIT).'],
   ['Interface', 'React, Tailwind CSS, Framer Motion, Lucide icons (ISC), Inter typeface (SIL Open Font License).'],
   ['VR', 'Controller models: WebXR Input Profiles (MIT). Testing: Meta IWER emulator (MIT).'],
+  ['Offline and detail', 'Offline caching: vite-plugin-pwa and Workbox (MIT). Low-detail meshes: meshoptimizer (MIT).'],
   ['Procedures', 'Steps follow public descriptions of each treatment (AHA and Mayo Clinic on TAVR, NICE on VSD closure, Siemens Healthineers on ICE, UCSF on the Watchman, AORN on cardiothoracic instruments), simplified for teaching.'],
   ['Medical content', 'Simplified for education. Vital signs follow textbook physiology (Frank–Starling, Windkessel, Bazett) but this is not a clinically validated training system.'],
 ];
