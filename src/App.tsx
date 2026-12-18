@@ -31,8 +31,10 @@ function Perf() {
     if (quality === 'auto') { world.detail = quest ? 'low' : 'high'; setDpr(quest ? 1 : hi); }
   }, [quality, setDpr, hi, quest]);
   if (quality !== 'auto') return null;
-  const low = () => { world.detail = 'low'; setDpr(1); };
-  return <PerformanceMonitor flipflops={3} onDecline={low} onFallback={low} onIncline={() => { if (!quest) { world.detail = 'high'; setDpr(hi); } }} />;
+  // a hidden or unfocused window is throttled by the browser: that is not a slow computer, so it changes nothing
+  const watched = () => document.visibilityState === 'visible' && document.hasFocus();
+  const low = () => { if (!watched()) return; world.detail = 'low'; setDpr(1); };
+  return <PerformanceMonitor flipflops={Infinity} onDecline={low} onIncline={() => { if (!quest && watched()) { world.detail = 'high'; setDpr(hi); } }} />;
 }
 
 /** Shows a clear message instead of a blank page when the browser cannot draw 3D (no WebGL). */
