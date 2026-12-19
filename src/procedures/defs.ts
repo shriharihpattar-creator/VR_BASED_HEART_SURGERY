@@ -1,9 +1,10 @@
 // Instruments, catheter devices and the step-by-step treatments for the 8 conditions.
 // Each step needs the right tool in hand and one action: touch a target, move the catheter, hold, press, choose or rotate.
 import type { TreatmentId } from '../engine/conditions';
+import { VEIN_NAMES, type Vein } from './geometry';
 
 export type ToolId =
-  | 'sheath' | 'guidewire' | 'ice' | 'stent' | 'tavr' | 'clip' | 'occluder' | 'transseptal' | 'leadless' | 'pacingWire'
+  | 'sheath' | 'guidewire' | 'ice' | 'stent' | 'tavr' | 'clip' | 'occluder' | 'watchman' | 'pfa' | 'transseptal' | 'leadless' | 'pacingWire'
   | 'pads' | 'paddles' | 'needle' | 'suction' | 'forceps' | 'scissors' | 'needleHolder' | 'retractor' | 'patch' | 'prosthesis' | 'ring';
 
 /** Lower-case the first letter for use inside a sentence (keeps acronyms such as ICE and TAVR). */
@@ -18,6 +19,8 @@ export const TOOLS: Record<ToolId, Tool> = {
   stent: { name: 'Balloon stent', kind: 'catheter', what: 'A metal mesh tube crimped on a balloon.', how: 'Inflating the balloon at the blockage pushes the plaque aside and leaves the mesh holding the artery open.' },
   tavr: { name: 'TAVR valve', kind: 'catheter', what: 'A new tissue valve sewn into a metal frame, crimped small.', how: 'Expanded inside the old valve, it pushes the calcified cusps aside and takes over.' },
   clip: { name: 'Mitral clip', kind: 'catheter', what: 'A small clip with two arms.', how: 'It grasps the two mitral flaps in the middle so they meet again and the leak shrinks.' },
+  watchman: { name: 'Watchman plug', kind: 'catheter', what: 'A parachute-shaped plug: a self-expanding metal frame with small anchoring barbs, covered with fabric on the side facing the atrium.', how: 'Opened in the mouth of the left atrial appendage, it seals it so clots cannot form there and escape; tissue grows over it in the following weeks.' },
+  pfa: { name: 'Pulsed field ablation catheter', kind: 'catheter', what: 'A catheter whose tip opens into five splines carrying electrodes, shaped as a basket or a flower.', how: 'Very short high-voltage pulses kill the heart-muscle cells they touch without heating them, leaving a ring of scar that blocks stray electrical signals.' },
   occluder: { name: 'Septal occluder', kind: 'catheter', what: 'Two wire-mesh discs joined by a short waist.', how: 'One disc opens on each side of the hole and they clamp the septum, sealing it.' },
   transseptal: { name: 'Transseptal needle', kind: 'catheter', what: 'A long curved needle inside a catheter.', how: 'It crosses the thin fossa ovalis from the right to the left atrium.' },
   leadless: { name: 'Leadless pacemaker', kind: 'catheter', what: 'A pacemaker the size of a large vitamin capsule.', how: 'Fixed into the right-ventricular wall with small tines, it senses and paces without wires.' },
@@ -35,7 +38,7 @@ export const TOOLS: Record<ToolId, Tool> = {
   ring: { name: 'Annuloplasty ring', kind: 'open', what: 'A firm ring the size of a healthy mitral valve.', how: 'Sewn around the stretched valve ring to bring the flaps back together.' },
 };
 
-export const TRAY: ToolId[] = ['sheath', 'guidewire', 'ice', 'stent', 'tavr', 'clip', 'occluder', 'transseptal', 'leadless', 'pacingWire', 'pads', 'paddles', 'needle', 'suction',
+export const TRAY: ToolId[] = ['sheath', 'guidewire', 'ice', 'stent', 'tavr', 'clip', 'occluder', 'watchman', 'pfa', 'transseptal', 'leadless', 'pacingWire', 'pads', 'paddles', 'needle', 'suction',
   'forceps', 'scissors', 'needleHolder', 'retractor', 'patch', 'prosthesis', 'ring'];
 
 export interface Option { id: string; label: string; ok: boolean; why: string; flag?: string }
@@ -230,8 +233,68 @@ Object.assign(PROCEDURES, {
   },
 } satisfies Partial<Record<TreatmentId, ProcedureDef>>);
 
+/** Before any device goes into the left atrium: look for a clot in the appendage (in atrial fibrillation there is one). */
+const CLOT_CHECK = (what: string, route: string): Step[] => [
+  { tool: 'sheath', kind: 'target', target: 'accessVein', text: 'Take the sheath and place it in the leg vein.', done: 'Venous access gained.' },
+  { tool: 'ice', kind: 'target', target: 'laa', text: 'Take the ICE probe and look into the left atrial appendage for a clot.', done: 'Appendage checked.' },
+  { kind: 'choice', question: 'A clot sits in the appendage. What now?', text: 'Decide what to do about the clot.', done: 'The appendage is clear of clot.', options: [
+    { id: 'thinner', label: `Blood thinner first, ${what} once the clot has gone`, ok: true, why: 'A few weeks of blood thinner dissolves the clot and stops new ones forming; a repeat scan confirms the appendage is clear.' },
+    { id: 'goAhead', label: `Go ahead with the ${what} now`, ok: false, why: 'Catheters and devices in the left atrium can knock a clot loose, and it would travel to the brain.', flag: 'clotRisk' },
+  ] },
+  { tool: 'transseptal', kind: 'place', route, mark: 'fossa', tol: 3, text: 'Take the transseptal needle. Bring its tip to the fossa ovalis, the thin part of the wall between the atria.', done: 'Needle on the fossa ovalis.' },
+  { tool: 'transseptal', kind: 'press', label: 'Puncture septum', needs: { route, mark: 'fossa', tol: 3 }, text: 'Puncture the septum to reach the left atrium.', done: 'Across into the left atrium.' },
+];
+
+const PLUG_SIZES = (first: boolean): Option[] => [
+  { id: 'p20', label: '20 mm', ok: false, why: 'Smaller than the 21 mm opening: it cannot grip the wall, so it leaves a gap and can pull out.', flag: first ? 'smallPlug' : undefined },
+  { id: 'p24', label: '24 mm', ok: true, why: 'About 14 % wider than the opening: squeezed enough to grip and seal (aim for 10\u201330 %).' },
+  { id: 'p35', label: '35 mm', ok: false, why: 'Two thirds wider than the opening: squashed too much to open into its shape, so it would not seal.' },
+];
+
+/** One pulmonary vein: catheter on the opening, a pulse, a turn so the splines cover the gaps, a second pulse. */
+const VEIN = (v: Vein, first: boolean): Step[] => {
+  const route = 'pv' + v, name = VEIN_NAMES[v];
+  return [
+    { tool: 'pfa', kind: 'place', route, mark: 'ostium', tol: 3, text: first ? `Take the ablation catheter, open it as a flower and press it gently onto the opening of the ${name} pulmonary vein.` : `Pull back into the atrium and steer to the opening of the ${name} pulmonary vein.`, done: `Catheter on the ${name} vein.` },
+    { tool: 'pfa', kind: 'press', label: 'Fire', needs: { route, mark: 'ostium', tol: 4 }, text: 'Fire a pulse. Keep the catheter centred on the opening.', done: 'First pulse: scar where the five splines touched.' },
+    { tool: 'pfa', kind: 'rotate', label: 'Confirm turn', tol: 8, text: 'Turn the catheter about 36\u00b0 (A/D or the turn buttons) so the splines sit over the gaps between the first scars, then confirm.', done: 'Splines over the gaps.' },
+    { tool: 'pfa', kind: 'press', label: 'Fire again', needs: { route, mark: 'ostium', tol: 4 }, text: 'Fire again to close the ring.', done: `Ring of scar around the ${name} vein.` },
+  ];
+};
+
+Object.assign(PROCEDURES, {
+  watchman: {
+    id: 'watchman', name: 'Watchman appendage plug', kind: 'catheter',
+    summary: 'Through the leg vein and across the septum, size the appendage on ICE, open the plug in its mouth, tug-test it and release it.',
+    steps: [
+      ...CLOT_CHECK('plug', 'laa'),
+      { kind: 'choice', question: 'ICE measures the opening of the appendage at 21 mm. Which plug?', text: 'Choose the plug size: it must be 10\u201330 % wider than the opening so it grips the wall.', done: 'Plug chosen.', options: PLUG_SIZES(true) },
+      { tool: 'watchman', kind: 'place', route: 'laa', mark: 'ostium', tol: 3, text: 'Take the Watchman plug. Bring it to the opening of the appendage.', done: 'Plug at the opening.' },
+      { tool: 'watchman', kind: 'press', label: 'Deploy plug', needs: { route: 'laa', mark: 'ostium', tol: 3.5 }, text: 'Pull the sheath back so the plug opens in the mouth of the appendage.', done: 'Plug open in the appendage.' },
+      { tool: 'watchman', kind: 'press', label: 'Tug test', text: 'Tug gently on the delivery cable to check the plug is anchored.', done: 'The plug holds: its barbs are anchored.' },
+      { tool: 'ice', kind: 'press', label: 'Check the seal', text: 'Take the ICE probe and look for any gap around the plug.', done: 'Sealed: no blood flows past the plug.' },
+      { tool: 'watchman', kind: 'press', label: 'Release plug', text: 'Take the plug cable again and unscrew it to release the plug.', done: 'Plug released: the appendage is sealed.' },
+    ],
+  },
+  pfa: {
+    id: 'pfa', name: 'Pulsed field ablation', kind: 'catheter',
+    summary: 'Across the septum, put the five-spline catheter on the opening of each pulmonary vein and fire short pulses, turning it between pulses, until each vein has a complete ring of scar.',
+    steps: [
+      ...CLOT_CHECK('ablation', 'pvLS'),
+      ...VEIN('LS', true), ...VEIN('LI', false), ...VEIN('RI', false), ...VEIN('RS', false),
+      { tool: 'pfa', kind: 'press', label: 'Check the rhythm', text: 'Pull the catheter back into the atrium and check the rhythm on the monitor.', done: 'All four veins isolated: the rhythm is regular again.' },
+    ],
+  },
+} satisfies Partial<Record<TreatmentId, ProcedureDef>>);
+
 /** Steps added when a tool causes a complication (the student must recover). */
 export const RECOVERY: Record<string, Step[]> = {
+  plugOut: [
+    { tool: 'watchman', kind: 'press', label: 'Recapture the plug', text: 'Complication: the plug is too small for the opening and came loose on the tug test. Pull it back into the sheath before it can float away.', done: 'Plug recaptured in the sheath.' },
+    { kind: 'choice', question: 'The opening measures 21 mm. Which plug now?', text: 'Choose a plug 10\u201330 % wider than the opening.', done: 'Bigger plug chosen.', options: PLUG_SIZES(false) },
+    { tool: 'watchman', kind: 'press', label: 'Deploy plug', needs: { route: 'laa', mark: 'ostium', tol: 3.5 }, text: 'Open the new plug in the mouth of the appendage.', done: 'New plug open.' },
+    { tool: 'watchman', kind: 'press', label: 'Tug test', text: 'Tug test again.', done: 'The plug holds.' },
+  ],
   tamponade: [
     { tool: 'needle', kind: 'target', target: 'skin', text: 'Complication: blood is filling the sac around the heart (tamponade). Take the pericardial needle and choose the entry below the breastbone.', done: 'Entry point chosen.' },
     { tool: 'needle', kind: 'place', route: 'drain', mark: 'fluid', tol: 3, text: 'Advance the needle into the fluid. Stop before the heart.', done: 'Needle in the fluid.' },

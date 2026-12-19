@@ -55,7 +55,7 @@ describe('procedure geometry', () => {
   });
 });
 
-describe('the 8 treatments', () => {
+describe('every treatment', () => {
   for (const [id] of TREATMENTS) {
     it(`${PROCEDURES[id].name} can be completed end to end without errors`, () => {
       const fx: Effect[] = [];
@@ -63,7 +63,8 @@ describe('the 8 treatments', () => {
       solve(run);
       expect(run.done).toBe(true); expect(run.solved).toBe(true);
       expect(run.wrong).toBe(0); expect(run.complications).toBe(0);
-      expect(fx.some((e) => e.type === 'treated')).toBe(true);
+      // the Watchman plug protects against stroke but does not change the rhythm
+      if (id === 'watchman') expect(run.d.left.watchman).toBeTruthy(); else expect(fx.some((e) => e.type === 'treated')).toBe(true);
       expect(run.log.filter((l) => l.kind === 'ok').length).toBe(run.steps.length);
       expect(run.steps.length).toBeGreaterThanOrEqual(PROCEDURES[id].steps.length);
     });
@@ -224,5 +225,56 @@ describe('route sizes are anatomical', () => {
   it('drain needle crosses about 7 cm of tissue to the fluid', () => {
     const d = geo.routes.drain; expect(d.marks.fluid / geo.mm).toBeGreaterThan(50); expect(d.marks.fluid / geo.mm).toBeLessThan(90);
     for (const p of d.pts) for (const v of p) expect(Math.abs(v)).toBeLessThan(5);
+  });
+});
+
+describe('left atrial appendage plug and pulsed field ablation', () => {
+  it('finds the appendage opening and the four pulmonary vein openings around the left atrium', () => {
+    const la = [-0.0539, 0.124, -0.2544];
+    const d = (p: number[]) => Math.hypot(p[0] - la[0], p[1] - la[1], p[2] - la[2]) / geo.mm;
+    for (const v of ['LS', 'LI', 'RI', 'RS'] as const) {
+      const o = geo.veins[v]; expect(d(o.p), v).toBeGreaterThan(15); expect(d(o.p), v).toBeLessThan(45);
+      const r = geo.routes['pv' + v]; expect(r.marks.fossa).toBeLessThan(r.marks.la); expect(r.marks.la).toBeLessThan(r.marks.ostium);
+    }
+    expect(geo.veins.RS.p[0]).toBeLessThan(geo.veins.LS.p[0]);   // right veins on the patient's right
+    expect(geo.veins.RS.p[1]).toBeGreaterThan(geo.veins.RI.p[1]); // upper above lower
+    expect(d(geo.laaOst.p)).toBeLessThan(60);
+  });
+  it('an undersized plug pulls out on the tug test and is replaced with the right size', () => {
+    const run = newRun('watchman');
+    solveUntil(run, (r) => r.step?.kind === 'choice' && (r.step as { question: string }).question.includes('Which plug'));
+    run.choose('p35'); expect(run.wrong).toBe(1); expect(run.step!.kind).toBe('choice');   // too big: try again
+    run.choose('p20'); expect(run.d.watchman.size).toBe(20);
+    solveUntil(run, (r) => (r.step as { label?: string })?.label === 'Tug test');
+    run.pickTool('watchman'); run.press();
+    expect(run.complications).toBe(1); expect((run.step as { label?: string }).label).toBe('Recapture the plug');
+    solve(run);
+    expect(run.done).toBe(true); expect(run.d.watchman.size).toBe(24); expect(run.d.watchman.released).toBe(true);
+  });
+  it('plugging over the clot squeezes it out: stroke warning', () => {
+    const fx: Effect[] = []; const run = newRun('watchman', fx);
+    solveUntil(run, (r) => r.step?.kind === 'choice');
+    run.choose('goAhead');
+    solve(run);
+    expect(fx.some((e) => e.type === 'stroke')).toBe(true); expect(run.complications).toBe(1); expect(run.done).toBe(true);
+  });
+  it('ablation: the catheter moves from vein to vein inside the atrium, and the turn between pulses is needed', () => {
+    const run = newRun('pfa');
+    solveUntil(run, (r) => r.step?.kind === 'rotate');
+    run.press(); expect(run.wrong).toBe(1);                                  // not turned yet
+    run.rotate(-36); run.press(); expect(run.step!.kind).toBe('press');      // turned: fire again
+    solveUntil(run, (r) => r.step?.kind === 'place' && (r.step as { route: string }).route === 'pvLI');
+    const before = run.d.dev!.tip; run.update(dt);
+    expect(run.d.dev!.route).toBe('pvLI'); expect(run.d.dev!.tip).toBeLessThanOrEqual(geo.routes.pvLI.marks.la + 1e-9); expect(before).toBeGreaterThan(0);
+  });
+  it('ablation fired off-centre leaves a gap: the fibrillation goes on until the gap is touched up', () => {
+    const fx: Effect[] = []; const run = newRun('pfa', fx);
+    solveUntil(run, (r) => (r.step as { label?: string })?.label === 'Fire');
+    // nudge the catheter 3 mm off the opening (still inside the 4 mm firing window) and fire
+    run.d.dev!.tip -= 3 * geo.mm; run.press();
+    expect(run.d.pfa.gap.LS).toBe(true);
+    solve(run);
+    expect(run.complications).toBe(1); expect(run.d.pfa.gap.LS).toBe(false);
+    expect(fx.filter((e) => e.type === 'treated').length).toBe(1); expect(run.done).toBe(true);
   });
 });

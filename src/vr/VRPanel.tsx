@@ -13,8 +13,8 @@ import { OPEN_SURGERY, TOOLS, lower, TRAY } from '../procedures/defs';
 import { session } from '../procedures/session';
 import { imaging } from '../procedures/Imaging';
 
-const SHORT: Record<TreatmentId, string> = { stent: 'Stent', occluder: 'Occluder', tavr: 'TAVR', clip: 'Mitral clip', cardioversion: 'Cardioversion', defib: 'Defibrillation', drain: 'Pericardial drain', pacemaker: 'Pacemaker', vsdPatch: 'VSD patch (open)', avr: 'Valve replacement (open)', mvRepair: 'Mitral repair (open)' };
-const TOOL_SHORT: Partial<Record<string, string>> = { needle: 'Drain needle', needleHolder: 'Needle holder', pacingWire: 'Pacing wire', transseptal: 'Transseptal', leadless: 'Leadless pacer', pads: 'Pads', prosthesis: 'Surgical valve', ring: 'Mitral ring' };
+const SHORT: Record<TreatmentId, string> = { stent: 'Stent', occluder: 'Occluder', tavr: 'TAVR', clip: 'Mitral clip', cardioversion: 'Cardioversion', defib: 'Defibrillation', drain: 'Pericardial drain', pacemaker: 'Pacemaker', vsdPatch: 'VSD patch (open)', avr: 'Valve replacement (open)', mvRepair: 'Mitral repair (open)', pfa: 'Ablation (PFA)', watchman: 'Watchman plug' };
+const TOOL_SHORT: Partial<Record<string, string>> = { needle: 'Drain needle', needleHolder: 'Needle holder', pacingWire: 'Pacing wire', transseptal: 'Transseptal', leadless: 'Leadless pacer', pads: 'Pads', prosthesis: 'Surgical valve', ring: 'Mitral ring', watchman: 'Watchman plug', pfa: 'PFA catheter' };
 
 type Tab = 'view' | 'inside' | 'condition' | 'training';
 const PW = 0.58, PH = 0.56;

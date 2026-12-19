@@ -72,6 +72,17 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
   | Cardiac tamponade | Subxiphoid entry → needle into the fluid (not the heart) → hold to aspirate → leave the drain |
   | Complete heart block | Venous sheath → leadless pacemaker through the tricuspid valve onto the septum → twist → tug test → release |
 
+  **Two more catheter treatments for atrial fibrillation** (both check the appendage for clot first and cross the septum):
+
+  | Treatment | Performed step by step |
+  | --- | --- |
+  | Pulsed field ablation | Sheath → ICE: clot in the appendage → blood thinner first → transseptal puncture → at each of the four pulmonary vein openings: five-spline catheter centred on the opening → pulse → turn 36° so the splines cover the gaps → second pulse → check the rhythm (regular again) |
+  | Watchman plug | Sheath → ICE: clot → blood thinner first → transseptal puncture → size the plug (opening 21 mm, plug 10–30 % wider) → bring it to the appendage opening → deploy → tug test → check the seal on ICE → release (lowers stroke risk; the rhythm stays irregular) |
+
+  Their complications: a pulse fired off-centre leaves a gap in the scar ring → atrial fibrillation goes on → go back and
+  touch up the gap; an undersized plug leaves a gap and pulls out on the tug test → recapture it and use the right size;
+  going ahead with a clot in the appendage → the clot is knocked loose → stroke warning.
+
   **Open-heart surgery** (with the heart stopped on the heart-lung machine), the other choice for three of the conditions:
 
   | Condition | Operation, performed step by step |
@@ -84,7 +95,7 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
   cutting off the line → bleeding → clear it with suction; a stitch on the conduction bundle → heart block → pacing;
   skipping de-airing → stroke warning; the heart restarting in VF after the valve operation → shock it with the internal paddles.
 
-  - A 21-piece instrument tray in two sections (catheter lab and surgical, like two trolleys); every step needs the right instrument and the right target zone, and a wrong one gets a
+  - A 23-piece instrument tray in two sections (catheter lab and surgical, like two trolleys); every step needs the right instrument and the right target zone, and a wrong one gets a
     short reason. Catheters follow centre-lines measured on the real heart and bend with every beat; a depth marker,
     a millimetre read-out and a wall-contact meter guide each placement.
   - Live **X-ray** (fluoroscopy-style, from the front) and **ICE ultrasound** (a cut through the heart from the probe in the
@@ -149,12 +160,12 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 ```bash
 npm install
 npm run dev      # local server; shows Meta's Quest emulator when no headset is present
-npm test         # engine, vital-sign and procedure unit tests (all 11 treatments end to end, each complication)
+npm test         # engine, vital-sign and procedure unit tests (all 13 treatments end to end, each complication)
 # with `npx vite preview --port 4173` running:
 python3 tests/vr_emulator.py /tmp            # enter VR, grab, resize, panel press, teleport, snap-turn (IWER, Quest 3)
-python3 tests/e2e_procedures.py /tmp         # all 11 treatments with the mouse in the browser
+python3 tests/e2e_procedures.py /tmp         # all 13 treatments with the mouse in the browser
 python3 tests/guide_sheets.py                # first visit: the welcome guide never blocks Training / New case / Debrief
-python3 tests/vr_procedures.py /tmp controller   # all 11 treatments with emulated Quest controllers
+python3 tests/vr_procedures.py /tmp controller   # all 13 treatments with emulated Quest controllers
 python3 tests/vr_procedures.py /tmp hand stent   # with emulated hands (pinch)
 python3 tests/offline.py                     # loads once, goes offline, reloads: body and heart still load
 python3 tests/perf_stats.py                  # draw calls, triangles and particles per view, High and Light
@@ -169,7 +180,7 @@ In the repository settings, **Pages → Source** must be set to **GitHub Actions
 
 ```text
 src/engine/   beat clock, physiology, haemodynamics, ECG, conditions and cases, audio (no React)
-src/procedures/ routes and targets measured on the heart (geometry), the 11 procedures and instruments (defs),
+src/procedures/ routes and targets measured on the heart (geometry), the 13 procedures and instruments (defs),
               the step runner with complications (runtime), 3D instruments (ProcScene), X-ray and ICE images (Imaging)
 src/heart/    HeartSim (three.js scene: mesh, shaders, valves, particles, slice), HeartView, Lab
 src/body/     BodyScene (layers, picking, VesselSystem with blood flow), BodyView, loaders
@@ -212,5 +223,6 @@ node tools/make_lods.mjs
 - Offline caching: vite-plugin-pwa and Workbox (MIT). Low-detail meshes: meshoptimizer (MIT).
 - three.js (MIT), React Three Fiber, Drei and @react-three/xr (MIT), React, Tailwind CSS, Framer Motion, Lucide (ISC), Inter (SIL OFL).
 - Procedure steps are simplified from public descriptions: AHA, Mayo Clinic, NICE, Siemens Healthineers, UCSF and AORN for the
-  catheter treatments; CTSNet and Johnson & Johnson Institute operative steps, Children's Wisconsin and Cleveland Clinic for the
+  catheter treatments, Boston Scientific's WATCHMAN FLX and FARAWAVE instructions and FDA summaries for the appendage plug and
+  pulsed field ablation; CTSNet and Johnson & Johnson Institute operative steps, Children's Wisconsin and Cleveland Clinic for the
   open-heart operations. Educational only, not clinically validated.

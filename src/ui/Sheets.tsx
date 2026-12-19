@@ -18,7 +18,7 @@ const KEYS: [string, string][] = [
   ['K · P', 'Quiz (on the selected part, or pick a topic) · progress'],
   ['Mouse wheel', 'Zoom; keep zooming onto the heart to lift it out of the body, then onto a wall to go inside; zoom out to leave'],
   ['Procedure: ↑ ↓ · Shift', 'Push or pull the catheter · fine moves (also Alt + mouse wheel)'],
-  ['Procedure: ← → · Space · Enter', 'Turn the clip · hold an action (inflate, expand, charge, aspirate) · press an action'],
+  ['Procedure: ← → · Space · Enter', 'Turn the clip or the ablation catheter · hold an action (inflate, expand, charge, aspirate) · press an action'],
   ['Procedure: 1 – 4', 'Answer a question'],
   ['Open-heart surgery', 'Pick scissors and click the marks along the dotted line (or along the line itself) to cut; pick the needle holder and click each mark to stitch'],
   ['?', 'Show these shortcuts'],
@@ -37,7 +37,7 @@ const CREDITS: [string, string][] = [
   ['Interface', 'React, Tailwind CSS, Framer Motion, Lucide icons (ISC), Inter typeface (SIL Open Font License).'],
   ['VR', 'Controller models: WebXR Input Profiles (MIT). Testing: Meta IWER emulator (MIT).'],
   ['Offline and detail', 'Offline caching: vite-plugin-pwa and Workbox (MIT). Low-detail meshes: meshoptimizer (MIT).'],
-  ['Procedures', 'Steps follow public descriptions of each treatment (AHA and Mayo Clinic on TAVR, NICE on VSD closure, Siemens Healthineers on ICE, UCSF on the Watchman, AORN on cardiothoracic instruments; CTSNet and Johnson & Johnson Institute operative steps for aortic valve replacement and mitral repair, Children\'s Wisconsin and Cleveland Clinic on VSD patch closure and mitral repair), simplified for teaching.'],
+  ['Procedures', 'Steps follow public descriptions of each treatment (AHA and Mayo Clinic on TAVR, NICE on VSD closure, Siemens Healthineers on ICE, UCSF and the WATCHMAN FLX instructions (Boston Scientific, FDA) on the Watchman, the FARAWAVE instructions and FDA summary on pulsed field ablation, AORN on cardiothoracic instruments; CTSNet and Johnson & Johnson Institute operative steps for aortic valve replacement and mitral repair, Children\'s Wisconsin and Cleveland Clinic on VSD patch closure and mitral repair), simplified for teaching.'],
   ['Medical content', 'Simplified for education. Vital signs follow textbook physiology (Frank–Starling, Windkessel, Bazett) but this is not a clinically validated training system.'],
 ];
 

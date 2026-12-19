@@ -8,10 +8,10 @@ from playwright.async_api import async_playwright
 URL = 'http://localhost:4173/?emulate'
 OUT = sys.argv[1] if len(sys.argv) > 1 else '/tmp'
 MODE = sys.argv[2] if len(sys.argv) > 2 else 'controller'
-PROCS = sys.argv[3:] or ['stent', 'occluder', 'tavr', 'clip', 'cardioversion', 'defib', 'drain', 'pacemaker', 'vsdPatch', 'avr', 'mvRepair']
+PROCS = sys.argv[3:] or ['stent', 'occluder', 'tavr', 'clip', 'cardioversion', 'defib', 'drain', 'pacemaker', 'vsdPatch', 'avr', 'mvRepair', 'watchman', 'pfa']
 SHORT = {'stent': 'Stent', 'occluder': 'Occluder', 'tavr': 'TAVR', 'clip': 'Mitral clip', 'cardioversion': 'Cardioversion', 'defib': 'Defibrillation', 'drain': 'Pericardial drain', 'pacemaker': 'Pacemaker',
-         'vsdPatch': 'VSD patch (open)', 'avr': 'Valve replacement (open)', 'mvRepair': 'Mitral repair (open)'}
-TOOL_SHORT = {'needle': 'Drain needle', 'needleHolder': 'Needle holder', 'pacingWire': 'Pacing wire', 'transseptal': 'Transseptal', 'leadless': 'Leadless pacer', 'pads': 'Pads', 'prosthesis': 'Surgical valve', 'ring': 'Mitral ring'}
+         'vsdPatch': 'VSD patch (open)', 'avr': 'Valve replacement (open)', 'mvRepair': 'Mitral repair (open)', 'pfa': 'Ablation (PFA)', 'watchman': 'Watchman plug'}
+TOOL_SHORT = {'needle': 'Drain needle', 'needleHolder': 'Needle holder', 'pacingWire': 'Pacing wire', 'transseptal': 'Transseptal', 'leadless': 'Leadless pacer', 'pads': 'Pads', 'prosthesis': 'Surgical valve', 'ring': 'Mitral ring', 'watchman': 'Watchman plug', 'pfa': 'PFA catheter'}
 
 STATE = '''(() => { const S = window.__sim, r = S.session.run, p = S.useApp.getState().proc, st = r && r.step;
   return { stage: S.useApp.getState().cs && S.useApp.getState().cs.stage, done: !!(r && r.done), i: r ? r.i : -1,

@@ -140,6 +140,7 @@ function onEffect(e: Effect) {
     }
     case 'cond': useApp.setState({ cond: e.cond, treated: false }); engine.reset(heartState()); break;
     case 'shock': heartAudio.zap(); bus.emit({ type: 'flash', color: '#ffffff' }); break;
+    case 'pulse': heartAudio.zap(); bus.emit({ type: 'flash', color: '#5ac8fa' }); break;   // an ablation pulse
     case 'clot': useApp.setState({ clotGone: !e.value }); break;
     case 'stroke': useApp.setState({ stroke: true }); break;
     case 'face': { const geo = session.geo; if (geo) bus.emit({ type: 'faceHeart', n: geo.targets[e.site + 'Open'].n! }); break; }

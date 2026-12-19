@@ -32,7 +32,14 @@ export interface ProcGeometry {
   openPlanes: Record<'ra' | 'ao' | 'la', { p: V3; n: V3 }>;
   /** Open surgery: where the heart-lung machine tubes go in (arterial into the aorta, venous into the right atrium). */
   cannula: { ao: { p: V3; n: V3 }; ra: { p: V3; n: V3 } };
+  /** Openings of the four pulmonary veins (n points from the vein into the left atrium), for ablation rings. */
+  veins: Record<Vein, { p: V3; n: V3; name: string }>;
+  /** Opening of the left atrial appendage (n points into the left atrium), where a Watchman plug sits. */
+  laaOst: { p: V3; n: V3 };
 }
+
+export type Vein = 'LS' | 'LI' | 'RI' | 'RS';
+export const VEIN_NAMES: Record<Vein, string> = { LS: 'left upper', LI: 'left lower', RI: 'right lower', RS: 'right upper' };
 
 function catmull(ctrl: V3[], n = 10): V3[] {
   const P = [sub(mul(ctrl[0], 2), ctrl[1]), ...ctrl, sub(mul(ctrl[ctrl.length - 1], 2), ctrl[ctrl.length - 2])];
@@ -186,6 +193,40 @@ export function buildGeometry(D: HeartData, mesh: MeshSample): ProcGeometry {
   clip.wall = clip.length;
   routes.clip = clip;
 
+  // ---- left-atrium devices: across the septum like the clip, then to the appendage or into a pulmonary vein.
+  // Every one of these routes shares the same path up to the middle of the left atrium, so a catheter can move between them.
+  const nv = mesh.pos.length / 3; const V = (i: number): V3 => [mesh.pos[i * 3], mesh.pos[i * 3 + 1], mesh.pos[i * 3 + 2]];
+  const leftRoute = (key: string, end: { p: V3; n: V3 }, beyondMm: number) => {
+    const r = makeRoute([...ivc, ra, lerp3(ra, fossa, 0.6), fossa, lerp3(fossa, la, 0.6), la, lerp3(la, end.p, 0.5), add(end.p, mul(end.n, 8 * mm)), end.p, add(end.p, mul(end.n, -beyondMm * mm))], mm);
+    r.marks.fossa = along(r, fossa); r.marks.la = along(r, la); r.marks.ostium = along(r, end.p);
+    r.wall = r.marks.ostium + (beyondMm - 2) * mm;
+    routes[key] = r;
+  };
+  // left atrial appendage: Z-Anatomy models it as a flap on the outside, so its opening is the point of the
+  // atrium's inner wall closest to the appendage (where the appendage clot sits)
+  const clotP = D.clot as V3; let laaI = 0, laaD = Infinity;
+  for (let i = 0; i < nv; i++) { if (mesh.attr[i * 4] !== 3 || mesh.attr[i * 4 + 1] <= 127) continue; const dd = dist(V(i), clotP); if (dd < laaD) { laaD = dd; laaI = i; } }
+  const laaN = nrm(sub(la, V(laaI))); const laaOst = { p: add(V(laaI), mul(laaN, 1.5 * mm)), n: laaN };
+  leftRoute('laa', laaOst, 14);
+  // pulmonary veins: the vein meshes are grouped by the nearest left-heart flow path start (one per vein); each opening is
+  // the end of its vein nearest the atrium, and the vein's direction runs from its far end towards that opening
+  const starts = D.paths.filter((p) => p.side === 'L').map((p) => p.pts[0].slice(0, 3) as V3);
+  const groups: number[][] = starts.map(() => []);
+  for (let i = 0; i < nv; i++) { if (mesh.attr[i * 4] !== 8) continue; let bk = 0, bd = Infinity; starts.forEach((s, k) => { const dd = dist(V(i), s); if (dd < bd) { bd = dd; bk = k; } }); groups[bk].push(i); }
+  const mean = (ids: number[]): V3 => { let s: V3 = [0, 0, 0]; for (const i of ids) s = add(s, V(i)); return mul(s, 1 / Math.max(1, ids.length)); };
+  const pvOst = groups.map((ids) => {
+    const byLa = ids.map((i) => [dist(V(i), la), i] as const).sort((a, b) => a[0] - b[0]);
+    const k = Math.max(8, Math.floor(ids.length * 0.15));
+    const c = mean(byLa.slice(0, k).map((x) => x[1])), far = mean(byLa.slice(-k).map((x) => x[1]));
+    return { p: c, n: nrm(sub(c, far)) };
+  });
+  const midX = pvOst.reduce((a, o) => a + o.p[0], 0) / pvOst.length;
+  const veins = {} as ProcGeometry['veins'];
+  for (const side of ['R', 'L'] as const) {
+    const these = pvOst.filter((o) => (side === 'R' ? o.p[0] < midX : o.p[0] >= midX)).sort((a, b) => b.p[1] - a.p[1]);
+    these.forEach((o, j) => { const v = (side + (j === 0 ? 'S' : 'I')) as Vein; veins[v] = { ...o, name: VEIN_NAMES[v] }; leftRoute('pv' + v, o, 10); });
+  }
+
   // ---- pericardial drain: a straight needle from below the breastbone to the fluid in front of the right ventricle
   const rvLow = surfacePoint(mesh, [0], (p) => -p[1] * 1.0 + p[2] * 0.7);
   const fluidPt = add(rvLow.p, mul(rvLow.n, 6 * mm));
@@ -268,5 +309,5 @@ export function buildGeometry(D: HeartData, mesh: MeshSample): ProcGeometry {
   const openPlanes = { ra: plane(oVsd.c as V3, raInc.p), ao: plane(oAvc, aoInc.p), la: plane(oMvc, laInc.p) };
   const aoCan = nearestSurface(mesh, [4], add(add(oAvc, mul(aoN, 45 * mm)), [0, 0, 0.1]));
   const raCan = surfacePoint(mesh, [2], (p) => p[1] * 1.0 - p[0] * 0.4 + p[2] * 0.2);
-  return { mm, routes, targets, openPlanes, cannula: { ao: aoCan, ra: raCan } };
+  return { mm, routes, targets, openPlanes, cannula: { ao: aoCan, ra: raCan }, veins, laaOst };
 }

@@ -54,7 +54,7 @@ class RouteTube {
   hide() { this.mesh.visible = false; this.ghost.visible = false; }
 }
 
-type Mats = Record<'wire' | 'cath' | 'ice' | 'steel' | 'white' | 'balloon' | 'fabric' | 'mesh' | 'capsule' | 'pad' | 'drain' | 'leaf' | 'suture' | 'cut' | 'blood' | 'arterial' | 'venous', THREE.Material>;
+type Mats = Record<'wire' | 'cath' | 'ice' | 'steel' | 'white' | 'balloon' | 'fabric' | 'mesh' | 'capsule' | 'pad' | 'drain' | 'leaf' | 'suture' | 'cut' | 'blood' | 'arterial' | 'venous' | 'scar' | 'electrode', THREE.Material>;
 
 export class ProcScene {
   readonly group = new THREE.Group();
@@ -86,6 +86,8 @@ export class ProcScene {
       blood: P(new THREE.MeshPhysicalMaterial({ color: 0x7a0a0a, roughness: 0.1, clearcoat: 1, transparent: true, opacity: 0.85 })),
       // bypass tubing is clear plastic full of blood: bright red going in, dark red coming out
       arterial: std(0xa3121f, 0, 0.55), venous: std(0x4a0f22, 0, 0.55),
+      // ablation scar: pale, slightly glowing so the rings read against the dark atrial wall
+      scar: std(0xf1dcc0, 0, 0.8, { emissive: new THREE.Color(0x5a3a20), emissiveIntensity: 0.6 }), electrode: std(0xd8dde4, 0.9, 0.25),
     };
     const D = sim.D;
     const lad = D.coronary.LAD; const cut = Math.floor(lad.p.length / 4);
@@ -106,6 +108,25 @@ export class ProcScene {
     this.dev.leadless = [this.part(cap, 'capsule'), ...[0, 1, 2, 3].map(() => this.part(tine(), 'steel'))];
     const cone = new THREE.ConeGeometry(0.7 * mm, 3 * mm, 10); cone.translate(0, 1.5 * mm, 0);
     this.dev.transseptal = [this.part(cone, 'steel')];
+    // Watchman: folded inside its sheath until deployed, then a parachute-shaped frame with a fabric face towards the atrium
+    const dome = new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, Math.PI * 0.55); dome.translate(0, -Math.cos(Math.PI * 0.55), 0);
+    const face = new THREE.CylinderGeometry(1, 1, 1, 32); face.translate(0, 0.5, 0);
+    this.dev.watchman = [this.part(cyl(3.4 * mm, 14 * mm, 16, false, 7 * mm), 'mesh'), this.part(dome, 'mesh'), this.part(face, 'fabric')];
+    // pulsed field ablation catheter: five splines opened as a flower, four electrodes on each
+    const FR = 15.5 * mm, pfaParts: Part[] = [];
+    for (let k = 0; k < 5; k++) {
+      const a = (k * 2 * Math.PI) / 5, c = (r: number, y: number, da = 0) => new THREE.Vector3(r * Math.cos(a + da), y, r * Math.sin(a + da));
+      const curve = new THREE.CatmullRomCurve3([c(0, -11 * mm), c(FR * 0.45, -7 * mm), c(FR * 0.95, -1.5 * mm), c(FR * 0.82, 1 * mm, 0.32), c(FR * 0.35, 2.5 * mm, 0.62), c(0, 3 * mm)]);
+      pfaParts.push(this.part(new THREE.TubeGeometry(curve, 40, 0.55 * mm, 6), 'cath'));
+      for (const f of [0.38, 0.48, 0.58, 0.68]) { const e = new THREE.SphereGeometry(0.85 * mm, 8, 6); const q = curve.getPoint(f); e.translate(q.x, q.y, q.z); pfaParts.push(this.part(e, 'electrode')); }
+    }
+    this.dev.pfa = pfaParts;
+    // scar left by the pulses, around each pulmonary vein: five spots after one pulse, a whole ring after two
+    const arc = (from: number, len: number) => { const g = new THREE.TorusGeometry(9 * mm, 1.3 * mm, 8, 48, len); g.rotateZ(from); return g; };
+    for (const v of ['LS', 'LI', 'RI', 'RS']) {
+      this.dev['scar' + v] = [this.part(arc(0, Math.PI * 2), 'scar'), this.part(arc(0.5, Math.PI * 2 - 1.05), 'scar'),
+        ...[0, 1, 2, 3, 4].map((k) => this.part(arc((k * 2 * Math.PI) / 5 - 0.32, 0.64), 'scar'))];
+    }
     this.dev.iceTip = [this.part(cyl(1.6 * mm, 7 * mm, 14, false, -3.5 * mm), 'ice')];
     const pad = new THREE.BoxGeometry(46 * mm, 62 * mm, 2.4 * mm);
     this.dev.pads = [this.part(pad, 'pad'), this.part(pad.clone(), 'pad')];
@@ -273,6 +294,8 @@ export class ProcScene {
     if (run.id === 'occluder') focus = D.vsd.c as V3;
     if (run.id === 'clip') focus = run.d.clip.crossed ? (D.valves.mitral.c as V3) : T.fossa.p;
     if (run.id === 'cardioversion') focus = T.laa.p;
+    if (run.id === 'watchman') focus = run.d.clip.crossed ? this.geo.laaOst.p : T.laa.p;
+    if (run.id === 'pfa') { const r = run.d.dev?.route; focus = r && r.startsWith('pv') && run.d.clip.crossed ? this.geo.veins[r.slice(2) as 'LS'].p : T.laa.p; }
     return { tip, focus };
   }
 
@@ -286,14 +309,14 @@ export class ProcScene {
 
     // sheath at the entry, guidewire, catheter shaft to the device
     if (d.sheath) {
-      const r = d.sheath === 'artery' ? (run.id === 'tavr' ? 'aortic' : 'coronary') : run.id === 'occluder' ? 'vsd' : run.id === 'clip' ? 'clip' : 'pacer';
+      const r = d.sheath === 'artery' ? (run.id === 'tavr' ? 'aortic' : 'coronary') : (({ occluder: 'vsd', clip: 'clip', watchman: 'laa', pfa: d.dev?.route.startsWith('pv') ? d.dev.route : 'pvLS' } as Record<string, string>)[run.id] ?? 'pacer');
       this.tube('sheath:' + r, r, 1.9 * mm, 'white').show(0, 22 * mm);
       this.place('sheathHub', this.frame(r, 0)); this.show('sheathHub', true);
     }
     if (d.wire && live) this.tube('wire:' + d.wire.route, d.wire.route, 0.45 * mm, 'wire').show(0, d.wire.tip);
     const dv = d.dev;
     if (dv && live && dv.tool !== 'guidewire') {
-      const shaftEnd = dv.tip - ({ stent: 8, tavr: 11, clip: 10, occluder: 14, leadless: 23, transseptal: 0 } as Record<string, number>)[dv.tool] * mm;
+      const shaftEnd = dv.tip - (({ stent: 8, tavr: 11, clip: 10, occluder: 14, leadless: 23, transseptal: 0, watchman: 0, pfa: 11 } as Record<string, number>)[dv.tool] ?? 0) * mm;
       this.tube('cath:' + dv.route, dv.route, 1.15 * mm, 'cath').show(0, shaftEnd);
     }
 
@@ -334,6 +357,25 @@ export class ProcScene {
       this.show('leadless', true);
     }
     if (dv && dv.tool === 'transseptal' && live) { this.place('transseptal', this.frame(dv.route, dv.tip)); this.show('transseptal', true); }
+    const wm = d.left.watchman ?? (dv && dv.tool === 'watchman' ? { route: dv.route, s: dv.tip } : null);
+    if (wm) {
+      const R = (d.watchman.size / 2) * mm * 0.92, open = d.watchman.deployed;
+      this.place('watchman', this.frame(wm.route, wm.s), [null, new THREE.Matrix4().makeScale(R, R * 1.05, R), new THREE.Matrix4().makeScale(R, 0.9 * mm, R)]);
+      this.show('watchman', !open, open, open);
+    }
+    if (dv && dv.tool === 'pfa' && live) {
+      // the splines turn with the catheter: a fifth of a turn between the two pulses
+      const fired = d.pfa.fired[dv.route.slice(2) as 'LS'] ?? 0;
+      const roll = THREE.MathUtils.degToRad(run.step?.kind === 'rotate' ? 36 - d.clip.angle : fired === 1 ? 36 : 0);
+      this.place('pfa', this.frame(dv.route, dv.tip, roll)); this.show('pfa', true);
+    }
+    for (const v of ['LS', 'LI', 'RI', 'RS'] as const) {
+      const n = d.pfa.fired[v] ?? 0; const key = 'scar' + v;
+      if (!n) continue;
+      const o = this.geo.veins[v]; this.place(key, this.at(add(o.p, mul(o.n, 1.2 * mm)), o.n));
+      const gap = !!d.pfa.gap[v];
+      this.dev[key].forEach((p, i) => { p.visible = n >= 2 ? (gap ? i === 1 : i === 0) : i >= 2; });
+    }
 
     // ICE probe in the right atrium and its imaging fan
     const ice = this.iceView(run);

@@ -10,7 +10,7 @@ import { imaging } from '../procedures/Imaging';
 import { CONDITIONS, TREATMENT_FOR, TREATMENT_WHY, TREATMENTS, CASES, DIAGNOSES } from '../engine/conditions';
 import { downloadCSV, listAttempts, type Attempt } from '../app/attempts';
 
-const TOOL_SHORT: Partial<Record<ToolId, string>> = { needle: 'Drain needle', pacingWire: 'Pacing wire', transseptal: 'Transseptal', leadless: 'Leadless pacer', pads: 'Pads', paddles: 'Paddles', stent: 'Stent', tavr: 'TAVR valve', occluder: 'Occluder', needleHolder: 'Needle holder', prosthesis: 'Surgical valve', ring: 'Mitral ring' };
+const TOOL_SHORT: Partial<Record<ToolId, string>> = { needle: 'Drain needle', pacingWire: 'Pacing wire', transseptal: 'Transseptal', leadless: 'Leadless pacer', pads: 'Pads', paddles: 'Paddles', stent: 'Stent', tavr: 'TAVR valve', occluder: 'Occluder', needleHolder: 'Needle holder', prosthesis: 'Surgical valve', ring: 'Mitral ring', watchman: 'Watchman plug', pfa: 'PFA catheter' };
 
 /** A button that acts while it is held down (mouse, touch or pen). */
 function HoldButton({ onHold, children, label, className = 'pill pill-quiet', k }: { onHold: (on: boolean) => void; children: React.ReactNode; label: string; className?: string; k?: string }) {
@@ -94,10 +94,10 @@ export function ProcRail() {
       {!p.done && p.kind === 'rotate' && (
         <section className="mt-4">
           <div className="flex flex-wrap gap-2">
-            <HoldButton label="Turn the clip left" onHold={turn(-1)} k="←"><RotateCcw size={16} aria-hidden /> Turn</HoldButton>
-            <HoldButton label="Turn the clip right" onHold={turn(1)} k="→"><RotateCw size={16} aria-hidden /> Turn</HoldButton>
+            <HoldButton label={`Turn the ${p.id === 'pfa' ? 'catheter' : 'clip'} left`} onHold={turn(-1)} k="←"><RotateCcw size={16} aria-hidden /> Turn</HoldButton>
+            <HoldButton label={`Turn the ${p.id === 'pfa' ? 'catheter' : 'clip'} right`} onHold={turn(1)} k="→"><RotateCw size={16} aria-hidden /> Turn</HoldButton>
           </div>
-          {p.angle != null && <p className={`mt-2 text-[14px] font-semibold ${Math.abs(p.angle) <= 12 ? 'text-[#1f9d45]' : ''}`}>Arms {Math.abs(Math.round(p.angle))}° off the leak</p>}
+          {p.angle != null && <p className={`mt-2 text-[14px] font-semibold ${Math.abs(p.angle) <= 12 ? 'text-[#1f9d45]' : ''}`}>{p.id === 'pfa' ? `Splines ${Math.abs(Math.round(p.angle))}° from the gaps` : `Arms ${Math.abs(Math.round(p.angle))}° off the leak`}</p>}
           <button className="pill pill-primary mt-3" onClick={pressAction}>{p.label} <span className="kbd ml-2 !text-white" aria-hidden>Enter</span></button>
         </section>
       )}

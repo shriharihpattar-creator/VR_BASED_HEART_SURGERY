@@ -5,7 +5,7 @@ import asyncio, sys, json, time
 from playwright.async_api import async_playwright
 
 URL = 'http://localhost:4173/'
-ALL = ['stent', 'occluder', 'tavr', 'clip', 'cardioversion', 'defib', 'drain', 'pacemaker', 'vsdPatch', 'avr', 'mvRepair']
+ALL = ['stent', 'occluder', 'tavr', 'clip', 'cardioversion', 'defib', 'drain', 'pacemaker', 'vsdPatch', 'avr', 'mvRepair', 'watchman', 'pfa']
 
 STATE = '''(() => { const S = window.__sim, r = S.session.run, p = S.useApp.getState().proc, st = r && r.step;
   return { cs: S.useApp.getState().cs && S.useApp.getState().cs.stage, sheet: S.useApp.getState().sheet, done: !!(r && r.done), i: r ? r.i : -1,
@@ -63,7 +63,8 @@ async def run_proc(pg, proc, outdir, log):
         if k == 'rotate':
             a = s['angle']
             if abs(a) > 8:
-                nm = 'Turn the clip left' if a > 0 else 'Turn the clip right'
+                dev = 'catheter' if proc == 'pfa' else 'clip'
+                nm = f'Turn the {dev} left' if a > 0 else f'Turn the {dev} right'
                 async def ok():
                     q = await pg.evaluate('window.__sim.session.run.d.clip.angle'); return abs(q) <= 6
                 await hold(pg, nm, ok); continue

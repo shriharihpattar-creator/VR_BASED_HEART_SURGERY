@@ -3,7 +3,7 @@
 // Framework-free: the app turns the effects into physiology, sounds and visuals.
 import type { ConditionId, TreatmentId } from '../engine/conditions';
 import { PROCEDURES, RECOVERY, TOOLS, lower, type Step, type ToolId } from './defs';
-import { add, at, dot, mul, sub, type ProcGeometry, type V3 } from './geometry';
+import { add, at, dot, mul, sub, VEIN_NAMES, type ProcGeometry, type V3, type Vein } from './geometry';
 
 export type Effect =
   | { type: 'overlay'; key: 'fluid'; value: number }
@@ -13,6 +13,7 @@ export type Effect =
   | { type: 'treated' }
   | { type: 'cond'; cond: ConditionId }
   | { type: 'shock' }
+  | { type: 'pulse' }
   | { type: 'clot'; value: boolean }
   | { type: 'stroke' }
   | { type: 'say'; title: string; body: string };
@@ -34,8 +35,12 @@ export interface DeviceState {
   /** Open surgery: chest open, incision site held open, marked points done (and which were risky), devices in place. */
   open: { chest: boolean; site: 'ra' | 'ao' | 'la' | null; marks: Record<string, 'ok' | 'risky'>; bleeding: number;
     patch: boolean; valveSeated: boolean; valveTied: boolean; ringSeated: boolean; lifted: boolean; clamp: boolean; bypass: boolean };
+  /** Watchman: chosen size (mm), opened in the appendage, released. */
+  watchman: { size: number; deployed: boolean; released: boolean };
+  /** Ablation: pulses fired at each vein (0-2), veins whose ring has a gap, and the vein the catheter was last fired at. */
+  pfa: { fired: Partial<Record<Vein, number>>; gap: Partial<Record<Vein, boolean>> };
   /** Devices left in place after release: route and distance along it. */
-  left: Partial<Record<'stent' | 'tavr' | 'occluder' | 'clip' | 'leadless', { route: string; s: number }>>;
+  left: Partial<Record<'stent' | 'tavr' | 'occluder' | 'clip' | 'leadless' | 'watchman', { route: string; s: number }>>;
 }
 
 const SPEED_MM = 40, SLOW_MM = 9;
@@ -59,6 +64,7 @@ export class ProcedureRun {
     sheath: null, wire: null, dev: null, stent: 0, tavr: 0,
     clip: { open: 0, angle: 55, closed: false, crossed: false }, occluder: { left: false, right: false },
     leadless: { fixed: false, released: false }, ice: false, pacingWire: false, pads: [], paddles: [], clotGone: false, needle: null, drainLeft: false, left: {},
+    watchman: { size: 24, deployed: false, released: false }, pfa: { fired: {}, gap: {} },
     open: { chest: false, site: null, marks: {}, bleeding: 0, patch: false, valveSeated: false, valveTied: false, ringSeated: false, lifted: false, clamp: false, bypass: false },
   };
   private warned = new Set<string>();
@@ -83,6 +89,8 @@ export class ProcedureRun {
     this.i++; this.hold = 0; this.holding = false; this.still = 0; this.warned.clear();
     const nx = this.step;
     if (!nx) { this.finish(); return; }
+    // ablation: after a pulse the splines start 36 degrees away from the gaps between the scars
+    if (nx.kind === 'rotate' && this.id === 'pfa') { this.d.clip.angle = 36; this.d.clip.open = 1; }
     this.fx({ type: 'say', title: s.done, body: nx.text });
     if (!nx.tool || nx.tool === this.tool) this.prepare(nx);
   }
@@ -96,7 +104,7 @@ export class ProcedureRun {
     if (s.kind === 'reach' || s.kind === 'place') return { route: s.route, mark: s.mark };
     if ((s.kind === 'hold' || s.kind === 'press') && s.needs) return s.needs;
     if (s.kind === 'hold' && s.at) return s.at;
-    if (s.kind === 'rotate' && this.d.dev) return { route: this.d.dev.route, mark: 'aboveMv' };
+    if (s.kind === 'rotate' && this.d.dev) return { route: this.d.dev.route, mark: this.d.dev.route === 'clip' ? 'aboveMv' : 'ostium' };
     return null;
   }
   /** Bring a newly picked device in: catheters ride over the wire to just short of the target; the first wire starts at the access. */
@@ -106,6 +114,13 @@ export class ProcedureRun {
     const cur = this.d.dev;
     if (cur && cur.tool === s.tool && cur.route === c.route) return;
     const r = this.geo.routes[c.route];
+    // the left-atrium routes share their path up to the middle of the atrium: moving to another vein keeps the
+    // catheter (and its wire) in the atrium instead of starting again from the leg
+    if (cur && cur.tool === s.tool && r.marks.la != null && this.geo.routes[cur.route]?.marks.la != null) {
+      this.d.dev = { tool: s.tool, route: c.route, tip: Math.min(cur.tip, r.marks.la) };
+      if (this.d.wire) this.d.wire = { route: c.route, tip: Math.min(this.d.wire.tip, r.marks.la) };
+      return;
+    }
     const rail = this.d.wire?.route === c.route ? this.d.wire.tip : 0;
     const start = s.tool === 'guidewire' || rail === 0 ? 0 : Math.max(0, Math.min(rail, r.marks[c.mark]) - 45 * this.mm);
     if (s.tool === 'guidewire') this.d.wire = { route: c.route, tip: start };
@@ -217,7 +232,7 @@ export class ProcedureRun {
     if (this.d.wire && this.d.wire.route === dv.route && dv.tip > this.d.wire.tip) this.d.wire.tip = dv.tip;
     this.still = 0;
     // the transseptal needle only tents the septum until it is punctured
-    if (dv.route === 'clip' && !this.d.clip.crossed) {
+    if (r.marks.fossa != null && !this.d.clip.crossed) {
       const stop = r.marks.fossa + 1.5 * this.mm;
       if (dv.tip > stop) { dv.tip = stop; this.force = 0.6; return; }
     }
@@ -312,7 +327,8 @@ export class ProcedureRun {
     if (s.kind === 'rotate') {
       if (!this.needTool(s)) return;
       if (Math.abs(this.d.clip.angle) <= s.tol) { this.advanceStep(); return; }
-      this.bad(`The arms are ${Math.round(Math.abs(this.d.clip.angle))}° off the leak: only one flap would be caught. Turn the clip more.`, 'rot');
+      this.bad(this.id === 'pfa' ? `The splines are ${Math.round(Math.abs(this.d.clip.angle))}° away from the gaps: the second pulse would land on the same spots. Turn more.`
+        : `The arms are ${Math.round(Math.abs(this.d.clip.angle))}° off the leak: only one flap would be caught. Turn the clip more.`, 'rot');
       return;
     }
     if (s.kind !== 'press') { this.bad(`Not yet. ${s.text}`, 'press-now'); return; }
@@ -330,7 +346,8 @@ export class ProcedureRun {
     if (L === 'Open right disc') { this.d.occluder.right = true; release('occluder'); this.fx({ type: 'treated' }); }
     if (L === 'Withdraw balloon') { release('stent'); this.fx({ type: 'treated' }); }
     if (L === 'Remove delivery catheter') { release('tavr'); this.fx({ type: 'treated' }); }
-    if (L === 'Puncture septum') { this.d.clip.crossed = true; this.d.wire = { route: 'clip', tip: this.geo.routes.clip.marks.fossa + 12 * this.mm }; }
+    if (L === 'Puncture septum') { const rr = this.d.dev?.route ?? 'clip'; this.d.clip.crossed = true; this.d.wire = { route: rr, tip: this.geo.routes[rr].marks.fossa + 12 * this.mm }; }
+    if (this.id === 'watchman' || this.id === 'pfa') { if (this.leftAtrium(s, L)) return; }
     if (L === 'Close clip') { this.d.clip.closed = true; this.d.clip.open = 0; release('clip'); this.fx({ type: 'treated' }); }
     if (L === 'Twist to fix') this.d.leadless.fixed = true;
     if (L === 'Release') { this.d.leadless.released = true; release('leadless'); this.fx({ type: 'overlay', key: 'paced', value: true }); this.fx({ type: 'treated' }); }
@@ -383,16 +400,65 @@ export class ProcedureRun {
     this.advanceStep();
   }
 
+  /** Watchman and ablation actions. Returns true when it has already moved on (a complication inserted steps). */
+  private leftAtrium(s: Step, L: string): boolean {
+    const dv = this.d.dev;
+    if (L === 'Deploy plug') {
+      this.d.watchman.deployed = true;
+      if (this.flags.has('clotRisk')) {
+        this.flags.delete('clotRisk');
+        this.complication('Opening the plug squeezed the clot out of the appendage: it travelled to the brain. Stroke warning.', true); this.fx({ type: 'stroke' });
+      }
+    }
+    if (L === 'Recapture the plug') this.d.watchman.deployed = false;
+    if (L === 'Tug test' && this.flags.has('smallPlug')) {
+      this.flags.delete('smallPlug');
+      this.note('ok', 'Tug test done.'); this.i++;
+      this.complication('The 20 mm plug is smaller than the opening: there is a gap around it and it pulled out of the appendage on the tug test.', true);
+      this.insert(RECOVERY.plugOut); return true;
+    }
+    if (L === 'Release plug') { this.d.watchman.released = true; if (dv) { this.d.left.watchman = { route: dv.route, s: dv.tip }; this.d.dev = null; } }
+    if ((L === 'Fire' || L === 'Fire again' || L === 'Touch up') && dv && dv.route.startsWith('pv')) {
+      const v = dv.route.slice(2) as Vein; const r = this.geo.routes[dv.route];
+      const off = Math.abs(dv.tip - r.marks.ostium) / this.mm;
+      if (this.flags.has('clotRisk')) {
+        this.flags.delete('clotRisk');
+        this.complication('Moving the catheter in the left atrium knocked the appendage clot loose: it travelled to the brain. Stroke warning.', true); this.fx({ type: 'stroke' });
+      }
+      this.fx({ type: 'pulse' });
+      this.d.pfa.fired[v] = L === 'Touch up' ? 2 : Math.min(2, (this.d.pfa.fired[v] ?? 0) + 1);
+      // the splines must sit squarely on the opening; fired off-centre, part of the ring is missing
+      if (L === 'Touch up') { if (off <= 1.8) this.d.pfa.gap[v] = false; }
+      else if (off > 1.8) { this.d.pfa.gap[v] = true; this.note('info', `Fired ${off.toFixed(1)} mm off the opening of the ${VEIN_NAMES[v]} vein: part of the ring is missing.`); }
+    }
+    if (L === 'Check the rhythm') {
+      const gaps = (Object.keys(this.d.pfa.gap) as Vein[]).filter((v) => this.d.pfa.gap[v]);
+      if (gaps.length) {
+        this.note('ok', 'Rhythm checked.'); this.i++;
+        this.complication(`Atrial fibrillation goes on: a gap in the ring around the ${gaps.map((v) => VEIN_NAMES[v]).join(' and ')} vein${gaps.length > 1 ? 's' : ''} still lets stray signals through.`, true);
+        const fix: Step[] = gaps.flatMap((v): Step[] => [
+          { tool: 'pfa', kind: 'place', route: 'pv' + v, mark: 'ostium', tol: 1.8, text: `Go back to the ${VEIN_NAMES[v]} vein and centre the catheter exactly on its opening.`, done: `Centred on the ${VEIN_NAMES[v]} vein.` },
+          { tool: 'pfa', kind: 'press', label: 'Touch up', needs: { route: 'pv' + v, mark: 'ostium', tol: 1.8 }, text: 'Fire to close the gap in the ring.', done: 'The ring is complete.' },
+        ]);
+        fix.push({ tool: 'pfa', kind: 'press', label: 'Check the rhythm', text: 'Check the rhythm again.', done: 'All four veins isolated: the rhythm is regular again.' });
+        this.insert(fix); return true;
+      }
+      this.fx({ type: 'treated' });
+    }
+    void s; return false;
+  }
+
   choose(optionId: string) {
     const s = this.step; if (!s || s.kind !== 'choice' || this.done) return;
     const o = s.options.find((x) => x.id === optionId); if (!o) return;
     if (o.ok) {
       this.note('info', `${o.label}: ${o.why}`);
       if (o.id === 'thinner') { this.d.clotGone = true; this.fx({ type: 'clot', value: false }); this.note('info', 'Three weeks of blood thinner: the clot has dissolved.'); }
+      if (/^p\d+$/.test(o.id)) this.d.watchman.size = parseInt(o.id.slice(1), 10);
       this.advanceStep(); return;
     }
     this.bad(`${o.label}: ${o.why}`, 'opt:' + o.id);
-    if (o.flag) { this.flags.add(o.flag); this.advanceStep(); }   // the student goes ahead anyway; the consequence comes later
+    if (o.flag) { if (/^p\d+$/.test(o.id)) this.d.watchman.size = parseInt(o.id.slice(1), 10); this.flags.add(o.flag); this.advanceStep(); }   // the student goes ahead anyway; the consequence comes later
   }
 
   rotate(deg: number) {
