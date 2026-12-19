@@ -272,6 +272,8 @@ export const useApp = create<AppState>((set, get) => ({
     get().setCond(k);
     set({ view: { ...get().view, xray: false, slice: false, labels: mode === 'learn' } });
     if (get().inside) bus.emit({ type: 'outside' });
+    // the case is about the heart: lift it out of the body (Diagnose lives in the heart view)
+    if (get().space !== 'heart') get().setSpace('heart');
     const cs = get().cs!; logCase(cs, 'info', `Case started (${mode}).`);
     const how = mode === 'exam' ? 'Exam: no hints, and the condition is revealed only at the end.' : mode === 'learn' ? 'Learn: hints are free and every step is guided.' : 'Practice: hints are on request and each costs points.';
     get().setMsg('New case', `${CASES[k].story} Explore the heart, then press Diagnose. ${how}`);

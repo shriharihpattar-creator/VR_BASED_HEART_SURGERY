@@ -38,7 +38,9 @@ async def main():
         await pg.get_by_role('button', name='Training', exact=True).first.click(); await pg.wait_for_timeout(1200)
         await pg.get_by_role('dialog', name='New case').get_by_role('button', name='Learn Hints are free, labels are on and every target lights up.').click()
         await pg.wait_for_timeout(1500); s = await state(pg)
-        results['training_then_learn'] = s['sheet'] is None and s['mode'] == 'case'
+        await pg.wait_for_timeout(2500)
+        has_diag = await pg.get_by_role('button', name='Diagnose', exact=False).count() > 0
+        results['training_then_learn'] = s['sheet'] is None and s['mode'] == 'case' and has_diag
         await ctx.close()
 
         # 3. the guide is showing (Explore the body), then Training: the guide steps aside and the sheet works
