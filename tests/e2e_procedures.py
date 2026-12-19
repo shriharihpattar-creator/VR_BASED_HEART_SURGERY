@@ -102,7 +102,11 @@ async def run_proc(pg, proc, outdir, log):
     deb = await pg.get_by_role('dialog', name='Debrief').count()
     res = dict(proc=proc, done=s['done'], wrong=s['wrong'], complications=s['comp'], debrief=deb > 0, seconds=round(time.time() - t0))
     log(json.dumps(res))
-    if deb: await pg.get_by_role('button', name='Exit training', exact=True).first.click(); await pg.wait_for_timeout(800)
+    if deb:  # the debrief's own close button must work (it sits over the 3D view)
+        await pg.get_by_role('dialog', name='Debrief').get_by_role('button', name='Close').click(); await pg.wait_for_timeout(800)
+        res['debrief'] = await pg.evaluate('window.__sim.useApp.getState().sheet') is None
+        log(json.dumps(res))
+        await pg.get_by_role('button', name='Exit training', exact=True).first.click(); await pg.wait_for_timeout(800)
     return res
 
 async def main(outdir, procs):

@@ -194,18 +194,20 @@ const STEPS = [
 
 /** First-visit guide, three short steps. */
 export function Guide() {
-  const step = useApp((s) => s.guide); const screen = useApp((s) => s.screen); const xr = useApp((s) => s.xr);
+  const step = useApp((s) => s.guide); const screen = useApp((s) => s.screen); const xr = useApp((s) => s.xr); const sheet = useApp((s) => s.sheet);
   useEffect(() => {
-    if (screen !== 'sim' || useApp.getState().guide !== null) return;
+    // not while a sheet is open (Training, Quiz...): the person already knows where they are going
+    if (screen !== 'sim' || useApp.getState().guide !== null || useApp.getState().sheet) return;
     let seen = true; try { seen = localStorage.getItem('cv.guide.done') === '1'; } catch { /* blocked storage: skip */ }
     if (!seen && !navigator.webdriver) useApp.getState().setGuide(0);
   }, [screen]);
-  if (step === null || xr) return null;
+  if (step === null || xr || sheet) return null;
   const s = STEPS[step]; const I = s.icon; const last = step === STEPS.length - 1;
   const set = useApp.getState().setGuide;
   return (
-    <motion.div className="pointer-events-auto fixed inset-0 z-40 flex items-end justify-center bg-ink/10 p-6 pb-28" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-      <motion.div key={step} role="dialog" aria-modal="true" aria-label={`Guide, step ${step + 1} of 3: ${s.t}`} className="card w-full max-w-[460px] p-7"
+    // a floating card, not a wall: the page stays usable (step 1 asks you to drag and zoom)
+    <motion.div className="pointer-events-none fixed inset-0 z-[35] flex items-end justify-center p-6 pb-28" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+      <motion.div key={step} role="dialog" aria-label={`Guide, step ${step + 1} of 3: ${s.t}`} className="card pointer-events-auto w-full max-w-[460px] p-7 shadow-card"
         initial={{ y: 16, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.4, ease: [0, 0, 0.5, 1] }}>
         <div className="flex items-center gap-3"><span className="flex h-10 w-10 items-center justify-center rounded-full bg-raised"><I size={20} className="text-accent" aria-hidden /></span>
           <p className="text-[12px] font-semibold text-ink-2">Step {step + 1} of 3</p></div>

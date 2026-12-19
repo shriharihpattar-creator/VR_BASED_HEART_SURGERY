@@ -335,7 +335,8 @@ export const useApp = create<AppState>((set, get) => ({
     startProcedure(id);
   },
   exitCase: () => { session.run = null; set({ mode: 'explore', cs: null, proc: null, sheet: null }); get().setCond('normal'); },
-  setSheet: (sheet) => set({ sheet }),
+  // a sheet and the welcome guide never stack: opening a sheet puts the guide away (it comes back on a later visit)
+  setSheet: (sheet) => set(sheet && get().guide !== null ? { sheet, guide: null } : { sheet }),
   setQuality: (quality) => { set({ quality }); try { localStorage.setItem('cv.quality', quality); } catch { /* storage blocked */ } },
 
   pickTool: (t) => {

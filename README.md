@@ -153,6 +153,7 @@ npm test         # engine, vital-sign and procedure unit tests (all 11 treatment
 # with `npx vite preview --port 4173` running:
 python3 tests/vr_emulator.py /tmp            # enter VR, grab, resize, panel press, teleport, snap-turn (IWER, Quest 3)
 python3 tests/e2e_procedures.py /tmp         # all 11 treatments with the mouse in the browser
+python3 tests/guide_sheets.py                # first visit: the welcome guide never blocks Training / New case / Debrief
 python3 tests/vr_procedures.py /tmp controller   # all 11 treatments with emulated Quest controllers
 python3 tests/vr_procedures.py /tmp hand stent   # with emulated hands (pinch)
 python3 tests/offline.py                     # loads once, goes offline, reloads: body and heart still load
