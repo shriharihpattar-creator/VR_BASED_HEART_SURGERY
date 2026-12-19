@@ -44,7 +44,13 @@ async def run_proc(pg, proc, outdir, log):
         key = (s['i'], s['kind']); same = same + 1 if key == last else 0; last = key
         if same > 400: log(f'{proc}: stuck at {key}'); break
         if s['tool'] and s['held'] != s['tool']:
-            await pg.get_by_role('toolbar', name='Instrument tray').get_by_role('button', name=s['toolName'], exact=True).click(); await pg.wait_for_timeout(150); continue
+            tray = pg.get_by_role('toolbar', name='Instrument tray')
+            if await tray.get_by_role('button', name=s['toolName'], exact=True).count() == 0:  # in the other section of the tray
+                for sec in ('Catheter lab', 'Surgical'):
+                    if await tray.get_by_role('tab', name=sec, exact=True).get_attribute('aria-selected') != 'true':
+                        await tray.get_by_role('tab', name=sec, exact=True).click(); await pg.wait_for_timeout(150); break
+                continue
+            await tray.get_by_role('button', name=s['toolName'], exact=True).click(); await pg.wait_for_timeout(150); continue
         k = s['kind']
         if k in ('target', 'points'):  # a zone, or the next mark of a cut or a row of stitches
             xy = await target_xy(pg, s['target'] if k == 'target' else s['pt'])

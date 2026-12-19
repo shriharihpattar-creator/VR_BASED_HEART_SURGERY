@@ -127,14 +127,30 @@ export function ProcRail() {
   );
 }
 
+/** The tray has two sections, like two trolleys: catheter-lab instruments and surgical instruments. */
+const groupOf = (t: ToolId): 'cath' | 'open' => (TOOLS[t].kind === 'open' ? 'open' : 'cath');
+
 export function ToolTray() {
   const p = useApp((s) => s.proc); const cs = useApp((s) => s.cs);
+  const [grp, setGrp] = useState<'cath' | 'open'>('cath');
+  const id = p?.id, guided = !!p && !!cs && (cs.tm === 'learn' || p.showGuide), need = p?.tool ?? null, held = p?.held ?? null;
+  // a new procedure opens its own section; a held tool shows where it came from; with the guide on, the section of the needed tool opens
+  useEffect(() => { if (id) setGrp(OPEN_SURGERY.has(id) || id === 'drain' || id === 'defib' ? 'open' : 'cath'); }, [id]);
+  useEffect(() => { if (held) setGrp(groupOf(held)); }, [held]);
+  useEffect(() => { if (guided && need) setGrp(groupOf(need)); }, [guided, need]);
   if (!p || p.done || !cs) return null;
   const glow = (t: ToolId) => p.tool === t && p.held !== t && (cs.tm === 'learn' || p.showGuide);
+  const tab = (g: 'cath' | 'open', label: string) => (
+    <button role="tab" aria-selected={grp === g} onClick={() => setGrp(g)}
+      className={`chip !h-6 !px-3 !text-[11px] ${grp === g ? '!bg-ink !text-white' : ''} ${guided && need && groupOf(need) === g && grp !== g ? 'ring-2 ring-[#30d158] ring-offset-1' : ''}`}>{label}</button>
+  );
   return (
     <div className="glass pointer-events-auto absolute bottom-3 left-[328px] right-[408px] z-20 rounded-[20px] px-2 py-2 shadow-card" role="toolbar" aria-label="Instrument tray">
+      <div className="mb-1.5 flex justify-center gap-1" role="tablist" aria-label="Tray section">
+        {tab('cath', 'Catheter lab')}{tab('open', 'Surgical')}
+      </div>
       <div className="flex flex-wrap justify-center gap-1">
-        {TRAY.map((t) => (
+        {TRAY.filter((t) => groupOf(t) === grp).map((t) => (
           <button key={t} title={`${TOOLS[t].name}: ${TOOLS[t].what} ${TOOLS[t].how}`} aria-label={TOOLS[t].name} aria-pressed={p.held === t} onClick={() => useApp.getState().pickTool(t)}
             className={`chip !h-7 !px-2 !text-[11.5px] ${glow(t) ? 'ring-2 ring-[#30d158] ring-offset-1' : ''}`}>{TOOL_SHORT[t] ?? TOOLS[t].name}</button>
         ))}

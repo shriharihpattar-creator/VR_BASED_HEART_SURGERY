@@ -84,7 +84,7 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
   cutting off the line → bleeding → clear it with suction; a stitch on the conduction bundle → heart block → pacing;
   skipping de-airing → stroke warning; the heart restarting in VF after the valve operation → shock it with the internal paddles.
 
-  - A 21-piece instrument tray; every step needs the right instrument and the right target zone, and a wrong one gets a
+  - A 21-piece instrument tray in two sections (catheter lab and surgical, like two trolleys); every step needs the right instrument and the right target zone, and a wrong one gets a
     short reason. Catheters follow centre-lines measured on the real heart and bend with every beat; a depth marker,
     a millimetre read-out and a wall-contact meter guide each placement.
   - Live **X-ray** (fluoroscopy-style, from the front) and **ICE ultrasound** (a cut through the heart from the probe in the
