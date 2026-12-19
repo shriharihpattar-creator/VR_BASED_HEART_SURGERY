@@ -2,6 +2,7 @@
 // an X-ray (fluoroscopy-style) silhouette seen from the front, and an ICE ultrasound slice from the probe
 // in the right atrium with a colour jet for leaks. Rendered a few times a second from the 3D scene.
 import * as THREE from 'three';
+import { OPEN_SURGERY } from './defs';
 import type { HeartSim } from '../heart/HeartSim';
 import { LAYER_DEV, LAYER_JET, LAYER_TISSUE, type ProcScene } from './ProcScene';
 import { add, mul, nrm, sub, type V3 } from './geometry';
@@ -44,7 +45,7 @@ export class Imager {
 
   /** Call every frame; renders one of the two views at about 8 images per second each. */
   update(gl: THREE.WebGLRenderer, scene: THREE.Scene, sim: HeartSim, ps: ProcScene, run: ProcedureRun | null, dt: number) {
-    if (!run) return;
+    if (!run || OPEN_SURGERY.has(run.id)) return;
     this.acc += dt; const every = world.detail === 'low' ? 1 / 6 : gl.xr.isPresenting ? 1 / 10 : 1 / 16;
     if (this.acc < every) return; this.acc = 0;
     const ice = ps.iceView(run); imaging.iceOn = !!ice;

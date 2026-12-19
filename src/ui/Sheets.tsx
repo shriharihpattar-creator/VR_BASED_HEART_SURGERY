@@ -20,12 +20,14 @@ const KEYS: [string, string][] = [
   ['Procedure: ↑ ↓ · Shift', 'Push or pull the catheter · fine moves (also Alt + mouse wheel)'],
   ['Procedure: ← → · Space · Enter', 'Turn the clip · hold an action (inflate, expand, charge, aspirate) · press an action'],
   ['Procedure: 1 – 4', 'Answer a question'],
+  ['Open-heart surgery', 'Pick scissors and click the marks along the dotted line (or along the line itself) to cut; pick the needle holder and click each mark to stitch'],
   ['?', 'Show these shortcuts'],
   ['VR: grip · both grips', 'Grab and turn the heart · resize it'],
   ['VR: trigger', 'Press panel buttons, pick a part for details, teleport (point at the floor)'],
   ['VR: right stick · A · B', 'Snap-turn 30° · body or heart · close the details card'],
   ['VR: left X · Y · wrist', 'Skin · blood flow · turn the left controller to your face for the wrist menu'],
   ['VR: left stick up · down', 'During a procedure: push or pull the catheter (tilt a little for fine moves)'],
+  ['VR: trigger or pinch on a mark', 'Open-heart surgery: cut along the line or place a stitch'],
 ];
 
 const CREDITS: [string, string][] = [
@@ -35,7 +37,7 @@ const CREDITS: [string, string][] = [
   ['Interface', 'React, Tailwind CSS, Framer Motion, Lucide icons (ISC), Inter typeface (SIL Open Font License).'],
   ['VR', 'Controller models: WebXR Input Profiles (MIT). Testing: Meta IWER emulator (MIT).'],
   ['Offline and detail', 'Offline caching: vite-plugin-pwa and Workbox (MIT). Low-detail meshes: meshoptimizer (MIT).'],
-  ['Procedures', 'Steps follow public descriptions of each treatment (AHA and Mayo Clinic on TAVR, NICE on VSD closure, Siemens Healthineers on ICE, UCSF on the Watchman, AORN on cardiothoracic instruments), simplified for teaching.'],
+  ['Procedures', 'Steps follow public descriptions of each treatment (AHA and Mayo Clinic on TAVR, NICE on VSD closure, Siemens Healthineers on ICE, UCSF on the Watchman, AORN on cardiothoracic instruments; CTSNet and Johnson & Johnson Institute operative steps for aortic valve replacement and mitral repair, Children\'s Wisconsin and Cleveland Clinic on VSD patch closure and mitral repair), simplified for teaching.'],
   ['Medical content', 'Simplified for education. Vital signs follow textbook physiology (Frank–Starling, Windkessel, Bazett) but this is not a clinically validated training system.'],
 ];
 

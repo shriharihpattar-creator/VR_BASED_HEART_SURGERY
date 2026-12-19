@@ -4,7 +4,7 @@
 export type ConditionId = 'normal' | 'mi' | 'vsd' | 'as' | 'mr' | 'af' | 'vf' | 'tamp' | 'chb';
 export type DiagnosisId = Exclude<ConditionId, 'normal'>;
 /** Hands-on treatments (see src/procedures/defs.ts for their steps). */
-export type TreatmentId = 'stent' | 'occluder' | 'tavr' | 'clip' | 'cardioversion' | 'defib' | 'drain' | 'pacemaker';
+export type TreatmentId = 'stent' | 'occluder' | 'tavr' | 'clip' | 'cardioversion' | 'defib' | 'drain' | 'pacemaker' | 'vsdPatch' | 'avr' | 'mvRepair';
 
 export interface Condition {
   name: string;
@@ -82,10 +82,12 @@ export const TREATMENTS: [TreatmentId, string][] = [
   ['stent', 'Coronary stent (catheter)'], ['occluder', 'Septal occluder (catheter)'], ['tavr', 'TAVR valve (catheter)'],
   ['clip', 'Mitral clip (catheter)'], ['cardioversion', 'Synchronised cardioversion'], ['defib', 'Internal defibrillation'],
   ['drain', 'Pericardial drain'], ['pacemaker', 'Leadless pacemaker (catheter)'],
+  ['vsdPatch', 'Patch closure (open-heart surgery)'], ['avr', 'Aortic valve replacement (open-heart surgery)'], ['mvRepair', 'Mitral valve repair (open-heart surgery)'],
 ];
 
 export const TREATMENT_FOR: Record<TreatmentId, DiagnosisId> = {
   stent: 'mi', occluder: 'vsd', tavr: 'as', clip: 'mr', cardioversion: 'af', defib: 'vf', drain: 'tamp', pacemaker: 'chb',
+  vsdPatch: 'vsd', avr: 'as', mvRepair: 'mr',
 };
 
 export const TREATMENT_WHY: Record<TreatmentId, string> = {
@@ -97,6 +99,9 @@ export const TREATMENT_WHY: Record<TreatmentId, string> = {
   defib: 'An unsynchronised shock stops the chaotic ventricular rhythm so the heart\u2019s own pacemaker can restart a normal beat.',
   drain: 'Draining the fluid from around the heart lets the chambers fill again, so the blood pressure comes back.',
   pacemaker: 'A pacemaker fixed in the right ventricle beats it at a normal rate when the signal from the atria cannot get through.',
+  vsdPatch: 'With the heart stopped on the heart-lung machine, a fabric patch is sewn over the hole from the right side, closing the leak for good; the lining of the heart grows over it.',
+  avr: 'With the heart stopped, the calcified cusps are cut out and a new valve is sewn into the ring, so blood leaves the left ventricle freely again.',
+  mvRepair: 'With the heart stopped, the floppy flaps are stitched together in the middle and a support ring is sewn around the valve, so the flaps meet again and the leak stops.',
 };
 
 /** Score out of 100 for a finished case. */

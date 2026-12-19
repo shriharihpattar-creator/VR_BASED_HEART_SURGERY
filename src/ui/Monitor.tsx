@@ -78,7 +78,7 @@ export function Monitor() {
       label(sp === null ? '--' : String(sp), 2 * col + 8, ny + 18, spCol, 56, 700);
 
       // derived values
-      const extra = vf ? 'No cardiac output' : [
+      const extra = vf ? 'No cardiac output' : engine.ov.arrest ? (engine.ov.bypass ? `Heart-lung machine flow ${v.co.toFixed(1)} L/min   ·   heart stopped` : 'No cardiac output') : [
         `CO ${v.co.toFixed(1)} L/min`, `SV ${Math.round(v.sv)} mL`, `EF ${Math.round(v.ef * 100)}%`,
         ...(v.gradient > 25 ? [`AV gradient ${Math.round(v.gradient)} mmHg`] : []),
         ...(v.qpqs > 1.05 ? [`Qp:Qs ${v.qpqs.toFixed(1)}`] : []),

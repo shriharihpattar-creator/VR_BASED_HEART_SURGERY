@@ -28,6 +28,10 @@ export interface ProcGeometry {
   mm: number;
   routes: Record<string, Route>;
   targets: Record<string, Target>;
+  /** Open surgery: the cut plane that shows the work area through each incision (keeps the side the normal points to). */
+  openPlanes: Record<'ra' | 'ao' | 'la', { p: V3; n: V3 }>;
+  /** Open surgery: where the heart-lung machine tubes go in (arterial into the aorta, venous into the right atrium). */
+  cannula: { ao: { p: V3; n: V3 }; ra: { p: V3; n: V3 } };
 }
 
 function catmull(ctrl: V3[], n = 10): V3[] {
@@ -77,6 +81,29 @@ export function at(route: Route, s: number): { p: V3; t: V3 } {
   if (s > L) return { p: add(p, mul(t, s - L)), t };   // past the end the tip keeps going straight (into the wall)
   if (!isFinite(t[0])) t = [0, 1, 0];
   return { p, t };
+}
+
+/** Nearest outer-surface vertex of the given regions to a point. */
+function nearestSurface(m: MeshSample, regions: number[], q: V3): { p: V3; n: V3 } {
+  let bd = Infinity, bi = 0; const nv = m.pos.length / 3;
+  for (let i = 0; i < nv; i++) {
+    if (!regions.includes(m.attr[i * 4]) || m.attr[i * 4 + 1] > 127) continue;
+    const dx = m.pos[i * 3] - q[0], dy = m.pos[i * 3 + 1] - q[1], dz = m.pos[i * 3 + 2] - q[2]; const d = dx * dx + dy * dy + dz * dz;
+    if (d < bd) { bd = d; bi = i; }
+  }
+  return { p: [m.pos[bi * 3], m.pos[bi * 3 + 1], m.pos[bi * 3 + 2]], n: nrm([m.nrm[bi * 3] / 127, m.nrm[bi * 3 + 1] / 127, m.nrm[bi * 3 + 2] / 127]) };
+}
+/** n points along a straight line laid over the surface (an incision), each snapped to the surface and lifted 0.8 mm. */
+function lineOnSurface(m: MeshSample, regions: number[], centre: V3, dir: V3, len: number, n: number, mm: number): { p: V3; n: V3 }[] {
+  return Array.from({ length: n }, (_, k) => {
+    const q = add(centre, mul(dir, -len / 2 + (len * k) / (n - 1)));
+    const s = nearestSurface(m, regions, q); return { p: add(s.p, mul(s.n, 0.8 * mm)), n: s.n };
+  });
+}
+/** A ring of points around a centre in the plane across a normal, starting from a reference direction. */
+function ringPts(c: V3, n: V3, ref: V3, r: number, count: number, start = 0): V3[] {
+  const u = nrm(sub(ref, mul(n, dot(ref, n)))); const v: V3 = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+  return Array.from({ length: count }, (_, k) => { const a = start + (k * 2 * Math.PI) / count; return add(c, add(mul(u, Math.cos(a) * r), mul(v, Math.sin(a) * r))); });
 }
 
 /** Pick a muscle-mesh point: region filter + scoring direction (outer surface only). */
@@ -185,5 +212,61 @@ export function buildGeometry(D: HeartData, mesh: MeshSample): ProcGeometry {
   targets.padRight = t(add(base.p, mul(base.n, 25 * mm)), 'Below the right collarbone (pad)', 16, base.n);
   targets.padApex = t(add(D.axis.A as V3, mul(nrm(sub(D.axis.A as V3, D.axis.B as V3)), 25 * mm)), 'Over the apex, left side (pad)', 16);
   targets.fossa = t(fossa, 'Fossa ovalis (thin part of the atrial septum)', 6);
-  return { mm, routes, targets };
+
+  // ---------- open-heart surgery ----------
+  const oCtr = mul(add(add(AV.c as V3, MV.c as V3), TV.c as V3), 1 / 3);
+  targets.sternum = t(add(oCtr, [0, 0.06, 0.6]), 'Breastbone (sternotomy)', 18, [0, 0, 1]);
+  const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const oAxis = nrm(D.axis.d as V3);
+  const incision = (key: string, label: string, regions: number[], centre: { p: V3; n: V3 }, dir: V3, lenMm: number) => {
+    const line = lineOnSurface(mesh, regions, centre.p, nrm(sub(dir, mul(centre.n, dot(dir, centre.n)))), lenMm * mm, 4, mm);
+    line.forEach((q, i) => { targets[`${key}Cut${i + 1}`] = t(q.p, `${label}: cut mark ${i + 1}`, 3.5, q.n); });
+    for (let i = 0; i < 3; i++) { const mid = mul(add(line[i].p, line[i + 1].p), 0.5); const s0 = nearestSurface(mesh, regions, mid); targets[`${key}Close${i + 1}`] = t(add(s0.p, mul(s0.n, 0.8 * mm)), `${label}: closing stitch ${i + 1}`, 3.5, s0.n); }
+    const mid = mul(add(line[1].p, line[2].p), 0.5);
+    targets[`${key}Open`] = t(add(mid, mul(centre.n, 3 * mm)), `${label} (hold open)`, 8, centre.n);
+    return { p: mid, n: centre.n };
+  };
+  // right atrium: an incision parallel to the groove between atrium and ventricle
+  const raC = surfacePoint(mesh, [2], (p) => -p[0] * 0.6 + p[2] * 1.0);
+  const raInc = incision('ra', 'Right atrium', [2], raC, cross(oAxis, raC.n), 30);
+  // aorta: across the front of the ascending aorta, about 18 mm above the valve
+  const aoN = nrm(AV.n as V3);
+  const aoC = nearestSurface(mesh, [4], add(add(AV.c as V3, mul(aoN, 18 * mm)), [0, 0, 0.12]));
+  const aoInc = incision('ao', 'Aorta', [4], aoC, cross(aoN, aoC.n), 22);
+  // left atrium: up and down along the groove on its right side (Sondergaard's groove), behind the right atrium
+  const laC = surfacePoint(mesh, [3], (p) => -p[0] * 1.0 - p[2] * 0.3 + p[1] * 0.2);
+  const laInc = incision('la', 'Left atrium', [3], laC, [0, 1, 0], 28);
+
+  // VSD patch: stitches around the patch on the right-ventricle side; the lower edge carries the conduction bundle
+  const oVsd = D.vsd; const oVn = nrm(oVsd.n as V3), oVp = oVsd.p as V3, oVr = oVsd.r;
+  targets.vsdHole = t(oVp, 'The hole (patch goes on its right-ventricle side)', 7, oVn);
+  const oDown: V3 = [0, -1, 0];
+  const oRing6 = ringPts(oVp, oVn, oDown, oVr * 1.45, 6, Math.PI / 6 + Math.PI);   // ps5, ps6 end up at the bottom
+  oRing6.forEach((q, i) => { targets[`ps${i + 1}`] = t(q, `Patch stitch ${i + 1}`, 3.2, oVn); });
+  for (const k of [5, 6]) {
+    const q = oRing6[k - 1]; const out = nrm(sub(q, oVp));
+    targets[`ps${k}`] = t(add(oVp, mul(out, oVr * 1.85)), `Patch stitch ${k} (right-ventricle side, away from the edge)`, 3.2, oVn);
+    targets[`ps${k}rim`] = t(add(oVp, mul(out, oVr * 1.1)), `Patch stitch ${k} (on the edge of the hole)`, 3.2, oVn);
+  }
+  // aortic valve: three cusps, six ring stitches; the one towards the septum lies near the conduction bundle
+  const oAvc = AV.c as V3, oAvr = AV.r;
+  ringPts(oAvc, aoN, AV.a as V3, oAvr * 0.45, 3).forEach((q, i) => { targets[`cusp${i + 1}`] = t(q, `Calcified cusp ${i + 1}`, 5, aoN); });
+  const oToSeptum = sub(TV.c as V3, oAvc);
+  ringPts(oAvc, aoN, oToSeptum, oAvr * 0.98, 6, -Math.PI).forEach((q, i) => { targets[`an${i + 1}`] = t(add(q, mul(aoN, 1.5 * mm)), `Valve-ring stitch ${i + 1}`, 3.2, aoN); });
+  const oSept = ringPts(oAvc, aoN, oToSeptum, oAvr * 0.98, 1)[0];
+  targets.an4 = t(add(oSept, mul(aoN, 2 * mm)), 'Valve-ring stitch 4 (small bite at the ring)', 3.2, aoN);
+  targets.an4rim = t(add(ringPts(oAvc, aoN, oToSeptum, oAvr * 1.12, 1)[0], mul(aoN, -5 * mm)), 'Valve-ring stitch 4 (deep, below the ring)', 3.2, aoN);
+  // mitral valve: oBack flap, edge-to-edge stitches, ring stitches
+  const oMvc = MV.c as V3, oMvn = nrm(MV.n as V3), oMvr = MV.r;
+  const oBack = mul(sub(AV.c as V3, oMvc), -1);
+  targets.mvLeaflet = t(ringPts(oMvc, oMvn, oBack, oMvr * 0.5, 1)[0], 'Back (posterior) flap of the mitral valve', 6, oMvn);
+  const oSide = ringPts(oMvc, oMvn, oBack, oMvr * 0.13, 4);
+  targets.mvEdge1 = t(oSide[1], 'Edge-to-edge stitch 1', 3.2, oMvn); targets.mvEdge2 = t(oSide[3], 'Edge-to-edge stitch 2', 3.2, oMvn);
+  ringPts(oMvc, oMvn, oBack, oMvr * 1.02, 4, Math.PI / 4).forEach((q, i) => { targets[`ring${i + 1}`] = t(add(q, mul(oMvn, -1.5 * mm)), `Ring stitch ${i + 1}`, 3.2, oMvn); });
+
+  const plane = (work: V3, inc: V3) => { const n = nrm(sub(work, inc)); return { p: sub(work, mul(n, 10 * mm)), n }; };
+  const openPlanes = { ra: plane(oVsd.c as V3, raInc.p), ao: plane(oAvc, aoInc.p), la: plane(oMvc, laInc.p) };
+  const aoCan = nearestSurface(mesh, [4], add(add(oAvc, mul(aoN, 45 * mm)), [0, 0, 0.1]));
+  const raCan = surfacePoint(mesh, [2], (p) => p[1] * 1.0 - p[0] * 0.4 + p[2] * 0.2);
+  return { mm, routes, targets, openPlanes, cannula: { ao: aoCan, ra: raCan } };
 }

@@ -5,11 +5,12 @@ import asyncio, sys, json, time
 from playwright.async_api import async_playwright
 
 URL = 'http://localhost:4173/'
-ALL = ['stent', 'occluder', 'tavr', 'clip', 'cardioversion', 'defib', 'drain', 'pacemaker']
+ALL = ['stent', 'occluder', 'tavr', 'clip', 'cardioversion', 'defib', 'drain', 'pacemaker', 'vsdPatch', 'avr', 'mvRepair']
 
 STATE = '''(() => { const S = window.__sim, r = S.session.run, p = S.useApp.getState().proc, st = r && r.step;
   return { cs: S.useApp.getState().cs && S.useApp.getState().cs.stage, sheet: S.useApp.getState().sheet, done: !!(r && r.done), i: r ? r.i : -1,
     kind: st ? st.kind : null, tool: st && st.tool || null, held: r ? r.tool : null, target: st && st.target || null,
+    pt: st && st.kind === 'points' ? st.pts.find(q => !r.d.open.marks[q]) : null,
     ok: st && st.options ? st.options.find(o => o.ok).label : null, label: st && st.label || null,
     off: p ? p.offMm : null, tol: p ? p.tol : null, angle: r ? r.d.clip.angle : null, gauge: p && p.gauge ? p.gauge.value : null,
     wrong: r ? r.wrong : 0, comp: r ? r.complications : 0, toolName: st && st.tool ? window.__tools[st.tool] : null }; })()'''
@@ -43,13 +44,13 @@ async def run_proc(pg, proc, outdir, log):
         key = (s['i'], s['kind']); same = same + 1 if key == last else 0; last = key
         if same > 400: log(f'{proc}: stuck at {key}'); break
         if s['tool'] and s['held'] != s['tool']:
-            await pg.get_by_role('button', name=s['toolName'], exact=True).first.click(); await pg.wait_for_timeout(150); continue
+            await pg.get_by_role('toolbar', name='Instrument tray').get_by_role('button', name=s['toolName'], exact=True).click(); await pg.wait_for_timeout(150); continue
         k = s['kind']
-        if k == 'target':
-            xy = await target_xy(pg, s['target'])
+        if k in ('target', 'points'):  # a zone, or the next mark of a cut or a row of stitches
+            xy = await target_xy(pg, s['target'] if k == 'target' else s['pt'])
             covered = await pg.evaluate('([x, y]) => { const e = document.elementFromPoint(x, y); return !e || e.tagName !== "CANVAS"; }', xy)
             if covered:  # like a student: zoom out (Page Down) until the zone is in view
-                log(f'{proc}: target {s["target"]} under the interface, zooming out'); await pg.keyboard.press('PageDown'); await pg.wait_for_timeout(600); continue
+                log(f'{proc}: target {s["target"] or s["pt"]} under the interface, zooming out'); await pg.keyboard.press('PageDown'); await pg.wait_for_timeout(600); continue
             await pg.mouse.click(xy[0], xy[1]); await pg.wait_for_timeout(250); continue
         if k == 'choice':
             await pg.get_by_role('button', name=s['ok'], exact=True).first.click(); await pg.wait_for_timeout(250); continue
@@ -77,11 +78,10 @@ async def run_proc(pg, proc, outdir, log):
         if k == 'place':
             await pg.wait_for_timeout(200); continue
         if k == 'press':
-            if not shot_mid: await pg.screenshot(path=f'{outdir}/{proc}_mid.png'); shot_mid = True
+            if not shot_mid and proc not in ('vsdPatch', 'avr', 'mvRepair'): await pg.screenshot(path=f'{outdir}/{proc}_mid.png'); shot_mid = True
             await pg.get_by_role('button', name=s['label'], exact=True).first.click(); await pg.wait_for_timeout(300); continue
         if k == 'hold':
-            if not shot_mid and proc in ('stent', 'tavr', 'drain'):
-                pass
+            pass
             async def full():
                 g = await pg.evaluate('(() => { const p = window.__sim.useApp.getState().proc; return p ? [p.gauge ? p.gauge.value : 1, p.kind, p.i] : [1, null, -1]; })()')
                 if g[2] != s['i'] or g[1] != 'hold': return True

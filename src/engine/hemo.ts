@@ -32,8 +32,10 @@ export interface Overlays {
   coronary: boolean;  // a coronary opening blocked (e.g. a TAVR valve set too high)
   block: boolean;     // complete heart block (e.g. a device pressing on the conduction path)
   paced: boolean;     // a pacemaker is driving the ventricles
+  bypass: boolean;    // heart-lung machine running (open-heart surgery)
+  arrest: boolean;    // heart stopped with cardioplegia while on bypass
 }
-export const NO_OVERLAYS: Overlays = { fluid: 0, coronary: false, block: false, paced: false };
+export const NO_OVERLAYS: Overlays = { fluid: 0, coronary: false, block: false, paced: false, bypass: false, arrest: false };
 
 export function hemoParams(cond: ConditionId, miLevel: number, ov: Overlays = NO_OVERLAYS): HemoParams {
   let p = baseParams(cond, miLevel);

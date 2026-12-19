@@ -9,12 +9,12 @@ import { CONDITIONS, DIAGNOSES, TREATMENTS, type ConditionId, type TreatmentId }
 import { LAYER_LABELS } from '../body/BodyScene';
 import { monitorCanvas } from '../ui/Monitor';
 import { Button3D, Panel3D, grid } from './ui3d';
-import { TOOLS, lower, TRAY } from '../procedures/defs';
+import { OPEN_SURGERY, TOOLS, lower, TRAY } from '../procedures/defs';
 import { session } from '../procedures/session';
 import { imaging } from '../procedures/Imaging';
 
-const SHORT: Record<TreatmentId, string> = { stent: 'Stent', occluder: 'Occluder', tavr: 'TAVR', clip: 'Mitral clip', cardioversion: 'Cardioversion', defib: 'Defibrillation', drain: 'Pericardial drain', pacemaker: 'Pacemaker' };
-const TOOL_SHORT: Partial<Record<string, string>> = { needle: 'Drain needle', needleHolder: 'Needle holder', pacingWire: 'Pacing wire', transseptal: 'Transseptal', leadless: 'Leadless pacer', pads: 'Pads' };
+const SHORT: Record<TreatmentId, string> = { stent: 'Stent', occluder: 'Occluder', tavr: 'TAVR', clip: 'Mitral clip', cardioversion: 'Cardioversion', defib: 'Defibrillation', drain: 'Pericardial drain', pacemaker: 'Pacemaker', vsdPatch: 'VSD patch (open)', avr: 'Valve replacement (open)', mvRepair: 'Mitral repair (open)' };
+const TOOL_SHORT: Partial<Record<string, string>> = { needle: 'Drain needle', needleHolder: 'Needle holder', pacingWire: 'Pacing wire', transseptal: 'Transseptal', leadless: 'Leadless pacer', pads: 'Pads', prosthesis: 'Surgical valve', ring: 'Mitral ring' };
 
 type Tab = 'view' | 'inside' | 'condition' | 'training';
 const PW = 0.58, PH = 0.56;
@@ -152,7 +152,8 @@ function VRProcPanel() {
   const actPos = grid(acts.length, choice ? 1 : 3, choice ? W - 0.04 : AW, 0.044, x0, top - 0.325, 0.008);
   const need = p.tool && p.held !== p.tool ? `Take the ${lower(TOOLS[p.tool].name)} from the tray. ` : '';
   const off = p.offMm == null ? '' : Math.abs(p.offMm) <= (p.tol ?? 0) ? 'On the mark. ' : p.offMm < 0 ? `${Math.abs(p.offMm).toFixed(1)} mm short: push. ` : `${p.offMm.toFixed(1)} mm past: pull back. `;
-  const live = `${off}${p.force > 0.05 ? `Wall contact ${Math.round(p.force * 10) * 10} %. ` : ''}${p.gauge ? p.gauge.label : ''}${p.angle != null ? `Arms ${Math.abs(Math.round(p.angle / 2) * 2)}° off the leak.` : ''}`;
+  const pts = p.kind === 'points' ? (p.act === 'cut' ? `Point at the marks along the line in order. ${p.ptsLeft} to go. ` : `Point at each mark. ${p.ptsLeft} to go. `) : '';
+  const live = `${pts}${off}${p.force > 0.05 ? `Wall contact ${Math.round(p.force * 10) * 10} %. ` : ''}${p.gauge ? p.gauge.label : ''}${p.angle != null ? `Arms ${Math.abs(Math.round(p.angle / 2) * 2)}° off the leak.` : ''}`;
   return (
     <Panel3D w={W} h={H} eyebrow={`${cs.tm === 'learn' ? 'Learn' : cs.tm === 'practice' ? 'Practice' : 'Exam'} · step ${p.i + 1} of ${p.n}`} title={p.name}>
       <Panel3D w={W - 0.04} h={0.1} position={[0, top - 0.06, 0.001]} body={need + (p.done ? 'Finished.' : p.text)} />
@@ -168,7 +169,7 @@ function VRProcPanel() {
 /** The X-ray and ICE images under the monitor while a procedure runs. */
 export function VRImaging() {
   const ref = useTagAlong(-0.55, 0.74, -0.07);
-  const on = useApp((s) => !!s.proc && s.cs?.stage === 'proc');
+  const on = useApp((s) => !!s.proc && s.cs?.stage === 'proc' && !OPEN_SURGERY.has(s.proc.id));
   const tex = useMemo(() => [imaging.fluoro, imaging.ice].map((c) => { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }), []);
   const last = useRef(-1); const iceMesh = useRef<THREE.Mesh>(null);
   useFrame(() => {

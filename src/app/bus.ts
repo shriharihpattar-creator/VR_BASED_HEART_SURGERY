@@ -4,10 +4,12 @@ export type Command =
   | { type: 'outside' }
   | { type: 'nextStop'; dir: 1 | -1 }
   | { type: 'resetView' }
+  | { type: 'homePose' }
   | { type: 'turn'; angle: number }
   | { type: 'tilt'; angle: number }
   | { type: 'zoom'; factor: number }
   | { type: 'sliceFromCamera' }
+  | { type: 'faceHeart'; n: [number, number, number] }
   | { type: 'sliceNudge'; move?: number; yaw?: number; pitch?: number }
   | { type: 'flash'; color: string };
 

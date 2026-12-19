@@ -5,12 +5,12 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronUp, ChevronDown, RotateCcw, RotateCw, X, Download, Lightbulb, Timer } from 'lucide-react';
 import { useApp, type TrainMode } from '../app/store';
 import { session } from '../procedures/session';
-import { TOOLS, lower, TRAY, type ToolId } from '../procedures/defs';
+import { OPEN_SURGERY, TOOLS, lower, TRAY, type ToolId } from '../procedures/defs';
 import { imaging } from '../procedures/Imaging';
-import { CONDITIONS, TREATMENT_WHY, TREATMENTS, CASES, DIAGNOSES } from '../engine/conditions';
+import { CONDITIONS, TREATMENT_FOR, TREATMENT_WHY, TREATMENTS, CASES, DIAGNOSES } from '../engine/conditions';
 import { downloadCSV, listAttempts, type Attempt } from '../app/attempts';
 
-const TOOL_SHORT: Partial<Record<ToolId, string>> = { needle: 'Drain needle', pacingWire: 'Pacing wire', transseptal: 'Transseptal', leadless: 'Leadless pacer', pads: 'Pads', paddles: 'Paddles', stent: 'Stent', tavr: 'TAVR valve', occluder: 'Occluder', needleHolder: 'Needle holder' };
+const TOOL_SHORT: Partial<Record<ToolId, string>> = { needle: 'Drain needle', pacingWire: 'Pacing wire', transseptal: 'Transseptal', leadless: 'Leadless pacer', pads: 'Pads', paddles: 'Paddles', stent: 'Stent', tavr: 'TAVR valve', occluder: 'Occluder', needleHolder: 'Needle holder', prosthesis: 'Surgical valve', ring: 'Mitral ring' };
 
 /** A button that acts while it is held down (mouse, touch or pen). */
 function HoldButton({ onHold, children, label, className = 'pill pill-quiet', k }: { onHold: (on: boolean) => void; children: React.ReactNode; label: string; className?: string; k?: string }) {
@@ -67,6 +67,14 @@ export function ProcRail() {
       {needTool && <p className="mt-2 rounded-xl bg-[#fff4d6] px-3 py-2 text-[13px] text-[#6b4e00]">Take the <b>{lower(TOOLS[p.tool!].name)}</b> from the tray below.</p>}
 
       {!p.done && p.kind === 'target' && !needTool && <p className="mt-3 text-[14px] text-ink-strong">{p.showGuide ? 'Click the glowing green zone on the heart.' : 'Click the right zone on the heart.'}</p>}
+      {!p.done && p.kind === 'points' && !needTool && (
+        <p className="mt-3 text-[14px] text-ink-strong" aria-live="polite">
+          {p.act === 'cut' ? `Click the marks along the dotted line in order (or click along the line itself). ${p.ptsLeft} to go.`
+            : p.act === 'remove' ? `Click each cusp to cut it out. ${p.ptsLeft} to go.`
+            : `Click each mark to place a stitch. ${p.ptsLeft} to go.`}
+          {p.showGuide && p.riskyPts.length > 0 && <span className="mt-1 block text-[#8a5300]">Orange marks are the risky spots near the conduction bundle: use the green one beside each.</span>}
+        </p>
+      )}
 
       {!p.done && p.moving && p.kind !== 'choice' && (
         <section className="mt-4">
@@ -145,7 +153,8 @@ export function ImagingCards() {
   const p = useApp((s) => s.proc); const xr = useApp((s) => s.xr);
   const [ice, setIce] = useState(false);
   useEffect(() => { const id = setInterval(() => setIce(imaging.iceOn), 300); return () => clearInterval(id); }, []);
-  if (!p || p.done || xr) return null;
+  // open-heart surgery is watched directly, not on X-ray
+  if (!p || p.done || xr || OPEN_SURGERY.has(p.id)) return null;
   return (
     <div className="pointer-events-none absolute left-[332px] top-16 z-20 flex gap-3">
       <figure className="card p-2"><CanvasSlot el={imaging.fluoro} label="X-ray image of the heart and the instruments" /><figcaption className="px-1 pt-1 text-[12px] font-semibold text-ink-2">X-ray</figcaption></figure>
@@ -232,7 +241,7 @@ export function Debrief() {
             {!cs.direct && <div className="rounded-card bg-raised p-4"><p className="text-[12px] font-semibold text-ink-2">Your diagnosis</p><p className="mt-1 font-semibold">{DIAGNOSES.find(([d]) => d === cs.firstDiag)?.[1] ?? '—'} {cs.firstDiag === cs.k ? '✓' : '✗'}</p><p className="text-ink-2">Wrong tries: {cs.wrongD}</p></div>}
             <div className="rounded-card bg-raised p-4"><p className="text-[12px] font-semibold text-ink-2">Treatment</p><p className="mt-1 font-semibold">{TREATMENTS.find(([t]) => t === cs.treatment)?.[1] ?? '—'} {cs.treatment && cs.wrongT === 0 ? '✓' : '✗'}</p><p className="text-ink-2">Wrong tries: {cs.wrongT}</p></div>
             <div className="rounded-card bg-raised p-4"><p className="text-[12px] font-semibold text-ink-2">During the procedure</p><p className="mt-1">Wrong actions: <b>{run?.wrong ?? 0}</b> · Complications: <b>{run?.complications ?? 0}</b></p><p className="text-ink-2">Hints: {cs.hints + (run?.hints ?? 0)}{cs.tm === 'learn' ? ' (free in Learn)' : ''}</p></div>
-            <div className="rounded-card bg-raised p-4"><p className="text-[12px] font-semibold text-ink-2">Why this treatment</p><p className="mt-1">{TREATMENT_WHY[CASES[cs.k].treat]}</p></div>
+            <div className="rounded-card bg-raised p-4"><p className="text-[12px] font-semibold text-ink-2">Why this treatment</p><p className="mt-1">{TREATMENT_WHY[cs.treatment && TREATMENT_FOR[cs.treatment] === cs.k ? cs.treatment : CASES[cs.k].treat]}</p></div>
           </section>
           <section className="mt-6">
             <h3 className="mb-2 text-[12px] font-semibold text-ink-2">Timeline</h3>

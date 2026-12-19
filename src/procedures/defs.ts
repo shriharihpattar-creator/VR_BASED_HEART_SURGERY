@@ -4,7 +4,7 @@ import type { TreatmentId } from '../engine/conditions';
 
 export type ToolId =
   | 'sheath' | 'guidewire' | 'ice' | 'stent' | 'tavr' | 'clip' | 'occluder' | 'transseptal' | 'leadless' | 'pacingWire'
-  | 'pads' | 'paddles' | 'needle' | 'suction' | 'forceps' | 'scissors' | 'needleHolder' | 'retractor';
+  | 'pads' | 'paddles' | 'needle' | 'suction' | 'forceps' | 'scissors' | 'needleHolder' | 'retractor' | 'patch' | 'prosthesis' | 'ring';
 
 /** Lower-case the first letter for use inside a sentence (keeps acronyms such as ICE and TAVR). */
 export const lower = (t: string) => (/^[A-Z]{2}/.test(t) ? t : t[0].toLowerCase() + t.slice(1));
@@ -30,9 +30,13 @@ export const TOOLS: Record<ToolId, Tool> = {
   scissors: { name: 'Scissors', kind: 'open', what: 'Fine surgical scissors.', how: 'Cut along a planned line, for example to remove calcified valve cusps.' },
   needleHolder: { name: 'Needle holder', kind: 'open', what: 'A locking clamp that grips a curved needle.', how: 'Places stitches, for example to sew in a patch or a valve.' },
   retractor: { name: 'Retractor', kind: 'open', what: 'A blade that holds tissue apart.', how: 'Keeps the chest or a heart chamber open so the surgeon can see.' },
+  patch: { name: 'Patch', kind: 'open', what: 'A small sheet of fabric (or the patient\u2019s own pericardium).', how: 'Sewn over a hole such as a VSD; the heart\u2019s lining grows over it.' },
+  prosthesis: { name: 'Surgical valve', kind: 'open', what: 'A new tissue valve on a sewing ring.', how: 'Slid down the stitches placed around the old valve\u2019s ring, then tied in place.' },
+  ring: { name: 'Annuloplasty ring', kind: 'open', what: 'A firm ring the size of a healthy mitral valve.', how: 'Sewn around the stretched valve ring to bring the flaps back together.' },
 };
 
-export const TRAY: ToolId[] = ['sheath', 'guidewire', 'ice', 'stent', 'tavr', 'clip', 'occluder', 'transseptal', 'leadless', 'pacingWire', 'pads', 'paddles', 'needle', 'suction', 'forceps', 'scissors', 'needleHolder', 'retractor'];
+export const TRAY: ToolId[] = ['sheath', 'guidewire', 'ice', 'stent', 'tavr', 'clip', 'occluder', 'transseptal', 'leadless', 'pacingWire', 'pads', 'paddles', 'needle', 'suction',
+  'forceps', 'scissors', 'needleHolder', 'retractor', 'patch', 'prosthesis', 'ring'];
 
 export interface Option { id: string; label: string; ok: boolean; why: string; flag?: string }
 
@@ -44,11 +48,35 @@ export type Step = { tool?: ToolId; text: string; done: string } & (
   | { kind: 'press'; label: string; needs?: { route: string; mark: string; tol: number } }
   | { kind: 'choice'; question: string; options: Option[] }
   | { kind: 'rotate'; label: string; tol: number }
+  /** Click every marked point (in order for a cut line). A risky point fills the same slot but sets a flag whose
+   *  consequence shows later (e.g. a stitch through the conduction bundle → heart block when the heart restarts). */
+  | { kind: 'points'; pts: string[]; order?: boolean; act: 'cut' | 'stitch' | 'remove'; risky?: Record<string, { slot: string; flag: string; note: string }> }
 );
+
+/** The open-heart operations (heart stopped, on bypass). */
+export const OPEN_SURGERY: ReadonlySet<string> = new Set(['vsdPatch', 'avr', 'mvRepair']);
 
 export interface ProcedureDef { id: TreatmentId; name: string; kind: 'catheter' | 'open' | 'external'; summary: string; steps: Step[] }
 
-export const PROCEDURES: Record<TreatmentId, ProcedureDef> = {
+/** The parts every open-heart operation shares: open the chest, go on bypass, stop the heart … close, restart, come off bypass. */
+const OPEN_START = (cut: string, where: string): Step[] => [
+  { tool: 'retractor', kind: 'target', target: 'sternum', text: 'The breastbone has been divided down the middle. Take the retractor and spread it to open the chest.', done: 'Chest open: the heart is in view inside its sac.' },
+  { kind: 'press', label: 'Start bypass', text: 'Connect the heart-lung machine (one tube drains blue blood from the right atrium, one returns red blood to the aorta) and start bypass.', done: 'On bypass: the machine now pumps and oxygenates the blood.' },
+  { kind: 'press', label: 'Clamp the aorta, give cardioplegia', text: 'Clamp the aorta above the heart and give cardioplegia, a cold potassium solution that stops the heart and protects the muscle.', done: 'The heart has stopped and is protected. The monitor shows the bypass pressure.' },
+  { tool: 'scissors', kind: 'points', act: 'cut', order: true, pts: [1, 2, 3, 4].map((i) => cut + 'Cut' + i), text: `Take the scissors and cut along the dotted line on the ${where}, from the first mark to the last. Stay on the line.`, done: `The ${where} is open.` },
+  { tool: 'retractor', kind: 'target', target: cut + 'Open', text: 'Take the retractor and hold the incision open.', done: 'Held open: you can see inside.' },
+];
+const OPEN_END = (cut: string, where: string): Step[] => [
+  { tool: 'needleHolder', kind: 'points', act: 'stitch', pts: [1, 2, 3].map((i) => cut + 'Close' + i), text: `Take the needle holder and close the ${where} with a stitch at each mark.`, done: `The ${where} is closed.` },
+  { kind: 'choice', question: 'Before taking the clamp off the aorta:', text: 'Decide what to do before the heart is allowed to beat again.', done: 'Ready to restart the heart.', options: [
+    { id: 'deair', label: 'Let air out of the heart first (de-air)', ok: true, why: 'Air that got in while the heart was open must be let out, or a bubble can be pumped to the brain.' },
+    { id: 'release', label: 'Take the clamp off straight away', ok: false, why: 'Air left in the heart can be pumped into the aorta and up to the brain: an air stroke.', flag: 'airRisk' },
+  ] },
+  { kind: 'press', label: 'Release the clamp', text: 'Take the clamp off the aorta. Warm blood reaches the heart muscle again and washes the cardioplegia out.', done: 'Clamp off: the heart is beating again.' },
+  { kind: 'press', label: 'Come off bypass', text: 'Slowly turn the heart-lung machine down and watch the heart take over.', done: 'Off bypass: the heart is pumping on its own.' },
+];
+
+export const PROCEDURES = {
   stent: {
     id: 'stent', name: 'Coronary stent', kind: 'catheter',
     summary: 'Through the leg artery, over the arch to the left coronary artery, wire past the plaque, then inflate a stent on it.',
@@ -157,7 +185,50 @@ export const PROCEDURES: Record<TreatmentId, ProcedureDef> = {
       { tool: 'leadless', kind: 'press', label: 'Release', text: 'Release the capsule and start pacing.', done: 'Pacing: every QRS follows a pacing spike, rate back to normal.' },
     ],
   },
-};
+} as Record<TreatmentId, ProcedureDef>;
+
+Object.assign(PROCEDURES, {
+  vsdPatch: {
+    id: 'vsdPatch', name: 'Patch closure of the VSD', kind: 'open',
+    summary: 'Open heart, on bypass: through the right atrium and tricuspid valve, sew a fabric patch over the hole.',
+    steps: [
+      ...OPEN_START('ra', 'right atrium'),
+      { tool: 'patch', kind: 'target', target: 'vsdHole', text: 'Look through the tricuspid valve to the hole in the septum. Take the patch and lay it over the hole on the right-ventricle side.', done: 'Patch in position.' },
+      { tool: 'needleHolder', kind: 'points', act: 'stitch', pts: [1, 2, 3, 4, 5, 6].map((i) => 'ps' + i),
+        risky: { ps5rim: { slot: 'ps5', flag: 'blockRisk', note: 'A stitch went through the edge of the hole where the conduction bundle runs.' }, ps6rim: { slot: 'ps6', flag: 'blockRisk', note: 'A stitch went through the edge of the hole where the conduction bundle runs.' } },
+        text: 'Take the needle holder and sew the patch with a stitch at each mark. The lower edge of the hole carries the heart\u2019s conduction bundle: there, stitch on the right-ventricle side, a little away from the edge.', done: 'Patch sewn in: the leak is closed.' },
+      ...OPEN_END('ra', 'right atrium'),
+    ],
+  },
+  avr: {
+    id: 'avr', name: 'Aortic valve replacement', kind: 'open',
+    summary: 'Open heart, on bypass: open the aorta, cut out the calcified cusps, sew in a new valve.',
+    steps: [
+      ...OPEN_START('ao', 'aorta'),
+      { tool: 'scissors', kind: 'points', act: 'remove', pts: ['cusp1', 'cusp2', 'cusp3'], text: 'Cut out each of the three thick, calcified cusps.', done: 'The old cusps are out.' },
+      { tool: 'suction', kind: 'hold', seconds: 1.5, gauge: 'suction', label: 'Clear the debris', text: 'Take the suction and hold Clear the debris until every loose piece of calcium is gone, so none can be carried to the brain.', done: 'Field clear.' },
+      { tool: 'needleHolder', kind: 'points', act: 'stitch', pts: [1, 2, 3, 4, 5, 6].map((i) => 'an' + i),
+        risky: { an4rim: { slot: 'an4', flag: 'blockRisk', note: 'A deep stitch below the right and non-coronary cusps caught the conduction bundle.' } },
+        text: 'Place a stitch at each mark around the valve ring. Below the right and non-coronary cusps the conduction bundle lies close: take a small bite there, at the ring itself.', done: 'Stitches around the ring.' },
+      { tool: 'prosthesis', kind: 'press', label: 'Seat the valve', text: 'Take the new valve, pass the stitches through its sewing ring and slide it down into place.', done: 'The new valve sits in the ring.' },
+      { tool: 'needleHolder', kind: 'press', label: 'Tie the stitches', text: 'Tie every stitch so the valve is held all the way round.', done: 'Valve tied in: it opens wide.' },
+      ...OPEN_END('ao', 'aorta'),
+    ],
+  },
+  mvRepair: {
+    id: 'mvRepair', name: 'Mitral valve repair', kind: 'open',
+    summary: 'Open heart, on bypass: open the left atrium, stitch the floppy flaps together and sew in a support ring.',
+    steps: [
+      ...OPEN_START('la', 'left atrium'),
+      { tool: 'forceps', kind: 'target', target: 'mvLeaflet', text: 'Take the forceps and lift the back flap of the mitral valve to find the floppy part.', done: 'The middle of the back flap is floppy and does not meet the front flap.' },
+      { tool: 'needleHolder', kind: 'points', act: 'stitch', pts: ['mvEdge1', 'mvEdge2'], text: 'Stitch the middle of the two flaps together at the two marks (edge-to-edge repair).', done: 'The flaps are joined in the middle.' },
+      { tool: 'needleHolder', kind: 'points', act: 'stitch', pts: [1, 2, 3, 4].map((i) => 'ring' + i), text: 'Place a stitch at each mark around the valve ring for the support ring.', done: 'Stitches around the ring.' },
+      { tool: 'ring', kind: 'press', label: 'Seat the ring', text: 'Take the annuloplasty ring, pass the stitches through it, lower it onto the valve ring and tie.', done: 'Ring in place: the valve ring is back to a normal size.' },
+      { kind: 'press', label: 'Test with saline', text: 'Fill the left ventricle with saline and watch the valve close.', done: 'The flaps meet: no leak.' },
+      ...OPEN_END('la', 'left atrium'),
+    ],
+  },
+} satisfies Partial<Record<TreatmentId, ProcedureDef>>);
 
 /** Steps added when a tool causes a complication (the student must recover). */
 export const RECOVERY: Record<string, Step[]> = {
@@ -172,6 +243,15 @@ export const RECOVERY: Record<string, Step[]> = {
   coronary: [
     { tool: 'tavr', kind: 'place', route: 'aortic', mark: 'implant', tol: 2.5, text: 'Complication: the valve sits too high and blocks a coronary opening (ST elevation, falling pressure). Recapture it and move it lower, onto the annulus.', done: 'Valve moved lower.' },
     { tool: 'tavr', kind: 'hold', seconds: 2, max: 6, gauge: 'pressure', label: 'Expand valve', needs: { route: 'aortic', mark: 'implant', tol: 3 }, text: 'Hold Expand again.', done: 'Valve re-expanded at the right depth: coronary flow restored.' },
+  ],
+  bleeding: [
+    { tool: 'suction', kind: 'hold', seconds: 1.5, gauge: 'suction', label: 'Clear the blood', text: 'Complication: the cut went off the line and the field is filling with blood. Take the suction and hold Clear the blood until you can see again.', done: 'Field clear: carry on along the line.' },
+  ],
+  vfOpen: [
+    { tool: 'paddles', kind: 'target', target: 'paddleRv', text: 'The heart restarted in ventricular fibrillation, which is common after the clamp comes off. Take the internal paddles and place one on the right ventricle.', done: 'First paddle on.' },
+    { tool: 'paddles', kind: 'target', target: 'paddleLv', text: 'Place the other paddle behind the left ventricle.', done: 'Second paddle on.' },
+    { tool: 'paddles', kind: 'hold', seconds: 1, gauge: 'charge', label: 'Charge 20 J', text: 'Hold Charge (10\u201320 J is enough directly on the heart).', done: 'Charged.' },
+    { tool: 'paddles', kind: 'press', label: 'Shock (unsynchronised)', text: 'Shock.', done: 'The heart is beating in a normal rhythm.' },
   ],
   vf: [
     { tool: 'pads', kind: 'hold', seconds: 1.2, gauge: 'charge', label: 'Charge 200 J', text: 'Complication: the unsynchronised shock started ventricular fibrillation. Charge for an unsynchronised 200 J shock.', done: 'Charged.' },

@@ -43,6 +43,7 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 | ![Stent](docs/screenshots/09-procedure-stent.jpg) Coronary stent, inflating | ![Debrief](docs/screenshots/10-debrief.jpg) Debrief |
 | ![Quiz](docs/screenshots/11-quiz.jpg) Quiz | ![Progress](docs/screenshots/12-progress.jpg) Progress |
 | ![Guide](docs/screenshots/02-guide.jpg) 3-step guide | ![VR](docs/screenshots/13-vr-emulator.jpg) VR (Meta's emulator, Quest 3 profile) |
+| ![Open-heart surgery](docs/screenshots/14-open-heart-surgery.jpg) Aortic valve replacement: aorta opened, stitches round the ring, heart stopped on bypass | |
 
 ## What works now
 
@@ -71,7 +72,19 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
   | Cardiac tamponade | Subxiphoid entry → needle into the fluid (not the heart) → hold to aspirate → leave the drain |
   | Complete heart block | Venous sheath → leadless pacemaker through the tricuspid valve onto the septum → twist → tug test → release |
 
-  - An 18-piece instrument tray; every step needs the right instrument and the right target zone, and a wrong one gets a
+  **Open-heart surgery** (with the heart stopped on the heart-lung machine), the other choice for three of the conditions:
+
+  | Condition | Operation, performed step by step |
+  | --- | --- |
+  | Hole in the heart | Open the chest → start bypass → clamp the aorta and stop the heart → scissors cut the right atrium along the dotted line → retractor holds it open → patch over the hole → needle holder stitches it in (avoiding the conduction bundle) → close → de-air → release the clamp → come off bypass |
+  | Narrow aortic valve | Open → bypass → clamp → cut the aorta → scissors cut out the three calcified cusps → suction clears the debris → stitches round the ring → seat the surgical valve → tie → close → de-air → release → off bypass |
+  | Leaky mitral valve | Open → bypass → clamp → cut the left atrium → forceps lift the flap → stitch the flaps together in the middle → stitches round the valve → seat the mitral ring → test with saline → close → de-air → release → off bypass |
+
+  While stopped, the monitor shows a flat ECG and the bypass pump's steady pressure. Open-surgery complications:
+  cutting off the line → bleeding → clear it with suction; a stitch on the conduction bundle → heart block → pacing;
+  skipping de-airing → stroke warning; the heart restarting in VF after the valve operation → shock it with the internal paddles.
+
+  - A 21-piece instrument tray; every step needs the right instrument and the right target zone, and a wrong one gets a
     short reason. Catheters follow centre-lines measured on the real heart and bend with every beat; a depth marker,
     a millimetre read-out and a wall-contact meter guide each placement.
   - Live **X-ray** (fluoroscopy-style, from the front) and **ICE ultrasound** (a cut through the heart from the probe in the
@@ -136,11 +149,11 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 ```bash
 npm install
 npm run dev      # local server; shows Meta's Quest emulator when no headset is present
-npm test         # engine, vital-sign and procedure unit tests (all 8 treatments end to end, each complication)
+npm test         # engine, vital-sign and procedure unit tests (all 11 treatments end to end, each complication)
 # with `npx vite preview --port 4173` running:
 python3 tests/vr_emulator.py /tmp            # enter VR, grab, resize, panel press, teleport, snap-turn (IWER, Quest 3)
-python3 tests/e2e_procedures.py /tmp         # all 8 treatments with the mouse in the browser
-python3 tests/vr_procedures.py /tmp controller   # all 8 treatments with emulated Quest controllers
+python3 tests/e2e_procedures.py /tmp         # all 11 treatments with the mouse in the browser
+python3 tests/vr_procedures.py /tmp controller   # all 11 treatments with emulated Quest controllers
 python3 tests/vr_procedures.py /tmp hand stent   # with emulated hands (pinch)
 python3 tests/offline.py                     # loads once, goes offline, reloads: body and heart still load
 python3 tests/perf_stats.py                  # draw calls, triangles and particles per view, High and Light
@@ -155,7 +168,7 @@ In the repository settings, **Pages → Source** must be set to **GitHub Actions
 
 ```text
 src/engine/   beat clock, physiology, haemodynamics, ECG, conditions and cases, audio (no React)
-src/procedures/ routes and targets measured on the heart (geometry), the 8 procedures and instruments (defs),
+src/procedures/ routes and targets measured on the heart (geometry), the 11 procedures and instruments (defs),
               the step runner with complications (runtime), 3D instruments (ProcScene), X-ray and ICE images (Imaging)
 src/heart/    HeartSim (three.js scene: mesh, shaders, valves, particles, slice), HeartView, Lab
 src/body/     BodyScene (layers, picking, VesselSystem with blood flow), BodyView, loaders
@@ -197,3 +210,6 @@ node tools/make_lods.mjs
   bundled so VR works offline. Meta's IWER WebXR emulator (MIT) for testing.
 - Offline caching: vite-plugin-pwa and Workbox (MIT). Low-detail meshes: meshoptimizer (MIT).
 - three.js (MIT), React Three Fiber, Drei and @react-three/xr (MIT), React, Tailwind CSS, Framer Motion, Lucide (ISC), Inter (SIL OFL).
+- Procedure steps are simplified from public descriptions: AHA, Mayo Clinic, NICE, Siemens Healthineers, UCSF and AORN for the
+  catheter treatments; CTSNet and Johnson & Johnson Institute operative steps, Children's Wisconsin and Cleveland Clinic for the
+  open-heart operations. Educational only, not clinically validated.

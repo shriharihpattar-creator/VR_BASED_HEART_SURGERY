@@ -6,6 +6,7 @@ import { acceleratedRaycast } from 'three-mesh-bvh';
 import { fetchMaybeGz } from '../body/bodyData';
 import type { BeatOutputs } from '../engine/physiology';
 import { flowSpeed, clamp } from '../engine/physiology';
+import { engine } from '../engine/engine';
 import type { ConditionId } from '../engine/conditions';
 import type { CoronaryInfo, HeartData, MeshInfo } from './types';
 
@@ -502,6 +503,7 @@ export class HeartSim {
     else this.plaque.scale.y = 0.75;
     this.updateValve(this.valves.tricuspid, o.tricuspidOpen); this.updateValve(this.valves.mitral, o.mitralOpen);
     this.updateValve(this.valves.aortic, o.aorticOpen);
+    for (const k of this.valveHide) if (this.valves[k]) this.valves[k].mesh.visible = false;
     this.updateValve(this.valves.pulmonary, o.pulmonaryOpen);
     this.updateChordae();
     // tamponade fluid around the heart, and the back-flow jets while the ventricles squeeze
@@ -515,6 +517,8 @@ export class HeartSim {
       main.visible = on && seeIn; ice.visible = on;
       const sy = 0.35 + 0.65 * Math.min(1, squeeze); main.scale.set(1, sy, 1); ice.scale.set(1, sy, 1);
     }
+    // on bypass with the heart stopped, the heart is drained: no particles moving through it
+    this.flow.points.visible = st.view.flow && seeIn && !engine.ov.arrest;
     if (this.flow.points.visible) this.flow.update(dt, o, st);
     this.flow.material.uniforms.uSize.value = (st.inside ? 0.003 : 0.013) * this.root.scale.x;
     this.flow.material.uniforms.uNear.value = st.inside ? 1.0 : 0;
@@ -529,6 +533,17 @@ export class HeartSim {
   /* ----------------------------------------------------------------- slice */
   sliceFromCamera(camera: THREE.Camera) {
     camera.getWorldDirection(this.SL.n); this.SL.n.y = 0; this.SL.n.normalize(); this.SL.off = 0; this.SL.yaw = 0; this.SL.pitch = 0;
+  }
+  /** Valves hidden during surgery (the old aortic cusps once cut out). */
+  readonly valveHide = new Set<string>();
+  /** Open surgery: a fixed cut (heart coordinates) that shows the work area through the incision. */
+  openPlane: { p: number[]; n: number[] } | null = null;
+  updateSliceOpen() {
+    if (!this.openPlane) return;
+    this.heart.updateMatrixWorld();
+    const p = V3(this.openPlane.p).applyMatrix4(this.heart.matrixWorld);
+    const n = V3(this.openPlane.n).transformDirection(this.heart.matrixWorld);
+    this.slicePlane.setFromNormalAndCoplanarPoint(n, p);
   }
   updateSliceDesktop() {
     const c = new THREE.Vector3(); this.root.getWorldPosition(c);

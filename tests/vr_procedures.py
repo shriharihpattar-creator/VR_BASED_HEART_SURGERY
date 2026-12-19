@@ -8,13 +8,15 @@ from playwright.async_api import async_playwright
 URL = 'http://localhost:4173/?emulate'
 OUT = sys.argv[1] if len(sys.argv) > 1 else '/tmp'
 MODE = sys.argv[2] if len(sys.argv) > 2 else 'controller'
-PROCS = sys.argv[3:] or ['stent', 'occluder', 'tavr', 'clip', 'cardioversion', 'defib', 'drain', 'pacemaker']
-SHORT = {'stent': 'Stent', 'occluder': 'Occluder', 'tavr': 'TAVR', 'clip': 'Mitral clip', 'cardioversion': 'Cardioversion', 'defib': 'Defibrillation', 'drain': 'Pericardial drain', 'pacemaker': 'Pacemaker'}
-TOOL_SHORT = {'needle': 'Drain needle', 'needleHolder': 'Needle holder', 'pacingWire': 'Pacing wire', 'transseptal': 'Transseptal', 'leadless': 'Leadless pacer', 'pads': 'Pads'}
+PROCS = sys.argv[3:] or ['stent', 'occluder', 'tavr', 'clip', 'cardioversion', 'defib', 'drain', 'pacemaker', 'vsdPatch', 'avr', 'mvRepair']
+SHORT = {'stent': 'Stent', 'occluder': 'Occluder', 'tavr': 'TAVR', 'clip': 'Mitral clip', 'cardioversion': 'Cardioversion', 'defib': 'Defibrillation', 'drain': 'Pericardial drain', 'pacemaker': 'Pacemaker',
+         'vsdPatch': 'VSD patch (open)', 'avr': 'Valve replacement (open)', 'mvRepair': 'Mitral repair (open)'}
+TOOL_SHORT = {'needle': 'Drain needle', 'needleHolder': 'Needle holder', 'pacingWire': 'Pacing wire', 'transseptal': 'Transseptal', 'leadless': 'Leadless pacer', 'pads': 'Pads', 'prosthesis': 'Surgical valve', 'ring': 'Mitral ring'}
 
 STATE = '''(() => { const S = window.__sim, r = S.session.run, p = S.useApp.getState().proc, st = r && r.step;
   return { stage: S.useApp.getState().cs && S.useApp.getState().cs.stage, done: !!(r && r.done), i: r ? r.i : -1,
     kind: st ? st.kind : null, tool: st && st.tool || null, held: r ? r.tool : null, target: st && st.target || null,
+    pt: st && st.kind === 'points' ? st.pts.find(q => !r.d.open.marks[q]) : null,
     ok: st && st.options ? st.options.find(o => o.ok).label : null, label: st && st.label || null,
     off: p ? p.offMm : null, tol: p ? p.tol : null, angle: r ? r.d.clip.angle : null,
     wrong: r ? r.wrong : 0, comp: r ? r.complications : 0, toolName: st && st.tool ? S.defs.tools[st.tool] : null }; })()'''
@@ -98,7 +100,7 @@ async def run_proc(pg, proc, log):
         if s['tool'] and s['held'] != s['tool']:
             await click(pg, 'vr-button:' + TOOL_SHORT.get(s['tool'], s['toolName'])); continue
         k = s['kind']
-        if k == 'target': await click(pg, 'target:' + s['target']); continue
+        if k in ('target', 'points'): await click(pg, 'target:' + (s['target'] or s['pt'])); continue
         if k == 'choice': await click(pg, 'vr-button:' + s['ok']); continue
         if k == 'rotate':
             a = s['angle']

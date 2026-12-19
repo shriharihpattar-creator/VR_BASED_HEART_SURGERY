@@ -3,11 +3,13 @@
 // Framework-free: the app turns the effects into physiology, sounds and visuals.
 import type { ConditionId, TreatmentId } from '../engine/conditions';
 import { PROCEDURES, RECOVERY, TOOLS, lower, type Step, type ToolId } from './defs';
-import { at, type ProcGeometry, type V3 } from './geometry';
+import { add, at, dot, mul, sub, type ProcGeometry, type V3 } from './geometry';
 
 export type Effect =
   | { type: 'overlay'; key: 'fluid'; value: number }
-  | { type: 'overlay'; key: 'coronary' | 'block' | 'paced'; value: boolean }
+  | { type: 'overlay'; key: 'coronary' | 'block' | 'paced' | 'bypass' | 'arrest'; value: boolean }
+  | { type: 'open'; site: 'ra' | 'ao' | 'la' | null }
+  | { type: 'face'; site: 'ra' | 'ao' | 'la' }
   | { type: 'treated' }
   | { type: 'cond'; cond: ConditionId }
   | { type: 'shock' }
@@ -29,6 +31,9 @@ export interface DeviceState {
   ice: boolean; pacingWire: boolean; pads: string[]; paddles: string[]; clotGone: boolean;
   needle: number | null;  // tip on the drain route
   drainLeft: boolean;
+  /** Open surgery: chest open, incision site held open, marked points done (and which were risky), devices in place. */
+  open: { chest: boolean; site: 'ra' | 'ao' | 'la' | null; marks: Record<string, 'ok' | 'risky'>; bleeding: number;
+    patch: boolean; valveSeated: boolean; valveTied: boolean; ringSeated: boolean; lifted: boolean; clamp: boolean; bypass: boolean };
   /** Devices left in place after release: route and distance along it. */
   left: Partial<Record<'stent' | 'tavr' | 'occluder' | 'clip' | 'leadless', { route: string; s: number }>>;
 }
@@ -54,6 +59,7 @@ export class ProcedureRun {
     sheath: null, wire: null, dev: null, stent: 0, tavr: 0,
     clip: { open: 0, angle: 55, closed: false, crossed: false }, occluder: { left: false, right: false },
     leadless: { fixed: false, released: false }, ice: false, pacingWire: false, pads: [], paddles: [], clotGone: false, needle: null, drainLeft: false, left: {},
+    open: { chest: false, site: null, marks: {}, bleeding: 0, patch: false, valveSeated: false, valveTied: false, ringSeated: false, lifted: false, clamp: false, bypass: false },
   };
   private warned = new Set<string>();
   private fx: (e: Effect) => void;
@@ -133,6 +139,7 @@ export class ProcedureRun {
 
   clickTarget(id: string) {
     const s = this.step; if (!s || this.done) return;
+    if (s.kind === 'points') { this.clickPoint(s, id); return; }
     if (s.kind !== 'target') { this.bad(`Nothing to place on the ${lower(this.geo.targets[id]?.label ?? 'heart') ?? 'heart'} now. ${s.text}`, 'tgt-now'); return; }
     if (!this.needTool(s)) return;
     if (id !== s.target) { this.bad(`That is the ${lower(this.geo.targets[id]?.label ?? 'heart')}. ${s.text}`, 'tgt:' + id); return; }
@@ -145,8 +152,52 @@ export class ProcedureRun {
       case 'padRight': case 'padApex': this.d.pads.push(id); break;
       case 'paddleRv': case 'paddleLv': this.d.paddles.push(id); break;
       case 'rvPacing': this.d.pacingWire = true; this.fx({ type: 'overlay', key: 'paced', value: true }); break;
+      case 'sternum': this.d.open.chest = true; break;
+      case 'raOpen': case 'aoOpen': case 'laOpen': { const site = id.slice(0, 2) as 'ra' | 'ao' | 'la'; this.d.open.site = site; this.fx({ type: 'open', site }); break; }
+      case 'vsdHole': this.d.open.patch = true; break;
+      case 'mvLeaflet': this.d.open.lifted = true; break;
     }
     this.advanceStep();
+  }
+
+  /** A marked point of a cut line, a stitch or a cusp. */
+  private clickPoint(s: Extract<Step, { kind: 'points' }>, id: string) {
+    if (!this.needTool(s)) return;
+    const risky = s.risky?.[id];
+    const slot = risky ? risky.slot : id;
+    if (!s.pts.includes(slot)) { this.bad(`That mark is not part of this step. ${s.text}`, 'pt-other'); return; }
+    if (this.d.open.marks[slot]) return;
+    const doneCount = s.pts.filter((p) => this.d.open.marks[p]).length;
+    if (s.order && s.pts[doneCount] !== slot) { this.bad('Cut along the line in order, starting from the first mark.', 'pt-order'); return; }
+    this.d.open.marks[slot] = risky ? 'risky' : 'ok';
+    if (risky) { this.flags.add(risky.flag); this.riskNotes.push(risky.note); }
+    if (s.pts.every((p) => this.d.open.marks[p])) {
+      if (s.pts[0].endsWith('Close1')) { this.d.open.site = null; this.fx({ type: 'open', site: null }); }
+      this.advanceStep();
+    }
+  }
+  private riskNotes: string[] = [];
+  /** Suction drains the sac around the heart (pericardial drain, tamponade) rather than clearing an open field. */
+  private suctionIsDrain() { return this.fluid > 0 || (this.d.needle != null && !this.d.open.site); }
+
+  /** A click on the heart away from every mark while cutting: the cut has gone off the line and it bleeds. */
+  clickSurface(p?: V3) {
+    const s = this.step; if (!s || this.done || s.kind !== 'points' || s.act !== 'cut' || this.tool !== 'scissors') return;
+    if (p) {
+      // near the dotted line counts as cutting to the next mark; clearly off it is a cut in the wrong place
+      const pts = s.pts.map((k) => this.geo.targets[k].p); let dmin = Infinity;
+      for (let i = 0; i + 1 < pts.length; i++) {
+        const a = pts[i], b = pts[i + 1]; const ab = sub(b, a); const tt = Math.max(0, Math.min(1, dot(sub(p, a), ab) / Math.max(1e-12, dot(ab, ab))));
+        const q = add(a, mul(ab, tt)); dmin = Math.min(dmin, Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]));
+      }
+      const mmd = dmin / this.mm;
+      if (mmd <= 4) { const next = s.pts.find((k) => !this.d.open.marks[k]); if (next) this.clickPoint(s, next); return; }
+      if (mmd <= 9) { this.fx({ type: 'say', title: 'Stay on the line', body: 'Cut exactly along the dotted line, mark by mark.' }); return; }
+    }
+    if (this.flags.has('bleed:' + this.i)) return;
+    this.flags.add('bleed:' + this.i); this.d.open.bleeding = 1;
+    this.complication('The scissors cut off the planned line: the wound is bleeding and blood is pooling in the field.', true);
+    this.insert(RECOVERY.bleeding);
   }
 
   /** Push (ds > 0) or pull back (ds < 0) the device, in mm-per-second units scaled by dt. */
@@ -250,6 +301,7 @@ export class ProcedureRun {
         this.insert(RECOVERY.block); return;
       }
     }
+    if (s.gauge === 'suction' && !this.suctionIsDrain()) { this.d.open.bleeding = 0; this.advanceStep(); return; }
     if (s.gauge === 'suction') { this.fluid = 0; this.flags.add('drained'); this.fx({ type: 'overlay', key: 'fluid', value: 0 }); }
     if (this.id === 'stent' && s.label === 'Inflate') this.d.stent = 1;
     this.advanceStep();
@@ -283,6 +335,35 @@ export class ProcedureRun {
     if (L === 'Twist to fix') this.d.leadless.fixed = true;
     if (L === 'Release') { this.d.leadless.released = true; release('leadless'); this.fx({ type: 'overlay', key: 'paced', value: true }); this.fx({ type: 'treated' }); }
     if (L === 'Leave drain in') { this.d.drainLeft = true; this.fx({ type: 'treated' }); }
+    if (L === 'Start bypass') { this.d.open.bypass = true; this.fx({ type: 'overlay', key: 'bypass', value: true }); }
+    if (L.startsWith('Clamp the aorta')) {
+      this.d.open.clamp = true; this.fx({ type: 'overlay', key: 'arrest', value: true });
+      // turn the heart so the planned incision faces the surgeon
+      const site = ({ vsdPatch: 'ra', avr: 'ao', mvRepair: 'la' } as Record<string, 'ra' | 'ao' | 'la'>)[this.id]; if (site) this.fx({ type: 'face', site });
+    }
+    if (L === 'Seat the valve') this.d.open.valveSeated = true;
+    if (L === 'Tie the stitches') this.d.open.valveTied = true;
+    if (L === 'Seat the ring') this.d.open.ringSeated = true;
+    if (L === 'Release the clamp') {
+      this.d.open.clamp = false; this.fx({ type: 'overlay', key: 'arrest', value: false });
+      this.fx({ type: 'treated' });   // the repair is done: the heart now beats with it
+      this.note('ok', s.done); this.i++;
+      const inserts: Step[] = [];
+      if (this.flags.has('airRisk')) {
+        this.flags.delete('airRisk');
+        this.complication('Air left in the heart was pumped into the aorta and reached the brain: stroke warning.', true); this.fx({ type: 'stroke' });
+      }
+      if (this.flags.has('blockRisk')) {
+        this.flags.delete('blockRisk'); this.fx({ type: 'overlay', key: 'block', value: true });
+        this.complication(`${this.riskNotes[0] ?? 'A stitch caught the conduction bundle.'} The heart restarts in complete heart block.`, true);
+        inserts.push(...RECOVERY.block);
+      }
+      if (this.id === 'avr') { this.fx({ type: 'cond', cond: 'vf' }); this.note('info', 'The thick left ventricle restarted in ventricular fibrillation.'); inserts.unshift(...RECOVERY.vfOpen); }
+      if (inserts.length) { this.insert(inserts); return; }
+      const nx = this.step; if (nx) { this.fx({ type: 'say', title: s.done, body: nx.text }); this.prepare(nx); } else this.finish();
+      return;
+    }
+    if (L === 'Come off bypass') { this.d.open.bypass = false; this.fx({ type: 'overlay', key: 'bypass', value: false }); this.fx({ type: 'treated' }); }
     if (L.startsWith('Shock')) {
       this.fx({ type: 'shock' });
       if (this.id === 'cardioversion' && L === 'Shock' && this.flags.has('vfRisk')) {
@@ -292,6 +373,7 @@ export class ProcedureRun {
         this.fx({ type: 'cond', cond: 'vf' });
         this.insert(RECOVERY.vf); return;
       }
+      if (this.id === 'avr') { this.fx({ type: 'treated' }); this.advanceStep(); return; }
       if (this.id === 'cardioversion' && this.flags.has('strokeRisk')) {
         this.complication('The rhythm is back, but the atria squeezed the clot out of the appendage: it travelled to the brain. Stroke.', true);
         this.fx({ type: 'stroke' });
@@ -327,9 +409,13 @@ export class ProcedureRun {
     const s = this.step; if (!s) return;
     if (this.holding && s.kind === 'hold') {
       this.hold += dt;
-      if (s.gauge === 'suction') {
+      if (s.gauge === 'suction' && this.suctionIsDrain()) {
         this.fluid = Math.max(0, this.fluid - dt / s.seconds); this.fx({ type: 'overlay', key: 'fluid', value: this.fluid });
         if (this.fluid <= 0) this.completeHold(s);
+      } else if (s.gauge === 'suction') {
+        // open surgery: clearing pooled blood or loose calcium from the field
+        this.d.open.bleeding = Math.max(0, this.d.open.bleeding - dt / s.seconds);
+        if (this.hold >= s.seconds) this.completeHold(s);
       }
       if (this.id === 'stent') this.d.stent = Math.min(1, this.hold / s.seconds);
       if (this.id === 'tavr') this.d.tavr = Math.min(1, this.hold / s.seconds);
@@ -371,6 +457,7 @@ export class ProcedureRun {
     const v = Math.min(1.2, this.hold / s.seconds);
     if (s.gauge === 'pressure') return { label: `${(v * 12).toFixed(1)} atm`, value: v };
     if (s.gauge === 'charge') return { label: `${Math.round(Math.min(1, v) * 100)} %`, value: v };
+    if (!this.suctionIsDrain()) return { label: `${Math.round(Math.min(1, v) * 100)} % clear`, value: Math.min(1, v) };
     return { label: `${Math.round((1 - this.fluid) * 100)} % drained`, value: 1 - this.fluid };
   }
 }

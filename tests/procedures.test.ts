@@ -27,12 +27,14 @@ function solve(run: ProcedureRun, maxSteps = 40000) {
     if (s.tool && run.tool !== s.tool) run.pickTool(s.tool);
     if (s.kind === 'target') { run.clickTarget(s.target); continue; }
     if (s.kind === 'choice') { run.choose(s.options.find((o) => o.ok)!.id); continue; }
+    if (s.kind === 'points') { const next = s.pts.find((p) => !run.d.open.marks[p]); if (next) run.clickTarget(next); continue; }
     if (s.kind === 'rotate') { const a = run.d.clip.angle; if (Math.abs(a) > s.tol * 0.5) run.rotate(-Math.sign(a) * Math.min(4, Math.abs(a))); else run.press(); continue; }
     if (s.kind === 'reach') { run.move(1, dt); run.update(dt); continue; }
     const ti = run.ctx(s) ? run.tipInfo() : null;
     if (ti && ti.offMm != null && Math.abs(ti.offMm) > 0.8) { run.move(-Math.sign(ti.offMm), dt, Math.abs(ti.offMm) < 4); run.update(dt); continue; }
     if (s.kind === 'place') { run.update(dt); continue; }
     if (s.kind === 'press') { run.press(); continue; }
+    if (s.kind !== 'hold') continue;
     if (!run.holding) run.holdStart();
     for (let k = 0; k < Math.ceil((s.seconds + 0.05) / dt) && run.step === s; k++) run.update(dt);
     if (run.step === s) run.holdEnd();
@@ -62,7 +64,8 @@ describe('the 8 treatments', () => {
       expect(run.done).toBe(true); expect(run.solved).toBe(true);
       expect(run.wrong).toBe(0); expect(run.complications).toBe(0);
       expect(fx.some((e) => e.type === 'treated')).toBe(true);
-      expect(run.log.filter((l) => l.kind === 'ok').length).toBe(PROCEDURES[id].steps.length);
+      expect(run.log.filter((l) => l.kind === 'ok').length).toBe(run.steps.length);
+      expect(run.steps.length).toBeGreaterThanOrEqual(PROCEDURES[id].steps.length);
     });
   }
   it('each case names a treatment that exists', () => { for (const c of Object.values(CASES)) expect(PROCEDURES[c.treat]).toBeTruthy(); });
@@ -158,11 +161,64 @@ function solveUntil(run: ProcedureRun, stop: (r: ProcedureRun) => boolean) {
     if (s.tool && run.tool !== s.tool) run.pickTool(s.tool);
     if (s.kind === 'target') { run.clickTarget(s.target); continue; }
     if (s.kind === 'reach') { run.move(1, dt); run.update(dt); continue; }
+    if (s.kind === 'press') { run.press(); continue; }
+    if (s.kind === 'choice') { run.choose(s.options.find((o) => o.ok)!.id); continue; }
+    if (s.kind === 'points') { const next = s.pts.find((p) => !run.d.open.marks[p]); if (next) run.clickTarget(next); continue; }
     const ti = run.ctx(s) ? run.tipInfo() : null;
     if (ti && ti.offMm != null && Math.abs(ti.offMm) > 0.8) { run.move(-Math.sign(ti.offMm), dt, Math.abs(ti.offMm) < 4); run.update(dt); continue; }
     run.update(dt);
   }
 }
+
+describe('open-heart surgery', () => {
+  const OPEN: TreatmentId[] = ['vsdPatch', 'avr', 'mvRepair'];
+  it('every open operation stops the heart on bypass and restarts it', () => {
+    for (const id of OPEN) {
+      const fx: Effect[] = []; const run = newRun(id, fx);
+      solve(run);
+      expect(run.done, id).toBe(true);
+      expect(fx.some((e) => e.type === 'overlay' && e.key === 'arrest' && e.value === true), id).toBe(true);
+      expect(fx.some((e) => e.type === 'overlay' && e.key === 'arrest' && e.value === false), id).toBe(true);
+      expect(fx.some((e) => e.type === 'overlay' && e.key === 'bypass' && e.value === false), id).toBe(true);
+      expect(fx.some((e) => e.type === 'open' && e.site !== null), id).toBe(true);
+      expect(run.d.open.site, id).toBe(null);
+    }
+  });
+  it('a stitch through the edge of the VSD causes heart block when the heart restarts, treated with pacing', () => {
+    const fx: Effect[] = []; const run = newRun('vsdPatch', fx);
+    solveUntil(run, (r) => r.step?.kind === 'points' && (r.step as { pts: string[] }).pts[0] === 'ps1');
+    run.pickTool('needleHolder');
+    for (const p of ['ps1', 'ps2', 'ps3', 'ps4', 'ps5rim', 'ps6']) run.clickTarget(p);
+    expect(run.d.open.marks.ps5).toBe('risky'); expect(run.complications).toBe(0);
+    solve(run);
+    expect(fx.some((e) => e.type === 'overlay' && e.key === 'block' && e.value === true)).toBe(true);
+    expect(run.d.pacingWire).toBe(true); expect(run.complications).toBe(1); expect(run.done).toBe(true);
+  });
+  it('cutting off the line makes the field bleed until it is cleared with suction', () => {
+    const run = newRun('mvRepair');
+    solveUntil(run, (r) => r.step?.kind === 'points');
+    run.pickTool('scissors'); run.clickTarget('laCut1'); run.clickSurface();
+    expect(run.complications).toBe(1); expect(run.d.open.bleeding).toBe(1); expect(run.step!.tool).toBe('suction');
+    solve(run);
+    expect(run.done).toBe(true); expect(run.d.open.bleeding).toBe(0);
+  });
+  it('the cut line must be followed in order', () => {
+    const run = newRun('avr');
+    solveUntil(run, (r) => r.step?.kind === 'points');
+    run.pickTool('scissors'); run.clickTarget('aoCut3'); expect(run.wrong).toBe(1); expect(run.d.open.marks.aoCut3).toBeUndefined();
+  });
+  it('releasing the clamp without de-airing causes a stroke warning', () => {
+    const fx: Effect[] = []; const run = newRun('vsdPatch', fx);
+    solveUntil(run, (r) => r.step?.kind === 'choice');
+    run.choose('release'); solve(run);
+    expect(fx.some((e) => e.type === 'stroke')).toBe(true); expect(run.complications).toBe(1);
+  });
+  it('after valve replacement the heart restarts in VF and is shocked with internal paddles', () => {
+    const fx: Effect[] = []; const run = newRun('avr', fx); solve(run);
+    expect(fx.some((e) => e.type === 'cond' && e.cond === 'vf')).toBe(true);
+    expect(fx.filter((e) => e.type === 'shock').length).toBe(1); expect(run.d.paddles.length).toBe(2);
+  });
+});
 
 describe('route sizes are anatomical', () => {
   it('drain needle crosses about 7 cm of tissue to the fluid', () => {

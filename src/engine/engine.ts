@@ -38,9 +38,26 @@ export class Engine {
   /** Condition used for the circulation: a stented heart attack recovers gradually through miLevel. */
   private hemoCond(s: HeartState): ConditionId { return s.cond === 'mi' && s.treated && this.miLevel > 0.01 ? 'mi' : effective(s); }
 
+  /** Heart stopped with cardioplegia: no beats, a flat ECG; the heart-lung machine holds a steady, non-pulsatile pressure. */
+  private arrested(dtSim: number, s: HeartState): BeatOutputs {
+    this.acc += dtSim;
+    while (this.acc >= H) {
+      this.acc -= H; this.bypassT += H;
+      const p = this.ov.bypass ? 64 + 1.5 * Math.sin(this.bypassT * 1.7) : 0;
+      this.ecg[this.ecgHead] = 0.01 * Math.sin(this.bypassT * 31) * Math.sin(this.bypassT * 3.1);
+      this.abp[this.ecgHead] = p; this.abpHist[this.abpH] = p; this.abpH = (this.abpH + 1) % this.abpHist.length;
+      this.plethLP += (0 - this.plethLP) * (H / 0.3); this.pleth[this.ecgHead] = this.plethLP;
+      this.ecgHead = (this.ecgHead + 1) % this.ecg.length;
+    }
+    this.out = { ...this.clock.step(0, { ...s, paused: true }), events: [] };
+    return this.out;
+  }
+  private bypassT = 0;
+
   step(dt: number, s: HeartState): BeatOutputs {
     const dtSim = s.paused ? 0 : Math.min(0.25, dt * s.speed);
     if (dtSim <= 0) { this.out = this.clock.step(0, s); return this.out; }
+    if (this.ov.arrest) return this.arrested(dtSim, s);
     const c = effective(s); const hc = this.hemoCond(s);
     this.hemo.par = hemoParams(hc, hc === 'mi' ? this.miLevel : 0, this.ov);
     const dissociated = (c === 'chb' || this.ov.block) && !this.ov.paced ? (this.atrialRate = s.hr) : 0;
@@ -72,13 +89,18 @@ export class Engine {
   /** Run the circulation for a few seconds so the first numbers are already steady. */
   warmUp(s: HeartState, seconds: number) { for (let i = 0; i < seconds * 30; i++) this.step(1 / 30, s); }
 
-  vitals(s: HeartState): Vitals { return this.hemo.vitals(this.clock.rr, effective(s)); }
+  vitals(s: HeartState): Vitals {
+    const v = this.hemo.vitals(this.clock.rr, effective(s));
+    if (this.ov.arrest) return { ...v, hr: null, pulse: false, spo2: null, sbp: this.ov.bypass ? 66 : null, dbp: this.ov.bypass ? 62 : null, map: this.ov.bypass ? 64 : 0, co: this.ov.bypass ? 4.8 : 0, sv: 0, ef: 0 };
+    return v;
+  }
 
   /** Beats per minute currently shown (0 when there is no organised beat). */
   displayRate(s: HeartState): number { const v = this.vitals(s); return v.hr ? Math.round(v.hr) : 0; }
 
   /** Rhythm name as a monitor would label it, from the measured rate. */
   rhythm(s: HeartState): string {
+    if (this.ov.arrest) return this.ov.bypass ? 'Heart stopped (cardioplegia) · on bypass' : 'Asystole';
     const c = effective(s); const hr = this.vitals(s).hr ?? 0;
     const sinus = hr > 100 ? 'Sinus tachycardia' : hr < 60 ? 'Sinus bradycardia' : 'Sinus rhythm';
     if (this.ov.paced) return 'Ventricular paced rhythm';

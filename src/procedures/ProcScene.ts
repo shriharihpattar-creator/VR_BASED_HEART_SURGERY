@@ -3,7 +3,7 @@
 // Everything is built in heart coordinates and bends with the beating heart (same vertex shader).
 import * as THREE from 'three';
 import { varTube, type HeartSim } from '../heart/HeartSim';
-import { at, sub, nrm, type ProcGeometry, type Route, type V3 } from './geometry';
+import { add, at, mul, sub, nrm, type ProcGeometry, type Route, type V3 } from './geometry';
 import type { ProcedureRun } from './runtime';
 import type { ProcSnap } from '../app/store';
 
@@ -54,7 +54,7 @@ class RouteTube {
   hide() { this.mesh.visible = false; this.ghost.visible = false; }
 }
 
-type Mats = Record<'wire' | 'cath' | 'ice' | 'steel' | 'white' | 'balloon' | 'fabric' | 'mesh' | 'capsule' | 'pad' | 'drain' | 'leaf', THREE.Material>;
+type Mats = Record<'wire' | 'cath' | 'ice' | 'steel' | 'white' | 'balloon' | 'fabric' | 'mesh' | 'capsule' | 'pad' | 'drain' | 'leaf' | 'suture' | 'cut' | 'blood' | 'arterial' | 'venous', THREE.Material>;
 
 export class ProcScene {
   readonly group = new THREE.Group();
@@ -64,6 +64,9 @@ export class ProcScene {
   private dev: Record<string, Part[]> = {};
   private targets = new Map<string, THREE.Mesh>();
   private ring: THREE.Mesh; private fan: THREE.Mesh;
+  /** Open surgery kit. */
+  private os!: { sternal: Part[]; clamp: Part[]; patch: Part[]; prosthesis: Part[]; ring: Part[]; blood: Part[]; blades: Part[]; marks: Map<string, Part>;
+    cuts: Map<string, { mesh: THREE.Mesh; n: number }>; cannula: THREE.Mesh[]; stitchGeo: THREE.BufferGeometry };
   /** Hovered target id (set by the pointer handlers in the view). */
   hover: string | null = null;
   private pr: number; private avR: number; private vsdR: number;
@@ -79,6 +82,10 @@ export class ProcScene {
       fabric: std(0x8ea4c6, 0.3, 0.7, { transparent: true, opacity: 0.88, side: THREE.DoubleSide }), mesh: std(0xd7dbe2, 0.95, 0.25, { wireframe: true }),
       capsule: std(0x9aa0a8, 0.9, 0.3), pad: std(0xf4f4f6, 0, 0.8), drain: P(new THREE.MeshPhysicalMaterial({ color: 0xf0e4c2, roughness: 0.3, transparent: true, opacity: 0.75 })),
       leaf: std(0xf3e8de, 0, 0.5, { side: THREE.DoubleSide, transparent: true, opacity: 0.9 }),
+      suture: std(0x1d3a8a, 0.1, 0.4), cut: std(0x3b0508, 0.0, 0.5),
+      blood: P(new THREE.MeshPhysicalMaterial({ color: 0x7a0a0a, roughness: 0.1, clearcoat: 1, transparent: true, opacity: 0.85 })),
+      // bypass tubing is clear plastic full of blood: bright red going in, dark red coming out
+      arterial: std(0xa3121f, 0, 0.55), venous: std(0x4a0f22, 0, 0.55),
     };
     const D = sim.D;
     const lad = D.coronary.LAD; const cut = Math.floor(lad.p.length / 4);
@@ -107,6 +114,8 @@ export class ProcScene {
     this.dev.syringe = [this.part(cyl(6 * mm, 42 * mm, 18, false, -21 * mm), 'white')];
     this.dev.sheathHub = [this.part(cyl(4 * mm, 11 * mm, 16, false, -5 * mm), 'white')];
     for (const parts of Object.values(this.dev)) for (const p of parts) { this.group.add(p.mesh, p.ghost); p.visible = false; }
+
+    this.buildOpenKit();
 
     // depth marker for the current step and the ICE imaging fan
     this.ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.12, 8, 40), new THREE.MeshBasicMaterial({ color: 0x30d158, transparent: true, opacity: 0.9, depthTest: false, depthWrite: false }));
@@ -161,6 +170,98 @@ export class ProcScene {
     this.dev[name].forEach((p, i) => { const L = locals?.[i]; if (L) p.local.copy(L); p.place(M); });
   }
 
+  private buildOpenKit() {
+    const mm = this.mm, D = this.sim.D, T = this.geo.targets;
+    const box = (x: number, y: number, z: number, ox = 0, oy = 0, oz = 0) => { const g = new THREE.BoxGeometry(x, y, z); g.translate(ox, oy, oz); return g; };
+    const steel = 'steel' as const;
+    // the sternal retractor frames the heart: two blades either side, the rack along the bottom
+    const sternal = [this.part(box(4 * mm, 110 * mm, 9 * mm, -66 * mm, 0, 0), steel), this.part(box(4 * mm, 110 * mm, 9 * mm, 66 * mm, 0, 0), steel), this.part(box(140 * mm, 5 * mm, 4 * mm, 0, -58 * mm, 0), steel)];
+    const clamp = [this.part(box(2.5 * mm, 40 * mm, 3 * mm, 0, 0, 2 * mm), steel), this.part(box(2.5 * mm, 40 * mm, 3 * mm, 0, 0, -2 * mm), steel), this.part(box(4 * mm, 26 * mm, 4 * mm, 0, 33 * mm, 0), steel)];
+    const disc = new THREE.CylinderGeometry(1, 1, 1, 36);
+    const patch = [this.part(disc, 'pad')];
+    const torus = (r: number, t: number) => new THREE.TorusGeometry(r, t, 10, 48);
+    const prosthesis = [this.part(torus(1, 0.12), 'white'), this.part(new THREE.ConeGeometry(0.9, 0.6, 3, 1, true), 'leaf')];
+    const ring = [this.part(torus(1, 0.07), 'white')];
+    const blood = [this.part(new THREE.SphereGeometry(1, 20, 14), 'blood')];
+    const blades = [this.part(box(4 * mm, 3 * mm, 16 * mm, 0, 0, 8 * mm), steel), this.part(box(4 * mm, 3 * mm, 16 * mm, 0, 0, 8 * mm), steel)];
+    for (const p of [...sternal, ...clamp, ...patch, ...prosthesis, ...ring, ...blood, ...blades]) { this.group.add(p.mesh, p.ghost); p.visible = false; }
+    // heart-lung machine tubes: red blood back into the aorta, blue blood drained from the right atrium
+    const tubeOut = (c: { p: V3; n: V3 }, mat: keyof Mats) => {
+      const up: V3 = [0, 1, 0]; const pts: V3[] = [];
+      for (let k = 0; k <= 12; k++) { const f = k / 12; pts.push([c.p[0] + c.n[0] * 90 * mm * f + up[0] * 60 * mm * f * f, c.p[1] + c.n[1] * 90 * mm * f + up[1] * 60 * mm * f * f, c.p[2] + c.n[2] * 90 * mm * f + up[2] * 60 * mm * f * f]); }
+      const m = new THREE.Mesh(varTube(pts, pts.map(() => 3.2 * mm), 12), this.mats[mat]); m.raycast = noRay; m.frustumCulled = false; m.visible = false; this.group.add(m); return m;
+    };
+    const cannula = [tubeOut(this.geo.cannula.ao, 'arterial'), tubeOut(this.geo.cannula.ra, 'venous')];
+    this.os = { sternal, clamp, patch, prosthesis, ring, blood, blades, marks: new Map(), cuts: new Map(), cannula, stitchGeo: torus(1.8 * mm, 0.55 * mm) };
+    void D; void T;
+  }
+
+  private updateOpen(run: ProcedureRun) {
+    const o = run.d.open, os = this.os, T = this.geo.targets, D = this.sim.D, mm = this.mm, live = !run.done;
+    const all = [...os.sternal, ...os.clamp, ...os.patch, ...os.prosthesis, ...os.ring, ...os.blood, ...os.blades];
+    for (const p of all) p.visible = false;
+    os.cannula[0].visible = os.cannula[1].visible = o.bypass;
+    if (!['vsdPatch', 'avr', 'mvRepair'].includes(run.id)) { for (const m of os.marks.values()) m.visible = false; for (const c of os.cuts.values()) c.mesh.visible = false; this.sim.valveHide.clear(); return; }
+    if (o.chest && live && !o.site && !o.clamp) { const t = T.sternum; const M = this.at(add(t.p, [0, -0.06, -0.2]), t.n ?? [0, 0, 1]); for (const p of os.sternal) { p.place(M); p.visible = true; } }
+    if (o.clamp) {
+      const n = nrm(D.valves.aortic.n as V3); const c = add(D.valves.aortic.c as V3, mul(n, 32 * mm));
+      const M = this.at(c, [0, 0, 1]).multiply(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...n))));
+      for (const p of os.clamp) { p.place(M); p.visible = true; }
+    }
+    // cut lines and their retractor blades
+    for (const site of ['ra', 'ao', 'la']) {
+      const keys = [1, 2, 3, 4].map((i) => `${site}Cut${i}`).filter((k) => o.marks[k]);
+      let c = os.cuts.get(site);
+      if (keys.length >= 2 && (!c || c.n !== keys.length)) {
+        if (c) { this.group.remove(c.mesh); c.mesh.geometry.dispose(); }
+        const pts = keys.map((k) => add(T[k].p, mul(nrm(T[k].n ?? [0, 0, 1]), 0.6 * mm)));
+        const dense: V3[] = []; for (let i = 0; i + 1 < pts.length; i++) for (let f = 0; f < 6; f++) dense.push(add(pts[i], mul(sub(pts[i + 1], pts[i]), f / 6))); dense.push(pts[pts.length - 1]);
+        const mesh = new THREE.Mesh(varTube(dense, dense.map(() => 1.3 * mm), 8), this.mats.cut); mesh.raycast = noRay; mesh.frustumCulled = false; this.group.add(mesh);
+        c = { mesh, n: keys.length }; os.cuts.set(site, c);
+      }
+      if (c) c.mesh.visible = keys.length >= 2 && !o.marks[`${site}Close3`];
+      if (o.site === site && live) {
+        const a = T[`${site}Cut1`], b = T[`${site}Cut4`];
+        [a, b].forEach((t, i) => { const p = os.blades[i]; p.place(this.at(t.p, t.n ?? [0, 0, 1])); p.visible = true; });
+      }
+    }
+    // stitches (and removed cusps)
+    for (const [k, mark] of Object.entries(o.marks)) {
+      if (k.includes('Cut') || k.startsWith('cusp')) continue;
+      let p = os.marks.get(k);
+      if (!p) {
+        p = this.part(os.stitchGeo.clone(), 'suture');
+        this.group.add(p.mesh, p.ghost); os.marks.set(k, p);
+        const t = T[mark === 'risky' ? Object.keys(T).find((x) => x === k + 'rim') ?? k : k];
+        p.place(this.at(t.p, t.n ?? [0, 0, 1]));
+      }
+      p.visible = true;
+    }
+    for (const [k, p] of os.marks) if (!o.marks[k]) p.visible = false;
+    // the old aortic cusps are gone once all three are cut out
+    if (run.id === 'avr' && ['cusp1', 'cusp2', 'cusp3'].every((k) => o.marks[k]) && !run.done) this.sim.valveHide.add('aortic'); else this.sim.valveHide.delete('aortic');
+    if (o.patch && live) {
+      const v = D.vsd; const M = this.at(v.p as V3, v.n as V3).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2)).multiply(new THREE.Matrix4().makeScale(v.r * 1.7, 0.8 * mm, v.r * 1.7));
+      os.patch[0].place(M); os.patch[0].visible = true;
+    }
+    if (o.valveSeated) {
+      const a = D.valves.aortic; const n = nrm(a.n as V3);
+      const M = this.at(a.c as V3, n).multiply(new THREE.Matrix4().makeScale(a.r * 1.02, a.r * 1.02, a.r * 1.02));
+      os.prosthesis[0].place(M); os.prosthesis[0].visible = true;
+      if (live) { os.prosthesis[1].place(this.at(a.c as V3, n).multiply(new THREE.Matrix4().makeRotationX(Math.PI / 2)).multiply(new THREE.Matrix4().makeScale(a.r * 0.95, a.r * 0.7, a.r * 0.95))); os.prosthesis[1].visible = true; }
+    }
+    if (o.ringSeated) {
+      const m = D.valves.mitral; const M = this.at(m.c as V3, nrm(m.n as V3)).multiply(new THREE.Matrix4().makeScale(m.r * 1.0, m.r * 0.85, m.r));
+      os.ring[0].place(M); os.ring[0].visible = true;
+    }
+    if (o.bleeding > 0.02 && live) {
+      // blood pooling over the incision: a shallow glossy pool that shrinks as the suction clears it
+      const site = ({ vsdPatch: 'ra', avr: 'ao', mvRepair: 'la' } as Record<string, string>)[run.id];
+      const t = T[`${site}Open`]; const s0 = 16 * mm * (0.35 + 0.65 * o.bleeding);
+      os.blood[0].place(this.at(t.p, t.n ?? [0, 0, 1]).multiply(new THREE.Matrix4().makeScale(s0, s0 * 0.8, 2.2 * mm))); os.blood[0].visible = true;
+    }
+  }
+
   /** ICE probe tip (in the right atrium) and what it is aimed at, in heart coordinates. */
   iceView(run: ProcedureRun | null): { tip: V3; focus: V3 } | null {
     if (!run?.d.ice) return null;
@@ -177,7 +278,8 @@ export class ProcScene {
 
   update(run: ProcedureRun | null, snap: ProcSnap | null, time: number) {
     this.group.visible = !!run;
-    if (!run) return;
+    if (!run) { this.sim.valveHide.clear(); return; }
+    this.updateOpen(run);
     const d = run.d, mm = this.mm, routes = this.geo.routes, live = !run.done;
     for (const t of this.tubes.values()) t.hide();
     for (const k of Object.keys(this.dev)) this.show(k, false);
@@ -292,9 +394,11 @@ export class ProcScene {
       m.visible = used;
       if (!used) continue;
       const mat = m.material as THREE.MeshBasicMaterial;
-      const cur = snap!.target === id && snap!.showGuide;
-      mat.color.set(cur ? 0x30d158 : this.hover === id ? 0x64d2ff : 0xffffff);
-      mat.opacity = cur ? 0.35 + 0.3 * pulse : this.hover === id ? 0.45 : 0.18;
+      const cur = (snap!.target === id || snap!.guidePts.includes(id)) && snap!.showGuide;
+      const risky = snap!.riskyPts.includes(id) && snap!.showGuide;
+      const small = id !== snap!.target && (snap!.guidePts.length > 0 || snap!.riskyPts.length > 0);
+      mat.color.set(cur ? 0x30d158 : risky ? 0xff9f0a : this.hover === id ? 0x64d2ff : 0xffffff);
+      mat.opacity = cur ? 0.45 + 0.3 * pulse : risky ? 0.55 : this.hover === id ? 0.6 : small ? 0.5 : 0.18;
     }
   }
 

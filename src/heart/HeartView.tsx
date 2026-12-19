@@ -27,7 +27,8 @@ const V = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
 
 /** A target zone along the pointer ray (targets win over the heart wall in front of them). */
 function targetHit(e: ThreeEvent<MouseEvent | PointerEvent>): string | null {
-  const direct = ProcScene.targetOf(e.object); if (direct) return direct;
+  const shown = (o: THREE.Object3D) => { for (let p: THREE.Object3D | null = o; p; p = p.parent) if (!p.visible) return false; return true; };
+  const direct = ProcScene.targetOf(e.object); if (direct && shown(e.object)) return direct;
   for (const h of e.intersections ?? []) {
     const id = ProcScene.targetOf(h.object); if (!id) continue;
     let shown = true; for (let p: THREE.Object3D | null = h.object; p; p = p.parent) if (!p.visible) { shown = false; break; }
@@ -178,7 +179,20 @@ export function HeartView() {
           sim.setHome();
           if (!gl.xr.isPresenting && controls) { camera.position.set(0.24, 1.44, 0.3); controls.target.set(0, 1.3, -0.7); controls.update(); }
           break;
+        case 'homePose': sim.root.quaternion.copy(sim.HOME.q); break;
         case 'turn': if (!st.inside && st.space === 'heart') sim.root.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), c.angle); break;
+        case 'faceHeart': {
+          // turn the heart about the vertical so a surface normal (heart coordinates) faces the viewer
+          if (st.inside || st.space !== 'heart') break;
+          const eye = new THREE.Vector3(); if (gl.xr.isPresenting) gl.xr.getCamera().getWorldPosition(eye); else eye.copy(camera.position);
+          const rp = new THREE.Vector3(); sim.root.getWorldPosition(rp);
+          const want = eye.sub(rp).setY(0).normalize();
+          const have = new THREE.Vector3(...c.n).transformDirection(sim.heart.matrixWorld).setY(0).normalize();
+          if (want.lengthSq() < 1e-6 || have.lengthSq() < 1e-6) break;
+          const ang = Math.atan2(have.x * want.z - have.z * want.x, have.x * want.x + have.z * want.z);
+          sim.root.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), -ang);
+          break;
+        }
         case 'tilt': if (!st.inside && st.space === 'heart') sim.root.rotateOnWorldAxis(new THREE.Vector3(1, 0, 0), c.angle); break;
         case 'zoom': if (!st.inside && st.space === 'heart') sim.root.scale.setScalar(THREE.MathUtils.clamp(sim.root.scale.x * c.factor, 0.12, 1.4)); break;
         case 'sliceFromCamera': sim.sliceFromCamera(camera); break;
@@ -207,7 +221,8 @@ export function HeartView() {
     world.beat = out; world.simDt = simDt;
     inputs.view = st.space === 'heart' && world.transition > 0.98 ? st.view : BODY_VIEW; inputs.inside = st.inside; inputs.cond = st.cond; inputs.treated = st.treated; inputs.stentProgress = stentProgress.current;
     inputs.fluid = engine.ov.fluid; inputs.clotGone = st.clotGone; inputs.device = st.cs?.treatment ?? null;
-    if (st.view.slice && !st.inside && !gl.xr.isPresenting) sim.updateSliceDesktop();
+    if (sim.openPlane) sim.updateSliceOpen();
+    else if (st.view.slice && !st.inside && !gl.xr.isPresenting) sim.updateSliceDesktop();
     const cam = state.camera as THREE.PerspectiveCamera;
     const pixelScale = gl.xr.isPresenting ? 900 : state.size.height * state.viewport.dpr / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)));
     world.pixelScale = pixelScale;
@@ -247,7 +262,18 @@ export function HeartView() {
     }
     grab?.onPointerUp(e);
   };
-  const onClick = (e: ThreeEvent<MouseEvent>) => { if (session.run && targetHit(e)) { e.stopPropagation(); return; } handlePick(e); };
+  const onClick = (e: ThreeEvent<MouseEvent>) => {
+    const run = session.run;
+    if (run && targetHit(e)) { e.stopPropagation(); return; }
+    // cutting with the scissors: a click on the heart itself is a cut there
+    const st0 = run?.step;
+    if (run && st0?.kind === 'points' && st0.act === 'cut' && run.tool === 'scissors' && sim && e.point) {
+      if ((e.delta ?? 0) > 4) return;
+      e.stopPropagation(); const lp = sim.heart.worldToLocal(e.point.clone());
+      run.clickSurface([lp.x, lp.y, lp.z]); useApp.getState().syncProc(); return;
+    }
+    handlePick(e);
+  };
   const onMove = (e: ThreeEvent<PointerEvent>) => { if (procRef.current) procRef.current.hover = session.run ? targetHit(e) : null; };
   const grab = xrOn ? heartGrabHandlers() : null;
   return sim ? <primitive object={sim.root} onClick={onClick} onPointerDown={onDown} onPointerUp={onUp}

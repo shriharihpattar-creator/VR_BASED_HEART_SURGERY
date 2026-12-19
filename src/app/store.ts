@@ -4,10 +4,11 @@ import { engine } from '../engine/engine';
 import { heartAudio } from '../engine/audio';
 import { bus } from './bus';
 import { DEFAULT_LAYERS, type LayerKey } from '../body/BodyScene';
-import { PROCEDURES, TOOLS, type ToolId } from '../procedures/defs';
+import { OPEN_SURGERY, PROCEDURES, TOOLS, type ToolId } from '../procedures/defs';
 import { ProcedureRun, type Effect, type LogItem } from '../procedures/runtime';
 import { session } from '../procedures/session';
 import { saveAttempt, saveQuiz } from './attempts';
+import { world } from './world';
 import { pickQuestions, questionsForPart, TOPICS, type Question, type QuizTopic } from '../data/quiz';
 
 export type Screen = 'start' | 'sim';
@@ -39,6 +40,8 @@ export interface ProcSnap {
   holding: boolean; gauge: { label: string; value: number } | null; force: number;
   offMm: number | null; tol: number | null; angle: number | null; moving: boolean;
   target: string | null; targets: string[]; showGuide: boolean; wrong: number; complications: number;
+  /** Marks of the current cut/stitch step that light up as a guide; risky alternates (shown orange in Learn). */
+  guidePts: string[]; riskyPts: string[]; ptsLeft: number; act: 'cut' | 'stitch' | 'remove' | null;
 }
 
 export interface QuizState { title: string; topic: string; qs: Question[]; i: number; picked: number | null; correct: number; wrong: string[]; done: boolean }
@@ -119,7 +122,7 @@ const caseSeconds = (cs: CaseState) => (performance.now() - cs.t0) / 1000;
 const logCase = (cs: CaseState, kind: LogItem['kind'], text: string) => cs.events.push({ t: caseSeconds(cs), kind, text });
 
 function resetOverlays(c: ConditionId) {
-  engine.hemo.ov = { fluid: c === 'tamp' ? 1 : 0, coronary: false, block: false, paced: false };
+  engine.hemo.ov = { fluid: c === 'tamp' ? 1 : 0, coronary: false, block: false, paced: false, bypass: false, arrest: false };
 }
 
 /** Turn procedure effects into physiology, sound and messages. */
@@ -139,6 +142,15 @@ function onEffect(e: Effect) {
     case 'shock': heartAudio.zap(); bus.emit({ type: 'flash', color: '#ffffff' }); break;
     case 'clot': useApp.setState({ clotGone: !e.value }); break;
     case 'stroke': useApp.setState({ stroke: true }); break;
+    case 'face': { const geo = session.geo; if (geo) bus.emit({ type: 'faceHeart', n: geo.targets[e.site + 'Open'].n! }); break; }
+    case 'open': {
+      // open surgery: a fixed cut shows the work area through the incision; the heart turns so the incision faces you
+      const sim = world.sim, geo = session.geo; if (!sim || !geo) break;
+      sim.openPlane = e.site ? geo.openPlanes[e.site] : null;
+      useApp.setState({ view: { ...st.view, slice: !!e.site, xray: false } });
+      if (e.site) bus.emit({ type: 'faceHeart', n: geo.targets[e.site + 'Open'].n! });
+      break;
+    }
     case 'say': st.setMsg(e.title, e.body); break;
   }
 }
@@ -147,7 +159,10 @@ function snap(run: ProcedureRun, cs: CaseState | null): ProcSnap {
   const s = run.step; const ti = run.tipInfo();
   const ctx = run.ctx(s);
   const tol = s && (s.kind === 'place' ? s.tol : (s.kind === 'hold' || s.kind === 'press') && s.needs ? s.needs.tol : s.kind === 'hold' && s.at ? 3.5 : null);
-  const targets = [...new Set(run.steps.filter((x) => x.kind === 'target').map((x) => (x as { target: string }).target))];
+  // the zones to show: every target of this procedure (open surgery: only the current step's), plus the marks of the current cut or stitch step
+  const pts = s?.kind === 'points' ? [...s.pts.filter((p) => !run.d.open.marks[p]), ...Object.entries(s.risky ?? {}).filter(([, r]) => !run.d.open.marks[r.slot]).map(([k]) => k)] : [];
+  const guide = s?.kind === 'points' ? (s.order ? s.pts.filter((p) => !run.d.open.marks[p]).slice(0, 1) : s.pts.filter((p) => !run.d.open.marks[p])) : [];
+  const targets = [...new Set([...run.steps.filter((x, k) => x.kind === 'target' && (!OPEN_SURGERY.has(run.id) || k === run.i)).map((x) => (x as { target: string }).target), ...pts])];
   return {
     id: run.id, name: run.name, i: Math.min(run.i, run.steps.length - 1), n: run.steps.length, done: run.done,
     kind: s?.kind ?? 'done', text: s?.text ?? '', tool: s?.tool ?? null, held: run.tool,
@@ -157,7 +172,9 @@ function snap(run: ProcedureRun, cs: CaseState | null): ProcSnap {
     holding: run.holding, gauge: run.gauge(), force: run.force,
     offMm: ctx && ti && ti.route === ctx.route ? ti.offMm : null, tol: tol ?? null,
     angle: s?.kind === 'rotate' ? run.d.clip.angle : null,
-    moving: !!ctx, target: s?.kind === 'target' ? s.target : null, targets,
+    moving: !!ctx, target: s?.kind === 'target' ? s.target : null, targets, guidePts: guide,
+    riskyPts: s?.kind === 'points' ? Object.keys(s.risky ?? {}) : [],
+    ptsLeft: s?.kind === 'points' ? s.pts.filter((p) => !run.d.open.marks[p]).length : 0, act: s?.kind === 'points' ? s.act : null,
     showGuide: !cs || cs.tm === 'learn' || (cs.tm === 'practice' && guideFor === run.i),
     wrong: run.wrong, complications: run.complications,
   };
@@ -193,7 +210,8 @@ function startProcedure(id: TreatmentId) {
   useApp.setState({ cs: { ...cs, stage: 'proc', treatment: id } });
   if (st.inside) bus.emit({ type: 'outside' });
   // catheters are watched through the X-ray view; open-chest and external tools on the closed heart
-  useApp.setState({ view: { ...useApp.getState().view, xray: PROCEDURES[id].kind === 'catheter', slice: false, labels: cs.tm === 'learn' && PROCEDURES[id].kind !== 'catheter' } });
+  useApp.setState({ view: { ...useApp.getState().view, xray: PROCEDURES[id].kind === 'catheter', slice: false, labels: cs.tm === 'learn' && PROCEDURES[id].kind !== 'catheter' && !OPEN_SURGERY.has(id) } });
+  bus.emit({ type: 'homePose' });
   st.syncProc();
   st.setMsg(PROCEDURES[id].name, `${PROCEDURES[id].summary} ${session.run.step!.text}`);
 }
@@ -238,6 +256,7 @@ export const useApp = create<AppState>((set, get) => ({
   setCond: (c) => {
     engine.miLevel = 1;
     session.run = null;
+    if (world.sim) world.sim.openPlane = null;
     set({ cond: c, treated: false, fxStent: 0, clotGone: false, stroke: false, proc: null });
     resetOverlays(c);
     engine.reset(heartState());
