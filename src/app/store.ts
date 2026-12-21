@@ -3,6 +3,7 @@ import { CASES, CONDITIONS, TREATMENT_FOR, TREATMENT_WHY, TREATMENTS, DIAGNOSES,
 import { engine } from '../engine/engine';
 import { heartAudio } from '../engine/audio';
 import { bus } from './bus';
+import type { SliceId } from '../heart/HeartSim';
 import { DEFAULT_LAYERS, type LayerKey } from '../body/BodyScene';
 import { OPEN_SURGERY, PROCEDURES, TOOLS, type ToolId } from '../procedures/defs';
 import { ProcedureRun, type Effect, type LogItem } from '../procedures/runtime';
@@ -15,7 +16,7 @@ export type Screen = 'start' | 'sim';
 export type Space = 'body' | 'heart';
 /** A picked part, as shown in the details card. */
 export interface PickInfo { name: string; system: string; text: string | null; groups: string[]; kind: 'layer' | 'vessel' | 'heart'; inner?: boolean; at: [number, number, number] }
-export type ViewKey = 'xray' | 'slice' | 'elec' | 'flow' | 'labels';
+export type ViewKey = 'xray' | 'slice' | 'elec' | 'flow' | 'labels' | 'cut';
 export type Speed = 0.25 | 1 | 2;
 export type TrainMode = 'learn' | 'practice' | 'exam';
 
@@ -49,6 +50,9 @@ export interface QuizState { title: string; topic: string; qs: Question[]; i: nu
 interface AppState {
   screen: Screen;
   view: Record<ViewKey, boolean>;
+  /** Which slice: free (from the camera) or a standard echo view, and how far it has been moved (mm). */
+  sliceView: SliceId; sliceMm: number;
+  setSliceView: (id: SliceId) => void; setSliceMm: (mm: number) => void;
   inside: string | null;
   tour: boolean;
   hr: number; speed: Speed; paused: boolean; sound: boolean;
@@ -211,15 +215,23 @@ function startProcedure(id: TreatmentId) {
   useApp.setState({ cs: { ...cs, stage: 'proc', treatment: id } });
   if (st.inside) bus.emit({ type: 'outside' });
   // catheters are watched through the X-ray view; open-chest and external tools on the closed heart
-  useApp.setState({ view: { ...useApp.getState().view, xray: PROCEDURES[id].kind === 'catheter', slice: false, labels: cs.tm === 'learn' && PROCEDURES[id].kind !== 'catheter' && !OPEN_SURGERY.has(id) } });
+  useApp.setState({ view: { ...useApp.getState().view, xray: PROCEDURES[id].kind === 'catheter', slice: false, cut: false, labels: cs.tm === 'learn' && PROCEDURES[id].kind !== 'catheter' && !OPEN_SURGERY.has(id) } });
   bus.emit({ type: 'homePose' });
   st.syncProc();
   st.setMsg(PROCEDURES[id].name, `${PROCEDURES[id].summary} ${session.run.step!.text}`);
 }
 
+/** What each echo view shows (title, one-paragraph explanation). */
+export const SLICE_INFO: Record<Exclude<SliceId, 'free'>, [string, string]> = {
+  a4c: ['Four-chamber view', 'Cut from the tip of the heart up through both valves between the atria and ventricles: all four chambers at once, the septum down the middle, the mitral and tricuspid valves opening and closing. Echo uses this view from below the left nipple.'],
+  plax: ['Long-axis view', 'Cut along the left ventricle through the mitral and aortic valves: blood comes in from the left atrium and leaves through the aortic valve, with the right ventricle in front. Echo uses this view from beside the breastbone.'],
+  saxMid: ['Short-axis view', 'Cut across the ventricles halfway down, seen from the tip: the thick round left ventricle with its papillary muscles, and the thin crescent of the right ventricle wrapped around it.'],
+  saxAv: ['Short axis at the valves', 'Cut across the top of the heart at the aortic valve, seen from below: the valve\'s three cusps in the middle, with the atria behind it and the right ventricle\'s outflow in front.'],
+};
+
 export const useApp = create<AppState>((set, get) => ({
   screen: 'start',
-  view: { xray: false, slice: false, elec: false, flow: true, labels: false },
+  view: { xray: false, slice: false, elec: false, flow: true, labels: false, cut: false }, sliceView: 'free', sliceMm: 0,
   inside: null, tour: false,
   hr: 72, speed: 1, paused: false, sound: false,
   cond: 'normal', treated: false, fxStent: 0, clotGone: false, stroke: false,
@@ -242,15 +254,30 @@ export const useApp = create<AppState>((set, get) => ({
   setMsg: (t, b) => set({ msg: { t, b } }),
   toggleView: (k) => {
     const on = !get().view[k];
-    set({ view: { ...get().view, [k]: on } });
+    // the slice and the cutaway are two ways of opening the heart: one at a time
+    set({ view: { ...get().view, [k]: on, ...(on && k === 'slice' ? { cut: false } : {}), ...(on && k === 'cut' ? { slice: false } : {}) } });
+    if (on && k === 'slice') {
+      // in VR the slice starts as the four-chamber view, fixed to the heart; on the laptop it starts square to the camera
+      if (get().xr && !get().proc) { get().setSliceView('a4c'); return; }
+      set({ sliceView: 'free', sliceMm: 0 }); bus.emit({ type: 'slicePreset', id: 'free' }); bus.emit({ type: 'sliceFromCamera' });
+    }
+    if (on && k === 'cut') bus.emit({ type: 'cutFromCamera' });
     if (!on || get().proc) return;
     if (k === 'xray') get().setMsg('X-ray', 'The outer wall turns to glass. Blue chambers carry low-oxygen blood, red chambers carry oxygen-rich blood.');
-    if (k === 'slice') { bus.emit({ type: 'sliceFromCamera' }); get().setMsg('Slice', get().xr ? 'The cut follows your left controller. Pull the trigger to freeze it.' : 'W and S move the cut. A, D, Q and E turn it.'); }
+    if (k === 'slice') get().setMsg('Slice', 'W and S move the cut, A, D, Q and E turn it. Or pick an echo view: four-chamber, long axis or short axis.');
+    if (k === 'cut') get().setMsg('Cutaway', 'A window cut in the front wall shows the chambers and valves working while the rest of the heart stays whole. Turn the heart: the window stays where it is.');
     if (k === 'elec') get().setMsg('Electrical system', 'Each beat starts at the SA node at the top of the right atrium, spreads over the atria, pauses at the AV node, then races down the septum and through the ventricles.');
     if (k === 'labels') get().setMsg('Labels', 'The main parts are named. Valve labels appear when you can see inside the heart.');
   },
   setHr: (d) => { const hr = Math.min(180, Math.max(40, get().hr + d)); set({ hr }); get().setMsg('Heart rate', `Base rate set to ${hr} bpm. Watch the monitor: at fast rates the heart has less time to fill, so each beat pumps less blood and cardiac output rises only a little.`); },
   setSpeed: (speed) => { set({ speed }); get().setMsg('Speed', speed === 1 ? 'Normal speed.' : speed < 1 ? 'Slow motion: a quarter of normal speed.' : 'Fast: twice normal speed.'); },
+  setSliceView: (id) => {
+    set({ view: { ...get().view, slice: true, cut: false }, sliceView: id, sliceMm: 0 });
+    bus.emit({ type: 'slicePreset', id });
+    if (id === 'free') { bus.emit({ type: 'sliceFromCamera' }); return; }
+    if (!get().proc) get().setMsg(...SLICE_INFO[id]);
+  },
+  setSliceMm: (mm) => { set({ sliceMm: mm }); bus.emit({ type: 'sliceSet', mm }); },
   togglePause: () => set({ paused: !get().paused }),
   restart: () => { engine.reset(heartState()); set({ paused: false }); },
   toggleSound: () => { const on = !get().sound; if (on) heartAudio.enable(); else heartAudio.disable(); set({ sound: on }); },
@@ -271,7 +298,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (!k0 && prev) while (k === prev) k = keys[Math.floor(Math.random() * keys.length)];
     set({ mode: 'case', sheet: null, cs: { k, tm: mode, direct: false, stage: 'explore', t0: performance.now(), hints: 0, wrongD: 0, wrongT: 0, tDiag: 0, firstDiag: null, treatment: null, events: [] } });
     get().setCond(k);
-    set({ view: { ...get().view, xray: false, slice: false, labels: mode === 'learn' } });
+    set({ view: { ...get().view, xray: false, slice: false, cut: false, labels: mode === 'learn' } });
     if (get().inside) bus.emit({ type: 'outside' });
     // the case is about the heart: lift it out of the body (Diagnose lives in the heart view)
     if (get().space !== 'heart') get().setSpace('heart');

@@ -25,6 +25,7 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 | Click · G · Esc | Details for any part · switch body/heart · close details |
 | X · C · E · B · L | X-ray · Slice · Electrical system · Blood flow · Labels |
 | W S · A D · Q E | Move, turn and tilt the slice |
+| V | Cutaway: a window in the front wall |
 | 1 · 2 · 3 · 4 · T · O | Inside right atrium · right ventricle · left atrium · left ventricle · blood tour · outside |
 | Space · [ ] · + − · M | Pause · speed · heart rate · sound |
 | Mouse wheel | Zoom; keep zooming onto the heart to lift it out of the body, onto a wall to go inside, back out to leave |
@@ -43,7 +44,8 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 | ![Stent](docs/screenshots/09-procedure-stent.jpg) Coronary stent, inflating | ![Debrief](docs/screenshots/10-debrief.jpg) Debrief |
 | ![Quiz](docs/screenshots/11-quiz.jpg) Quiz | ![Progress](docs/screenshots/12-progress.jpg) Progress |
 | ![Guide](docs/screenshots/02-guide.jpg) 3-step guide | ![VR](docs/screenshots/13-vr-emulator.jpg) VR (Meta's emulator, Quest 3 profile) |
-| ![Open-heart surgery](docs/screenshots/14-open-heart-surgery.jpg) Aortic valve replacement: aorta opened, stitches round the ring, heart stopped on bypass | |
+| ![Open-heart surgery](docs/screenshots/14-open-heart-surgery.jpg) Aortic valve replacement: aorta opened, stitches round the ring, heart stopped on bypass | ![Four-chamber](docs/screenshots/16-four-chamber.jpg) Slice: the four-chamber echo view |
+| ![Cutaway](docs/screenshots/15-cutaway.jpg) Cutaway window in the front wall | |
 
 ## What works now
 
@@ -55,7 +57,9 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 - Beating heart built from the real Z-Anatomy heart: 4 chambers with real wall thickness, papillary muscles, coronary arteries and
   veins, great vessels, baked ambient occlusion, epicardial fat, trabeculae; valves, flow paths and conduction measured on it.
 - One simulation clock drives contraction, valves, blood particles, ECG, heart sounds and the electrical wave.
-- Views: X-ray, slice with solid cut faces, electrical system, blood flow, labels, inside each chamber, blood tour.
+- Views: X-ray, slice with solid cut faces and the standard echo views (four-chamber, long axis, short axis, valve level)
+  with a cut-position slider in mm, a cutaway window in the front wall, electrical system, blood flow, labels, inside each
+  chamber, blood tour. In VR the slice uses the echo views, fixed to the heart, with Cut + / Cut − buttons.
 - **8 conditions:** heart attack, hole in the heart, narrow aortic valve, leaky mitral valve, atrial fibrillation,
   ventricular fibrillation, cardiac tamponade and complete heart block, each with its own heart picture, ECG, pressures and sounds.
 - **Complication training (phase 6).** A case gives a patient story; the rhythm name stays hidden. The student explores,

@@ -1,3 +1,4 @@
+import type { SliceId } from '../heart/HeartSim';
 // Tiny command bus so React UI can ask the 3D scene to do things (go inside, reset view, slice moves).
 export type Command =
   | { type: 'inside'; id: string }
@@ -11,6 +12,9 @@ export type Command =
   | { type: 'sliceFromCamera' }
   | { type: 'faceHeart'; n: [number, number, number] }
   | { type: 'sliceNudge'; move?: number; yaw?: number; pitch?: number }
+  | { type: 'slicePreset'; id: SliceId }
+  | { type: 'sliceSet'; mm: number }
+  | { type: 'cutFromCamera' }
   | { type: 'flash'; color: string };
 
 type Listener = (c: Command) => void;

@@ -12,7 +12,10 @@ import type { CoronaryInfo, HeartData, MeshInfo } from './types';
 
 const V3 = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
 
-export interface SimView { xray: boolean; slice: boolean; elec: boolean; flow: boolean; labels: boolean }
+export interface SimView { xray: boolean; slice: boolean; elec: boolean; flow: boolean; labels: boolean; cut?: boolean }
+
+/** Slice views: free (from the camera) or the standard echo views. */
+export type SliceId = 'free' | 'a4c' | 'plax' | 'saxMid' | 'saxAv';
 export interface SimInputs {
   view: SimView; inside: string | null; cond: ConditionId; treated: boolean; stentProgress: number;
   /** Pericardial fluid 0..1 (tamponade). */
@@ -113,7 +116,12 @@ export class HeartSim {
   private stateKey = '';
 
   // desktop slice parameters
-  readonly SL = { n: new THREE.Vector3(0, 0, -1), off: 0, yaw: 0, pitch: 0 };
+  readonly SL = { n: new THREE.Vector3(0, 0, -1), off: 0, yaw: 0, pitch: 0, offL: 0 };
+  /** An echo-view slice, fixed to the heart (heart coordinates; the kept half is on the +n side, so look along n). */
+  slicePreset: { p: THREE.Vector3; n: THREE.Vector3; up: THREE.Vector3 } | null = null;
+  /** Cutaway: a window in the wall facing the viewer (heart coordinates), cut away where all five planes agree. */
+  cutLocal: { p: THREE.Vector3; n: THREE.Vector3 }[] | null = null;
+  readonly cutPlanes = [0, 1, 2, 3, 4].map(() => new THREE.Plane());
 
   constructor(D: HeartData, buf: ArrayBuffer) {
     this.D = D;
@@ -469,12 +477,13 @@ export class HeartSim {
     const key = JSON.stringify([st.view, st.inside, st.cond, st.treated, st.clotGone, st.device]);
     if (key === this.stateKey) return;
     this.stateKey = key;
-    const v = st.view, sl = v.slice && !st.inside, seeIn = v.xray || sl || !!st.inside;
+    const v = st.view, sl = v.slice && !st.inside, cut = !!v.cut && !sl && !st.inside, seeIn = v.xray || sl || cut || !!st.inside;
     this.U.uXray.value = v.xray ? 1 : 0; this.passInner.uPass.value = v.xray ? 1 : 0; this.meshShell.visible = v.xray;
     this.U.uElec.value = v.elec ? 1 : 0; this.elecGroup.visible = v.elec;
-    for (const m of this.clipMats()) { m.clippingPlanes = sl ? [this.slicePlane] : null; m.needsUpdate = true; }
+    const planes = sl ? [this.slicePlane] : cut ? this.cutPlanes : null;
+    for (const m of this.clipMats()) { m.clippingPlanes = planes; m.clipIntersection = cut; m.needsUpdate = true; }
     // the cut face: back faces seen through the cut are shaded as cut muscle in the heart shader
-    this.matHeart.side = sl ? THREE.DoubleSide : THREE.FrontSide;
+    this.matHeart.side = sl || cut ? THREE.DoubleSide : THREE.FrontSide;
     this.flow.points.visible = v.flow && seeIn;
     this.labelGroup.visible = v.labels;
     for (const k of ['tricuspid', 'mitral', 'aortic', 'pulmonary']) this.valves[k].mesh.visible = seeIn;
@@ -486,7 +495,7 @@ export class HeartSim {
     const g = c === 'vsd' ? this.geoV : this.geoN; for (const m of this.meshes) m.geometry = g;
     this.vsdPatch.visible = c === 'vsd' && fixed && st.device !== 'occluder';
     this.clot.visible = c === 'af' && !fixed && !st.clotGone;
-    this.matFluid.clippingPlanes = sl ? [this.slicePlane] : null; this.matFluid.needsUpdate = true;
+    this.matFluid.clippingPlanes = planes; this.matFluid.clipIntersection = cut; this.matFluid.needsUpdate = true;
   }
 
   /** Per-frame update. dt is simulation time (0 while paused, scaled by speed). */
@@ -545,7 +554,67 @@ export class HeartSim {
     const n = V3(this.openPlane.n).transformDirection(this.heart.matrixWorld);
     this.slicePlane.setFromNormalAndCoplanarPoint(n, p);
   }
+  /** The standard echo cuts, from the heart's own landmarks: apex, valve centres and long axis. */
+  /** Heart units per millimetre. */
+  get mmU() { return this.D.unit_mm ?? 0.008; }
+  echoPlane(id: Exclude<SliceId, 'free'>) {
+    const D = this.D, A = V3(D.axis.A), d = V3(D.axis.d).normalize();
+    const MV = V3(D.valves.mitral.c), TV = V3(D.valves.tricuspid.c), AV = V3(D.valves.aortic.c), PV = V3(D.valves.pulmonary.c), LA = V3(D.atria.LA);
+    const ant = PV.clone().sub(LA).normalize();                 // front of the heart (the pulmonary valve sits in front of the left atrium)
+    const base = d.clone().negate();                             // from the apex towards the base
+    const tri = (a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) => new THREE.Vector3().crossVectors(b.clone().sub(a), c.clone().sub(a)).normalize();
+    if (id === 'a4c') {                                          // apex + both atrioventricular valves; look from the front
+      const n = tri(A, MV, TV); if (n.dot(ant) > 0) n.negate();
+      return { p: A.clone().add(MV).add(TV).multiplyScalar(1 / 3), n, up: base };
+    }
+    if (id === 'plax') {                                         // apex + mitral + aortic valve; look from the patient's left
+      const n = tri(A, MV, AV); if (n.x > 0) n.negate();
+      return { p: A.clone().add(MV).add(AV).multiplyScalar(1 / 3), n, up: base };
+    }
+    if (id === 'saxMid') {                                       // across the ventricles halfway down; look up from the apex
+      return { p: MV.clone().lerp(A, 0.45), n: base.clone(), up: ant };
+    }
+    const n = V3(D.valves.aortic.n).normalize();                 // across the aortic valve; look up from the ventricles
+    return { p: AV.clone().addScaledVector(n, -4 * this.mmU), n, up: ant };
+  }
+  /** Where the slice sits, in mm from its starting place (for the readout). */
+  sliceMm(): number {
+    if (this.slicePreset) return this.SL.offL / this.mmU;
+    const s = new THREE.Vector3(); this.heart.getWorldScale(s);
+    return this.SL.off / (s.x * this.mmU);
+  }
+  setSliceMm(mm: number) {
+    if (this.slicePreset) { this.SL.offL = mm * this.mmU; return; }
+    const s = new THREE.Vector3(); this.heart.getWorldScale(s); this.SL.off = mm * s.x * this.mmU;
+  }
+  /** Cutaway window: a 64 x 64 mm opening in the wall facing the camera, as deep as the middle of the heart. */
+  cutFromCamera(camera: THREE.Camera) {
+    this.heart.updateMatrixWorld();
+    const inv = new THREE.Matrix4().copy(this.heart.matrixWorld).invert();
+    const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd); fwd.transformDirection(inv).normalize();
+    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).transformDirection(inv);
+    up.addScaledVector(fwd, -up.dot(fwd)).normalize();
+    const right = new THREE.Vector3().crossVectors(fwd, up).normalize();
+    const c = this.C0.clone(), h = 32 * this.mmU;
+    // clipped where every plane is negative: in front of the middle, and inside the four sides of the window
+    this.cutLocal = [
+      { p: c.clone(), n: fwd.clone() },
+      { p: c.clone().addScaledVector(right, h), n: right.clone() }, { p: c.clone().addScaledVector(right, -h), n: right.clone().negate() },
+      { p: c.clone().addScaledVector(up, h), n: up.clone() }, { p: c.clone().addScaledVector(up, -h), n: up.clone().negate() },
+    ];
+  }
+  updateCut() {
+    if (!this.cutLocal) return;
+    this.heart.updateMatrixWorld();
+    this.cutLocal.forEach((c, i) => this.cutPlanes[i].setFromNormalAndCoplanarPoint(c.n.clone().transformDirection(this.heart.matrixWorld), c.p.clone().applyMatrix4(this.heart.matrixWorld)));
+  }
   updateSliceDesktop() {
+    if (this.slicePreset) {
+      this.heart.updateMatrixWorld();
+      const P = this.slicePreset, p = P.p.clone().addScaledVector(P.n, this.SL.offL).applyMatrix4(this.heart.matrixWorld);
+      this.slicePlane.setFromNormalAndCoplanarPoint(P.n.clone().transformDirection(this.heart.matrixWorld), p);
+      return;
+    }
     const c = new THREE.Vector3(); this.root.getWorldPosition(c);
     const n = this.SL.n.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), this.SL.yaw);
     const side = new THREE.Vector3().crossVectors(n, new THREE.Vector3(0, 1, 0)).normalize(); n.applyAxisAngle(side, this.SL.pitch).normalize();

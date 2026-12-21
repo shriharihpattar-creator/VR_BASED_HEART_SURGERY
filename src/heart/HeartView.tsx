@@ -53,6 +53,9 @@ export function HeartView() {
   const imagerRef = useRef<Imager | null>(null);
   const syncAcc = useRef(0);
   const downOn = useRef(new Map<number, { id: string; x: number; y: number }>());
+  /** A turn of the heart in progress (echo views), eased over half a second. */
+  const poseTo = useRef<THREE.Quaternion | null>(null);
+  const xrCam = () => (gl.xr.isPresenting ? gl.xr.getCamera() : camera);
 
   useEffect(() => {
     let alive = true;
@@ -176,10 +179,10 @@ export function HeartView() {
         case 'resetView':
           if (st.inside) { leave(); break; }
           if (st.space === 'body') break;
-          sim.setHome();
+          poseTo.current = null; sim.setHome();
           if (!gl.xr.isPresenting && controls) { camera.position.set(0.24, 1.44, 0.3); controls.target.set(0, 1.3, -0.7); controls.update(); }
           break;
-        case 'homePose': sim.root.quaternion.copy(sim.HOME.q); break;
+        case 'homePose': poseTo.current = null; sim.root.quaternion.copy(sim.HOME.q); break;
         case 'turn': if (!st.inside && st.space === 'heart') sim.root.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), c.angle); break;
         case 'faceHeart': {
           // turn the heart about the vertical so a surface normal (heart coordinates) faces the viewer
@@ -197,8 +200,25 @@ export function HeartView() {
         case 'zoom': if (!st.inside && st.space === 'heart') sim.root.scale.setScalar(THREE.MathUtils.clamp(sim.root.scale.x * c.factor, 0.12, 1.4)); break;
         case 'sliceFromCamera': sim.sliceFromCamera(camera); break;
         case 'sliceNudge': {
-          const step = 0.012 / 0.36 * sim.root.scale.x;
-          sim.SL.off += (c.move ?? 0) * step; sim.SL.yaw += c.yaw ?? 0; sim.SL.pitch += c.pitch ?? 0; break;
+          if (sim.slicePreset) sim.SL.offL += (c.move ?? 0) * 1.5 * sim.mmU;      // an echo view only moves in and out
+          else { const step = 0.012 / 0.36 * sim.root.scale.x; sim.SL.off += (c.move ?? 0) * step; sim.SL.yaw += c.yaw ?? 0; sim.SL.pitch += c.pitch ?? 0; }
+          useApp.setState({ sliceMm: Math.round(sim.sliceMm()) }); break;
+        }
+        case 'sliceSet': sim.setSliceMm(c.mm); break;
+        case 'cutFromCamera': sim.cutFromCamera(xrCam()); break;
+        case 'slicePreset': {
+          if (c.id === 'free') { sim.slicePreset = null; sim.SL.offL = 0; break; }
+          const P = sim.echoPlane(c.id); sim.slicePreset = P; sim.SL.offL = 0;
+          // turn the heart so we look straight at the cut face, with the base (or the front) at the top
+          if (st.inside || st.space !== 'heart') break;
+          const cam = xrCam(); sim.heart.updateMatrixWorld();
+          const nw = P.n.clone().transformDirection(sim.heart.matrixWorld), uw = P.up.clone().transformDirection(sim.heart.matrixWorld);
+          const f = new THREE.Vector3(); cam.getWorldDirection(f);
+          const cu = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
+          const basis = (a: THREE.Vector3, b: THREE.Vector3) => { const z = a.clone().normalize(), y = b.clone().addScaledVector(z, -b.dot(z)).normalize(), x = new THREE.Vector3().crossVectors(y, z); return new THREE.Matrix4().makeBasis(x, y, z); };
+          const R = basis(f, cu).multiply(basis(nw, uw).transpose());
+          poseTo.current = new THREE.Quaternion().setFromRotationMatrix(R).multiply(sim.root.quaternion);
+          break;
         }
         default: break;
       }
@@ -221,8 +241,13 @@ export function HeartView() {
     world.beat = out; world.simDt = simDt;
     inputs.view = st.space === 'heart' && world.transition > 0.98 ? st.view : BODY_VIEW; inputs.inside = st.inside; inputs.cond = st.cond; inputs.treated = st.treated; inputs.stentProgress = stentProgress.current;
     inputs.fluid = engine.ov.fluid; inputs.clotGone = st.clotGone; inputs.device = st.cs?.treatment ?? null;
+    if (poseTo.current) {
+      sim.root.quaternion.slerp(poseTo.current, 1 - Math.exp(-dtRaw * 7));
+      if (sim.root.quaternion.angleTo(poseTo.current) < 0.002) { sim.root.quaternion.copy(poseTo.current); poseTo.current = null; }
+    }
     if (sim.openPlane) sim.updateSliceOpen();
-    else if (st.view.slice && !st.inside && !gl.xr.isPresenting) sim.updateSliceDesktop();
+    else if (st.view.slice && !st.inside && (sim.slicePreset || !gl.xr.isPresenting)) sim.updateSliceDesktop();
+    if (st.view.cut && !st.inside) sim.updateCut();
     const cam = state.camera as THREE.PerspectiveCamera;
     const pixelScale = gl.xr.isPresenting ? 900 : state.size.height * state.viewport.dpr / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)));
     world.pixelScale = pixelScale;

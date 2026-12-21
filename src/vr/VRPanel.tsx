@@ -54,6 +54,11 @@ export function VRPanel() {
   } else if (tab === 'view') {
     items.push({ label: 'Back to body', act: () => s.setSpace('body') });
     items.push({ label: 'X-ray', on: s.view.xray, act: () => s.toggleView('xray') }, { label: 'Slice', on: s.view.slice, act: () => s.toggleView('slice') },
+      { label: 'Cutaway', on: s.view.cut, act: () => s.toggleView('cut') });
+    // with the slice on: the echo views and moving the cut in and out
+    if (s.view.slice) items.push(...([['a4c', 'Four-chamber'], ['plax', 'Long axis'], ['saxMid', 'Short axis'], ['saxAv', 'Valve level']] as const).map(([id, l]) => ({ label: l, on: s.sliceView === id, act: () => s.setSliceView(id) })),
+      { label: 'Cut −', act: () => bus.emit({ type: 'sliceNudge', move: -2 }) }, { label: 'Cut +', act: () => bus.emit({ type: 'sliceNudge', move: 2 }) });
+    items.push(
       { label: 'Electrical', on: s.view.elec, act: () => s.toggleView('elec') }, { label: 'Blood flow', on: s.view.flow, act: () => s.toggleView('flow') },
       { label: 'Labels', on: s.view.labels, act: () => s.toggleView('labels') }, { label: 'Reset heart', act: () => bus.emit({ type: 'resetView' }) },
       { label: s.paused ? 'Play' : 'Pause', act: s.togglePause }, { label: `Rate −`, act: () => s.setHr(-6) }, { label: `Rate +`, act: () => s.setHr(6) },
@@ -78,7 +83,12 @@ export function VRPanel() {
       items.push({ label: 'Exit training', act: s.exitCase });
     }
   }
-  const pos = grid(items.length, 3, cw, ch, x0, top - (s.space === 'heart' ? 0.062 : 0));
+  // the buttons fit between the tabs and the message box: more items means a fourth column and shorter rows
+  const y0 = top - (s.space === 'heart' ? 0.062 : 0), msgTop = -PH / 2 + 0.085 + 0.065 + 0.012;
+  const cols = items.length > 12 ? 4 : 3, rows = Math.ceil(items.length / cols), gap = 0.008;
+  const bw = cols === 3 ? cw : (PW - 0.044 - (cols - 1) * gap) / cols;
+  const bh = Math.min(ch, (y0 - msgTop - (rows - 1) * gap) / Math.max(1, rows));
+  const pos = grid(items.length, cols, bw, bh, x0, y0, gap);
   const tabs: [Tab, string][] = [['view', 'View'], ['inside', 'Go inside'], ['condition', 'Condition'], ['training', 'Training']];
   const msgY = -PH / 2 + 0.085;
   if (s.proc && s.cs?.stage === 'proc') return <group ref={ref} name="vr-panel"><VRProcPanel /></group>;
@@ -91,7 +101,7 @@ export function VRPanel() {
         {s.space === 'heart' && grid(4, 4, 0.124, 0.042, x0, top + 0.004).map((p, i) => (
           <Button3D key={tabs[i][0]} label={tabs[i][1]} active={tab === tabs[i][0]} w={0.124} h={0.042} position={p} onPress={() => setTab(tabs[i][0])} />
         ))}
-        {items.map((it, i) => <Button3D key={tab + it.label} label={it.label} active={!!it.on} primary={!!it.primary} w={cw} h={ch} position={pos[i]} onPress={it.act} />)}
+        {items.map((it, i) => <Button3D key={tab + it.label} label={it.label} active={!!it.on} primary={!!it.primary} w={bw} h={bh} position={pos[i]} onPress={it.act} />)}
         <Panel3D w={PW - 0.04} h={0.13} position={[0, msgY, 0.001]} eyebrow={done ? `Debrief · score ${done.score}/100` : s.msg.t}
           body={done ? `${done.solved ? 'Patient treated.' : 'Not solved.'} The patient had ${CONDITIONS[done.k].name[0].toLowerCase() + CONDITIONS[done.k].name.slice(1)}. Wrong diagnoses ${done.wrongD}, wrong treatments ${done.wrongT}, wrong actions ${session.run?.wrong ?? 0}, complications ${session.run?.complications ?? 0}, ${Math.round(done.total ?? 0)} s. ${done.events.filter((e) => e.kind !== 'info').slice(-3).map((e) => e.text).join(' ')}` : s.msg.b} />
       </Panel3D>

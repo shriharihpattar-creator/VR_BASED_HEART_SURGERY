@@ -7,9 +7,11 @@ import { bus } from '../app/bus';
 import { CONDITIONS, DIAGNOSES, TREATMENTS, type ConditionId } from '../engine/conditions';
 import { PROCEDURES } from '../procedures/defs';
 import { Monitor } from './Monitor';
+import type { SliceId } from '../heart/HeartSim';
 import { ProcRail, ToolTray, ImagingCards, StrokeBanner, NewCaseSheet, Debrief } from './ProcUI';
 
-const VIEWS: [ViewKey, string, string][] = [['xray', 'X-ray', 'X'], ['slice', 'Slice', 'C'], ['elec', 'Electrical', 'E'], ['flow', 'Blood flow', 'B'], ['labels', 'Labels', 'L']];
+const VIEWS: [ViewKey, string, string][] = [['xray', 'X-ray', 'X'], ['slice', 'Slice', 'C'], ['cut', 'Cutaway', 'V'], ['elec', 'Electrical', 'E'], ['flow', 'Blood flow', 'B'], ['labels', 'Labels', 'L']];
+const SLICES: [SliceId, string][] = [['free', 'Free'], ['a4c', 'Four-chamber'], ['plax', 'Long axis'], ['saxMid', 'Short axis'], ['saxAv', 'Valve level']];
 const STOPS: [string, string, string][] = [['RA', 'Right atrium', '1'], ['RV', 'Right ventricle', '2'], ['LA', 'Left atrium', '3'], ['LV', 'Left ventricle', '4']];
 
 function Chip({ on, label, k, onClick }: { on?: boolean; label: string; k?: string; onClick: () => void }) {
@@ -48,6 +50,22 @@ function BodyRail() {
   );
 }
 
+/** The slice's echo views and a slider that moves the cut, with its position in millimetres. */
+function SlicePanel() {
+  const s = useApp();
+  return (
+    <section className="mb-5 rounded-[14px] p-3" style={{ background: 'rgba(0,0,0,0.035)' }} aria-label="Slice">
+      <h2 className="mb-2 text-[12px] font-semibold text-ink-2">Slice: echo views</h2>
+      <div className="flex flex-wrap gap-1.5">{SLICES.map(([id, l]) => <Chip key={id} on={s.sliceView === id} label={l} onClick={() => s.setSliceView(id)} />)}</div>
+      <label className="mt-3 block text-[12px] text-ink-2">
+        <span className="flex justify-between"><span>Cut position</span><span className="font-semibold tabular-nums text-ink">{s.sliceMm > 0 ? '+' : ''}{s.sliceMm} mm</span></span>
+        <input type="range" min={-40} max={40} step={1} value={s.sliceMm} onChange={(e) => s.setSliceMm(+e.target.value)} className="mt-1 w-full accent-[#0071e3]" aria-label="Cut position in millimetres" />
+      </label>
+      <p className="mt-1 text-[11.5px] text-ink-2">{s.sliceView === 'free' ? 'W and S move the cut; A, D, Q and E turn it.' : 'W and S move the cut. The heart turns so you look straight at it.'}</p>
+    </section>
+  );
+}
+
 function Rail() {
   const s = useApp();
   const insideChips = (
@@ -61,6 +79,7 @@ function Rail() {
     <aside className="glass pointer-events-auto absolute bottom-24 left-4 top-16 z-20 w-[300px] overflow-y-auto rounded-card p-5 shadow-card" aria-label="Controls">
       <button className="mb-4 inline-flex items-center gap-2 text-[15px] font-semibold text-accent hover:underline" onClick={() => s.setSpace('body')}><PersonStanding size={16} aria-hidden /> Back to the body</button>
       <Section title="View">{VIEWS.map(([k, l, key]) => <Chip key={k} on={s.view[k]} label={l} k={key} onClick={() => s.toggleView(k)} />)}</Section>
+      {s.view.slice && !s.proc && !s.inside && <SlicePanel />}
       {insideChips}
       {s.mode === 'explore' ? (
         <>

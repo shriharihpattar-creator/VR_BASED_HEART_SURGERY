@@ -54,7 +54,7 @@ export function useShortcuts() {
       }
       const speeds = [0.25, 1, 2] as const; const si = speeds.indexOf(s.speed);
       const map: Record<string, () => void> = {
-        x: () => s.toggleView('xray'), c: () => s.toggleView('slice'), e: () => s.toggleView('elec'), b: () => s.toggleView('flow'), l: () => s.toggleView('labels'),
+        x: () => s.toggleView('xray'), c: () => s.toggleView('slice'), v: () => s.toggleView('cut'), e: () => s.toggleView('elec'), b: () => s.toggleView('flow'), l: () => s.toggleView('labels'),
         '1': () => bus.emit({ type: 'inside', id: 'RA' }), '2': () => bus.emit({ type: 'inside', id: 'RV' }),
         '3': () => bus.emit({ type: 'inside', id: 'LA' }), '4': () => bus.emit({ type: 'inside', id: 'LV' }),
         t: () => { if (s.tour) bus.emit({ type: 'outside' }); else { useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); } },

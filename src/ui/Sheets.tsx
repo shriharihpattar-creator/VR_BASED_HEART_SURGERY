@@ -18,6 +18,8 @@ const KEYS: [string, string][] = [
   ['K · P', 'Quiz (on the selected part, or pick a topic) · progress'],
   ['Mouse wheel', 'Zoom; keep zooming onto the heart to lift it out of the body, then onto a wall to go inside; zoom out to leave'],
   ['Procedure: ↑ ↓ · Shift', 'Push or pull the catheter · fine moves (also Alt + mouse wheel)'],
+  ['V', 'Cutaway: a window in the front wall'],
+  ['Slice echo views', 'With the slice on: four-chamber, long axis, short axis or valve level, and a slider for the cut position'],
   ['Procedure: ← → · Space · Enter', 'Turn the clip or the ablation catheter · hold an action (inflate, expand, charge, aspirate) · press an action'],
   ['Procedure: 1 – 4', 'Answer a question'],
   ['Open-heart surgery', 'Pick scissors and click the marks along the dotted line (or along the line itself) to cut; pick the needle holder and click each mark to stitch'],

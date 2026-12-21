@@ -87,6 +87,21 @@ async def main():
         x1 = await pg.evaluate("window.__sim.useApp.getState().view.xray")
         check('panel button press (X-ray)', where is not None and x1 != x0, f'button at {where}, xray {x0} -> {x1}')
         await pg.screenshot(path=f'{OUT}/vr_panel.png')
+        # --- slice in VR: starts as the four-chamber view fixed to the heart; echo views and Cut +/- from the panel
+        async def press(name):
+            w = await pg.evaluate(f"({aim})('vr-button:{name}')")
+            await frames(pg, 4); await pg.evaluate("window.__vr.button('controller-right', 0, 1)"); await frames(pg, 3)
+            await pg.evaluate("window.__vr.button('controller-right', 0, 0)"); await frames(pg, 4)
+            return w
+        await press('X-ray')   # X-ray back off
+        await press('Slice')
+        s_a = await pg.evaluate("(() => { const s = window.__sim.useApp.getState(); return [s.view.slice, s.sliceView, !!window.__sim.sim.slicePreset]; })()")
+        await press('Long axis'); await frames(pg, 30)
+        await press('Cut +')
+        s_b = await pg.evaluate("(() => { const s = window.__sim.useApp.getState(); return [s.sliceView, s.sliceMm]; })()")
+        await pg.screenshot(path=f'{OUT}/vr_slice.png')
+        check('VR slice: echo views and Cut +', s_a == [True, 'a4c', True] and s_b[0] == 'plax' and s_b[1] > 0, f'{s_a} then {s_b}')
+        await press('Slice')
         # --- teleport: right stick forward while pointing at the floor, then release
         o0 = await pg.evaluate("window.__sim.vrOrigin.obj.position.toArray()")
         await pg.evaluate("(() => { const a = -0.7; window.__vr.pose('controller-right', [0.15, 1.3, -0.2], [Math.sin(a/2), 0, 0, Math.cos(a/2)]); })()")
