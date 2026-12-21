@@ -4,6 +4,7 @@ import { engine } from '../engine/engine';
 import { heartAudio } from '../engine/audio';
 import { bus } from './bus';
 import type { SliceId } from '../heart/HeartSim';
+import { SCENES } from '../data/scenes';
 import { DEFAULT_LAYERS, type LayerKey } from '../body/BodyScene';
 import { OPEN_SURGERY, PROCEDURES, TOOLS, type ToolId } from '../procedures/defs';
 import { ProcedureRun, type Effect, type LogItem } from '../procedures/runtime';
@@ -53,6 +54,9 @@ interface AppState {
   /** Which slice: free (from the camera) or a standard echo view, and how far it has been moved (mm). */
   sliceView: SliceId; sliceMm: number;
   setSliceView: (id: SliceId) => void; setSliceMm: (mm: number) => void;
+  /** A guided scene in progress: which one and which step. */
+  scene: { id: string; i: number } | null;
+  startScene: (id: string) => void; sceneStep: (delta: number) => void; endScene: () => void;
   inside: string | null;
   tour: boolean;
   hr: number; speed: Speed; paused: boolean; sound: boolean;
@@ -229,9 +233,22 @@ export const SLICE_INFO: Record<Exclude<SliceId, 'free'>, [string, string]> = {
   saxAv: ['Short axis at the valves', 'Cut across the top of the heart at the aortic valve, seen from below: the valve\'s three cusps in the middle, with the atria behind it and the right ventricle\'s outflow in front.'],
 };
 
+/** Show the current step of the guided scene: space, views, echo slice or a turn towards a part, and the caption. */
+function showStep() {
+  const st = useApp.getState(); const sc = st.scene; if (!sc) return;
+  const step = SCENES.find((x) => x.id === sc.id)!.steps[sc.i];
+  const space = step.space ?? 'heart';
+  if (st.space !== space) st.setSpace(space);
+  if (st.inside) bus.emit({ type: 'outside' });
+  useApp.setState({ view: { xray: false, slice: false, cut: false, elec: false, flow: true, labels: false, ...step.view } });
+  if (step.slice) { useApp.setState({ sliceView: step.slice, sliceMm: 0 }); bus.emit({ type: 'slicePreset', id: step.slice }); }
+  else if (space === 'heart') bus.emit({ type: 'facePart', key: step.face ?? 'front', zoom: step.zoom ?? 1 });
+  st.setMsg(step.t, step.b);
+}
+
 export const useApp = create<AppState>((set, get) => ({
   screen: 'start',
-  view: { xray: false, slice: false, elec: false, flow: true, labels: false, cut: false }, sliceView: 'free', sliceMm: 0,
+  view: { xray: false, slice: false, elec: false, flow: true, labels: false, cut: false }, sliceView: 'free', sliceMm: 0, scene: null,
   inside: null, tour: false,
   hr: 72, speed: 1, paused: false, sound: false,
   cond: 'normal', treated: false, fxStent: 0, clotGone: false, stroke: false,
@@ -251,6 +268,14 @@ export const useApp = create<AppState>((set, get) => ({
   },
   toggleLayer: (k) => set({ layers: { ...get().layers, [k]: !get().layers[k] } }),
   setPick: (pick) => set({ pick }),
+  startScene: (id) => { set({ scene: { id, i: 0 }, pick: null }); showStep(); },
+  sceneStep: (delta) => {
+    const sc = get().scene; if (!sc) return;
+    const steps = SCENES.find((x) => x.id === sc.id)!.steps;
+    const i = Math.max(0, Math.min(steps.length - 1, sc.i + delta)); if (i === sc.i) return;
+    set({ scene: { id: sc.id, i } }); showStep();
+  },
+  endScene: () => { if (!get().scene) return; set({ scene: null, view: { ...get().view, xray: false, slice: false, cut: false, elec: false, labels: false } }); get().setMsg('Guided scenes', 'Pick another scene, or explore on your own.'); },
   setMsg: (t, b) => set({ msg: { t, b } }),
   toggleView: (k) => {
     const on = !get().view[k];
@@ -291,6 +316,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (get().mode === 'explore') get().setMsg(CONDITIONS[c].name, CONDITIONS[c].info);
   },
   startCase: (tm, k0) => {
+    set({ scene: null });
     const mode = tm ?? get().cs?.tm ?? 'practice';
     const keys = Object.keys(CASES) as DiagnosisId[];
     let k = k0 ?? keys[Math.floor(Math.random() * keys.length)];
@@ -308,6 +334,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
   practise: (id) => {
     const k = TREATMENT_FOR[id];
+    set({ scene: null });
     set({ mode: 'case', sheet: null, cs: { k, tm: 'learn', direct: true, stage: 'explore', t0: performance.now(), hints: 0, wrongD: 0, wrongT: 0, tDiag: 0, firstDiag: k, treatment: null, events: [] } });
     get().setCond(k);
     if (get().space !== 'heart') get().setSpace('heart');

@@ -1,5 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Pause, Play, RotateCcw, Minus, Plus, Volume2, VolumeX, LocateFixed, HeartPulse, PersonStanding } from 'lucide-react';
+import { Pause, Play, RotateCcw, Minus, Plus, Volume2, VolumeX, LocateFixed, HeartPulse, PersonStanding, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { SCENES } from '../data/scenes';
+import { SearchBox } from './SearchBox';
 import { LAYER_LABELS } from '../body/BodyScene';
 import { PartCard } from './PartCard';
 import { useApp, type ViewKey } from '../app/store';
@@ -35,6 +37,7 @@ function BodyRail() {
   const s = useApp();
   return (
     <aside className="glass pointer-events-auto absolute bottom-24 left-4 top-16 z-20 w-[300px] overflow-y-auto rounded-card p-5 shadow-card" aria-label="Body controls">
+      <SearchBox />
       <Section title="Layers">{LAYER_LABELS.map(([k, l]) => <Chip key={k} on={s.layers[k]} label={l} onClick={() => s.toggleLayer(k)} />)}</Section>
       <section className="mb-5">
         <h2 className="mb-2 text-[12px] font-semibold text-ink-2">Heart</h2>
@@ -78,6 +81,8 @@ function Rail() {
   return (
     <aside className="glass pointer-events-auto absolute bottom-24 left-4 top-16 z-20 w-[300px] overflow-y-auto rounded-card p-5 shadow-card" aria-label="Controls">
       <button className="mb-4 inline-flex items-center gap-2 text-[15px] font-semibold text-accent hover:underline" onClick={() => s.setSpace('body')}><PersonStanding size={16} aria-hidden /> Back to the body</button>
+      {s.mode === 'explore' && <SearchBox />}
+      {s.mode === 'explore' && <Section title="Guided scenes">{SCENES.map((sc) => <Chip key={sc.id} on={s.scene?.id === sc.id} label={sc.title} onClick={() => (s.scene?.id === sc.id ? s.endScene() : s.startScene(sc.id))} />)}</Section>}
       <Section title="View">{VIEWS.map(([k, l, key]) => <Chip key={k} on={s.view[k]} label={l} k={key} onClick={() => s.toggleView(k)} />)}</Section>
       {s.view.slice && !s.proc && !s.inside && <SlicePanel />}
       {insideChips}
@@ -131,8 +136,23 @@ function PlaybackBar() {
   );
 }
 
+/** Step controls of a guided scene: dots, back, next, end. */
+function SceneSteps() {
+  const s = useApp(); const sc = s.scene!; const scene = SCENES.find((x) => x.id === sc.id)!; const n = scene.steps.length;
+  return (
+    <div className="mt-4 flex items-center gap-2 border-t border-black/5 pt-3">
+      <span className="mr-auto text-[12px] font-semibold text-ink-2">{scene.title} · step {sc.i + 1} of {n}</span>
+      <button className="chip !h-8 !px-2.5" onClick={() => s.sceneStep(-1)} disabled={sc.i === 0} aria-label="Previous step"><ChevronLeft size={16} aria-hidden /></button>
+      {sc.i < n - 1
+        ? <button className="pill pill-primary !h-8 inline-flex items-center gap-1 !px-3 text-[13px]" onClick={() => s.sceneStep(1)} aria-label="Next step">Next <ChevronRight size={15} aria-hidden /></button>
+        : <button className="pill pill-primary !h-8 !px-3 text-[13px]" onClick={s.endScene}>Done</button>}
+      <button className="chip !h-8 !px-2.5" onClick={s.endScene} aria-label="End the scene"><X size={15} aria-hidden /></button>
+    </div>
+  );
+}
+
 function InfoCard() {
-  const msg = useApp((s) => s.msg); const mode = useApp((s) => s.mode);
+  const msg = useApp((s) => s.msg); const mode = useApp((s) => s.mode); const scene = useApp((s) => s.scene);
   return (
     <div className="card pointer-events-auto p-6" aria-live="polite">
       <AnimatePresence mode="wait">
@@ -142,6 +162,7 @@ function InfoCard() {
           <p className="mt-2 text-[15px] leading-relaxed text-ink-strong">{msg.b}</p>
         </motion.div>
       </AnimatePresence>
+      {scene && <SceneSteps />}
     </div>
   );
 }

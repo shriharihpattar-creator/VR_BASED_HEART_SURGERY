@@ -45,7 +45,7 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 | ![Quiz](docs/screenshots/11-quiz.jpg) Quiz | ![Progress](docs/screenshots/12-progress.jpg) Progress |
 | ![Guide](docs/screenshots/02-guide.jpg) 3-step guide | ![VR](docs/screenshots/13-vr-emulator.jpg) VR (Meta's emulator, Quest 3 profile) |
 | ![Open-heart surgery](docs/screenshots/14-open-heart-surgery.jpg) Aortic valve replacement: aorta opened, stitches round the ring, heart stopped on bypass | ![Four-chamber](docs/screenshots/16-four-chamber.jpg) Slice: the four-chamber echo view |
-| ![Cutaway](docs/screenshots/15-cutaway.jpg) Cutaway window in the front wall | |
+| ![Cutaway](docs/screenshots/15-cutaway.jpg) Cutaway window in the front wall | ![Guided scene](docs/screenshots/17-guided-scene.jpg) Guided scene: the SA node, first step of the electrical system |
 
 ## What works now
 
@@ -60,6 +60,9 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 - Views: X-ray, slice with solid cut faces and the standard echo views (four-chamber, long axis, short axis, valve level)
   with a cut-position slider in mm, a cutaway window in the front wall, electrical system, blood flow, labels, inside each
   chamber, blood tour. In VR the slice uses the echo views, fixed to the heart, with Cut + / Cut − buttons.
+- Guided scenes with Next/Back steps: structure, valves, electrical system, coronary arteries, coronary veins, great
+  vessels, whole-body circulation; each step sets the views, turns the heart to the part and shows a caption.
+- A search box for heart parts, guided scenes, echo views, views, conditions and procedures.
 - **8 conditions:** heart attack, hole in the heart, narrow aortic valve, leaky mitral valve, atrial fibrillation,
   ventricular fibrillation, cardiac tamponade and complete heart block, each with its own heart picture, ECG, pressures and sounds.
 - **Complication training (phase 6).** A case gives a patient story; the rhythm name stays hidden. The student explores,

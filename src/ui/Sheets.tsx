@@ -19,6 +19,8 @@ const KEYS: [string, string][] = [
   ['Mouse wheel', 'Zoom; keep zooming onto the heart to lift it out of the body, then onto a wall to go inside; zoom out to leave'],
   ['Procedure: ↑ ↓ · Shift', 'Push or pull the catheter · fine moves (also Alt + mouse wheel)'],
   ['V', 'Cutaway: a window in the front wall'],
+  ['Guided scenes', 'Structure, valves, electrical system, coronary arteries and veins, great vessels, whole-body circulation: step through with Next and Back'],
+  ['Search', 'Type in the box at the top of the left panel: parts, scenes, echo views, conditions and procedures'],
   ['Slice echo views', 'With the slice on: four-chamber, long axis, short axis or valve level, and a slider for the cut position'],
   ['Procedure: ← → · Space · Enter', 'Turn the clip or the ablation catheter · hold an action (inflate, expand, charge, aspirate) · press an action'],
   ['Procedure: 1 – 4', 'Answer a question'],

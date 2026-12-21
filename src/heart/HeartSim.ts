@@ -555,6 +555,24 @@ export class HeartSim {
     this.slicePlane.setFromNormalAndCoplanarPoint(n, p);
   }
   /** The standard echo cuts, from the heart's own landmarks: apex, valve centres and long axis. */
+  /** Where a named part is, in heart coordinates (labels, conduction nodes, coronary vessels, or front/back/top/apex),
+   *  and the direction to look at it from. */
+  locate(key: string): { p: THREE.Vector3; dir: THREE.Vector3 } | null {
+    const D = this.D, k = key.toLowerCase(), C = this.C0.clone();
+    const ant = V3(D.valves.pulmonary.c).sub(V3(D.atria.LA)).normalize(), base = V3(D.axis.d).normalize().negate();
+    if (k === 'front') return { p: C, dir: ant };
+    if (k === 'back') return { p: C, dir: ant.clone().negate() };
+    if (k === 'top') return { p: C, dir: base };
+    if (k === 'apex') return { p: V3(D.axis.A), dir: base.clone().negate() };
+    const at = (p: THREE.Vector3) => ({ p, dir: p.clone().sub(C).normalize() });
+    for (const [name, p] of Object.entries(D.labels ?? {})) if (name.toLowerCase() === k) return at(V3(p as number[]));
+    if (k === 'sa node' || k === 'sinoatrial node') return at(V3(D.nodes.SA));
+    if (k === 'av node' || k === 'atrioventricular node') return at(V3(D.nodes.AV));
+    const pts: THREE.Vector3[] = [];
+    for (const [name, seg] of Object.entries(D.coronary ?? {})) if (name.toLowerCase().startsWith(k)) for (const q of (seg as { p: number[][] }).p) pts.push(V3(q));
+    if (pts.length) return at(pts[Math.floor(pts.length / 2)]);
+    return null;
+  }
   /** Heart units per millimetre. */
   get mmU() { return this.D.unit_mm ?? 0.008; }
   echoPlane(id: Exclude<SliceId, 'free'>) {

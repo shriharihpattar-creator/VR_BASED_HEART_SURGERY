@@ -15,6 +15,7 @@ export type Command =
   | { type: 'slicePreset'; id: SliceId }
   | { type: 'sliceSet'; mm: number }
   | { type: 'cutFromCamera' }
+  | { type: 'facePart'; key: string; zoom: number }
   | { type: 'flash'; color: string };
 
 type Listener = (c: Command) => void;
