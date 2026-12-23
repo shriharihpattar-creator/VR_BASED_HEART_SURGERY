@@ -17,7 +17,7 @@ export type Screen = 'start' | 'sim';
 export type Space = 'body' | 'heart';
 /** A picked part, as shown in the details card. */
 export interface PickInfo { name: string; system: string; text: string | null; groups: string[]; kind: 'layer' | 'vessel' | 'heart'; inner?: boolean; at: [number, number, number] }
-export type ViewKey = 'xray' | 'slice' | 'elec' | 'flow' | 'labels' | 'cut';
+export type ViewKey = 'xray' | 'slice' | 'elec' | 'flow' | 'labels' | 'cut' | 'explode';
 export type Speed = 0.25 | 1 | 2;
 export type TrainMode = 'learn' | 'practice' | 'exam';
 
@@ -68,7 +68,9 @@ interface AppState {
   mode: 'explore' | 'case'; cs: CaseState | null;
   proc: ProcSnap | null;
   msg: { t: string; b: string };
-  sheet: null | 'help' | 'credits' | 'settings' | 'debrief' | 'newcase' | 'quiz' | 'progress';
+  sheet: null | 'help' | 'credits' | 'settings' | 'debrief' | 'newcase' | 'quiz' | 'progress' | 'tools';
+  /** The instrument shown in the tool card sheet. */
+  toolCard: ToolId | null; openToolCard: (id: ToolId) => void;
   quiz: QuizState | null;
   /** Step of the 3-step guide being shown (null when closed). */
   guide: number | null;
@@ -101,6 +103,7 @@ interface AppState {
   setQuality(q: AppState['quality']): void;
   // procedure controls
   pickTool(t: ToolId): void;
+  putBackTool(): void;
   clickTarget(id: string): void;
   holdAction(on: boolean): void;
   pressAction(): void;
@@ -219,7 +222,7 @@ function startProcedure(id: TreatmentId) {
   useApp.setState({ cs: { ...cs, stage: 'proc', treatment: id } });
   if (st.inside) bus.emit({ type: 'outside' });
   // catheters are watched through the X-ray view; open-chest and external tools on the closed heart
-  useApp.setState({ view: { ...useApp.getState().view, xray: PROCEDURES[id].kind === 'catheter', slice: false, cut: false, labels: cs.tm === 'learn' && PROCEDURES[id].kind !== 'catheter' && !OPEN_SURGERY.has(id) } });
+  useApp.setState({ view: { ...useApp.getState().view, xray: PROCEDURES[id].kind === 'catheter', slice: false, cut: false, explode: false, labels: cs.tm === 'learn' && PROCEDURES[id].kind !== 'catheter' && !OPEN_SURGERY.has(id) } });
   bus.emit({ type: 'homePose' });
   st.syncProc();
   st.setMsg(PROCEDURES[id].name, `${PROCEDURES[id].summary} ${session.run.step!.text}`);
@@ -240,7 +243,7 @@ function showStep() {
   const space = step.space ?? 'heart';
   if (st.space !== space) st.setSpace(space);
   if (st.inside) bus.emit({ type: 'outside' });
-  useApp.setState({ view: { xray: false, slice: false, cut: false, elec: false, flow: true, labels: false, ...step.view } });
+  useApp.setState({ view: { xray: false, slice: false, cut: false, explode: false, elec: false, flow: true, labels: false, ...step.view } });
   if (step.slice) { useApp.setState({ sliceView: step.slice, sliceMm: 0 }); bus.emit({ type: 'slicePreset', id: step.slice }); }
   else if (space === 'heart') bus.emit({ type: 'facePart', key: step.face ?? 'front', zoom: step.zoom ?? 1 });
   st.setMsg(step.t, step.b);
@@ -248,13 +251,14 @@ function showStep() {
 
 export const useApp = create<AppState>((set, get) => ({
   screen: 'start',
-  view: { xray: false, slice: false, elec: false, flow: true, labels: false, cut: false }, sliceView: 'free', sliceMm: 0, scene: null,
+  view: { xray: false, slice: false, elec: false, flow: true, labels: false, cut: false, explode: false }, sliceView: 'free', sliceMm: 0, scene: null,
   inside: null, tour: false,
   hr: 72, speed: 1, paused: false, sound: false,
   cond: 'normal', treated: false, fxStent: 0, clotGone: false, stroke: false,
   mode: 'explore', cs: null, proc: null,
   msg: { t: 'The body', b: 'Drag to turn, scroll to zoom. Click any bone, organ, artery or vein for details. Switch layers on the left.' },
-  sheet: null, quality: savedQuality(), xr: false, quiz: null, guide: null,
+  sheet: null, quality: savedQuality(), xr: false, quiz: null, guide: null, toolCard: null,
+  openToolCard: (id) => { useApp.setState({ toolCard: id }); useApp.getState().setSheet('tools'); },
   space: 'body', layers: { ...DEFAULT_LAYERS }, pick: null,
 
   go: (screen) => set({ screen }),
@@ -287,9 +291,11 @@ export const useApp = create<AppState>((set, get) => ({
       set({ sliceView: 'free', sliceMm: 0 }); bus.emit({ type: 'slicePreset', id: 'free' }); bus.emit({ type: 'sliceFromCamera' });
     }
     if (on && k === 'cut') bus.emit({ type: 'cutFromCamera' });
+    if (on && k === 'explode') set({ view: { ...get().view, labels: true } });
     if (!on || get().proc) return;
     if (k === 'xray') get().setMsg('X-ray', 'The outer wall turns to glass. Blue chambers carry low-oxygen blood, red chambers carry oxygen-rich blood.');
     if (k === 'slice') get().setMsg('Slice', 'W and S move the cut, A, D, Q and E turn it. Or pick an echo view: four-chamber, long axis or short axis.');
+    if (k === 'explode') get().setMsg('Exploded view', 'The four chambers and the great vessels move apart so you can see how they fit together, with the valves left in the middle where they sit. Press U again to put the heart back together.');
     if (k === 'cut') get().setMsg('Cutaway', 'A window cut in the front wall shows the chambers and valves working while the rest of the heart stays whole. Turn the heart: the window stays where it is.');
     if (k === 'elec') get().setMsg('Electrical system', 'Each beat starts at the SA node at the top of the right atrium, spreads over the atria, pauses at the AV node, then races down the septum and through the ventricles.');
     if (k === 'labels') get().setMsg('Labels', 'The main parts are named. Valve labels appear when you can see inside the heart.');
@@ -324,7 +330,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (!k0 && prev) while (k === prev) k = keys[Math.floor(Math.random() * keys.length)];
     set({ mode: 'case', sheet: null, cs: { k, tm: mode, direct: false, stage: 'explore', t0: performance.now(), hints: 0, wrongD: 0, wrongT: 0, tDiag: 0, firstDiag: null, treatment: null, events: [] } });
     get().setCond(k);
-    set({ view: { ...get().view, xray: false, slice: false, cut: false, labels: mode === 'learn' } });
+    set({ view: { ...get().view, xray: false, slice: false, cut: false, explode: false, labels: mode === 'learn' } });
     if (get().inside) bus.emit({ type: 'outside' });
     // the case is about the heart: lift it out of the body (Diagnose lives in the heart view)
     if (get().space !== 'heart') get().setSpace('heart');
@@ -404,6 +410,7 @@ export const useApp = create<AppState>((set, get) => ({
     get().syncProc();
   },
   clickTarget: (id) => { session.run?.clickTarget(id); get().syncProc(); },
+  putBackTool: () => { session.run?.putBack(); get().syncProc(); },
   holdAction: (on) => { const run = session.run; if (!run) return; if (on) run.holdStart(); else run.holdEnd(); get().syncProc(); },
   pressAction: () => { session.run?.press(); get().syncProc(); },
   chooseOption: (id) => { session.run?.choose(id); get().syncProc(); },

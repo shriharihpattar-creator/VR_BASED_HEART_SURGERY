@@ -28,7 +28,7 @@ export interface DeviceState {
   tavr: number;           // 0..1 expansion
   clip: { open: number; angle: number; closed: boolean; crossed: boolean };
   occluder: { left: boolean; right: boolean };
-  leadless: { fixed: boolean; released: boolean };
+  leadless: { fixed: boolean; released: boolean; fixedRa?: boolean; releasedRa?: boolean };
   ice: boolean; pacingWire: boolean; pads: string[]; paddles: string[]; clotGone: boolean;
   needle: number | null;  // tip on the drain route
   drainLeft: boolean;
@@ -40,7 +40,7 @@ export interface DeviceState {
   /** Ablation: pulses fired at each vein (0-2), veins whose ring has a gap, and the vein the catheter was last fired at. */
   pfa: { fired: Partial<Record<Vein, number>>; gap: Partial<Record<Vein, boolean>> };
   /** Devices left in place after release: route and distance along it. */
-  left: Partial<Record<'stent' | 'tavr' | 'occluder' | 'clip' | 'leadless' | 'watchman', { route: string; s: number }>>;
+  left: Partial<Record<'stent' | 'tavr' | 'occluder' | 'clip' | 'leadless' | 'leadlessRa' | 'watchman', { route: string; s: number }>>;
 }
 
 const SPEED_MM = 40, SLOW_MM = 9;
@@ -144,12 +144,20 @@ export class ProcedureRun {
     if (this.done) return;
     const s = this.step; this.tool = id;
     if (!s) return;
+    // the probe is a pointer: allowed at any time, it only names what it touches
+    if (id === 'probe') { this.note('info', 'Took the probe: touch any part to name it.'); return; }
     if (s.tool && id !== s.tool) {
       this.bad(`${TOOLS[id].name} is not what this step needs. ${TOOLS[id].how}`, 'tool:' + id);
       return;
     }
     this.note('info', `Took the ${lower(TOOLS[id].name)}.`);
     this.prepare(s);
+  }
+
+  /** Put the instrument in hand back on the tray (a device already in the patient stays there). */
+  putBack() {
+    if (!this.tool) return;
+    this.note('info', `Put the ${lower(TOOLS[this.tool].name)} back on the tray.`); this.tool = null;
   }
 
   clickTarget(id: string) {
@@ -349,7 +357,10 @@ export class ProcedureRun {
     if (L === 'Puncture septum') { const rr = this.d.dev?.route ?? 'clip'; this.d.clip.crossed = true; this.d.wire = { route: rr, tip: this.geo.routes[rr].marks.fossa + 12 * this.mm }; }
     if (this.id === 'watchman' || this.id === 'pfa') { if (this.leftAtrium(s, L)) return; }
     if (L === 'Close clip') { this.d.clip.closed = true; this.d.clip.open = 0; release('clip'); this.fx({ type: 'treated' }); }
-    if (L === 'Twist to fix') this.d.leadless.fixed = true;
+    if (L === 'Twist to fix') { if (this.d.dev?.route === 'pacerRa') this.d.leadless.fixedRa = true; else this.d.leadless.fixed = true; }
+    if (L === 'Release (ventricle)') { this.d.leadless.released = true; release('leadless'); }
+    if (L === 'Release (atrium)') { this.d.leadless.releasedRa = true; release('leadlessRa'); }
+    if (L === 'Pair the pacemakers') { this.fx({ type: 'overlay', key: 'paced', value: true }); this.fx({ type: 'treated' }); }
     if (L === 'Release') { this.d.leadless.released = true; release('leadless'); this.fx({ type: 'overlay', key: 'paced', value: true }); this.fx({ type: 'treated' }); }
     if (L === 'Leave drain in') { this.d.drainLeft = true; this.fx({ type: 'treated' }); }
     if (L === 'Start bypass') { this.d.open.bypass = true; this.fx({ type: 'overlay', key: 'bypass', value: true }); }

@@ -5,7 +5,7 @@ import asyncio, sys, json, time
 from playwright.async_api import async_playwright
 
 URL = 'http://localhost:4173/'
-ALL = ['stent', 'occluder', 'tavr', 'clip', 'cardioversion', 'defib', 'drain', 'pacemaker', 'vsdPatch', 'avr', 'mvRepair', 'watchman', 'pfa']
+ALL = ['stent', 'occluder', 'tavr', 'clip', 'cardioversion', 'defib', 'drain', 'pacemaker', 'vsdPatch', 'avr', 'mvRepair', 'watchman', 'pfa', 'pacemaker2']
 
 STATE = '''(() => { const S = window.__sim, r = S.session.run, p = S.useApp.getState().proc, st = r && r.step;
   return { cs: S.useApp.getState().cs && S.useApp.getState().cs.stage, sheet: S.useApp.getState().sheet, done: !!(r && r.done), i: r ? r.i : -1,

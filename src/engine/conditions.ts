@@ -4,7 +4,7 @@
 export type ConditionId = 'normal' | 'mi' | 'vsd' | 'as' | 'mr' | 'af' | 'vf' | 'tamp' | 'chb';
 export type DiagnosisId = Exclude<ConditionId, 'normal'>;
 /** Hands-on treatments (see src/procedures/defs.ts for their steps). */
-export type TreatmentId = 'stent' | 'occluder' | 'tavr' | 'clip' | 'cardioversion' | 'defib' | 'drain' | 'pacemaker' | 'vsdPatch' | 'avr' | 'mvRepair' | 'watchman' | 'pfa';
+export type TreatmentId = 'stent' | 'occluder' | 'tavr' | 'clip' | 'cardioversion' | 'defib' | 'drain' | 'pacemaker' | 'pacemaker2' | 'vsdPatch' | 'avr' | 'mvRepair' | 'watchman' | 'pfa';
 
 export interface Condition {
   name: string;
@@ -81,14 +81,14 @@ export const DIAGNOSES: [DiagnosisId, string][] = [
 export const TREATMENTS: [TreatmentId, string][] = [
   ['stent', 'Coronary stent (catheter)'], ['occluder', 'Septal occluder (catheter)'], ['tavr', 'TAVR valve (catheter)'],
   ['clip', 'Mitral clip (catheter)'], ['cardioversion', 'Synchronised cardioversion'], ['defib', 'Internal defibrillation'],
-  ['drain', 'Pericardial drain'], ['pacemaker', 'Leadless pacemaker (catheter)'],
+  ['drain', 'Pericardial drain'], ['pacemaker', 'Leadless pacemaker (catheter)'], ['pacemaker2', 'Two-chamber leadless pacemaker (catheter)'],
   ['pfa', 'Pulsed field ablation (catheter)'], ['watchman', 'Watchman appendage plug (catheter)'],
   ['vsdPatch', 'Patch closure (open-heart surgery)'], ['avr', 'Aortic valve replacement (open-heart surgery)'], ['mvRepair', 'Mitral valve repair (open-heart surgery)'],
 ];
 
 export const TREATMENT_FOR: Record<TreatmentId, DiagnosisId> = {
   stent: 'mi', occluder: 'vsd', tavr: 'as', clip: 'mr', cardioversion: 'af', defib: 'vf', drain: 'tamp', pacemaker: 'chb',
-  vsdPatch: 'vsd', avr: 'as', mvRepair: 'mr', watchman: 'af', pfa: 'af',
+  vsdPatch: 'vsd', avr: 'as', mvRepair: 'mr', watchman: 'af', pfa: 'af', pacemaker2: 'chb',
 };
 
 export const TREATMENT_WHY: Record<TreatmentId, string> = {
@@ -103,6 +103,7 @@ export const TREATMENT_WHY: Record<TreatmentId, string> = {
   vsdPatch: 'With the heart stopped on the heart-lung machine, a fabric patch is sewn over the hole from the right side, closing the leak for good; the lining of the heart grows over it.',
   avr: 'With the heart stopped, the calcified cusps are cut out and a new valve is sewn into the ring, so blood leaves the left ventricle freely again.',
   mvRepair: 'With the heart stopped, the floppy flaps are stitched together in the middle and a support ring is sewn around the valve, so the flaps meet again and the leak stops.',
+  pacemaker2: 'Two capsules, one in the right atrium and one in the right ventricle, talk to each other: the atrial one senses or paces each atrial beat and the ventricular one follows after a short delay, so the atria and ventricles beat in order again, as they do naturally.',
   pfa: 'Short electrical pulses leave a ring of scar around the opening of each of the four pulmonary veins. The stray signals that start atrial fibrillation come mostly from these veins; the rings stop them reaching the atrium, so the rhythm becomes regular again.',
   watchman: 'The plug seals the left atrial appendage, where most clots in atrial fibrillation form, so the stroke risk falls without lifelong blood thinners. It does not stop the irregular rhythm itself: that still needs rate or rhythm treatment.',
 };

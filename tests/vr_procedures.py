@@ -8,9 +8,9 @@ from playwright.async_api import async_playwright
 URL = 'http://localhost:4173/?emulate'
 OUT = sys.argv[1] if len(sys.argv) > 1 else '/tmp'
 MODE = sys.argv[2] if len(sys.argv) > 2 else 'controller'
-PROCS = sys.argv[3:] or ['stent', 'occluder', 'tavr', 'clip', 'cardioversion', 'defib', 'drain', 'pacemaker', 'vsdPatch', 'avr', 'mvRepair', 'watchman', 'pfa']
+PROCS = sys.argv[3:] or ['stent', 'occluder', 'tavr', 'clip', 'cardioversion', 'defib', 'drain', 'pacemaker', 'vsdPatch', 'avr', 'mvRepair', 'watchman', 'pfa', 'pacemaker2']
 SHORT = {'stent': 'Stent', 'occluder': 'Occluder', 'tavr': 'TAVR', 'clip': 'Mitral clip', 'cardioversion': 'Cardioversion', 'defib': 'Defibrillation', 'drain': 'Pericardial drain', 'pacemaker': 'Pacemaker',
-         'vsdPatch': 'VSD patch (open)', 'avr': 'Valve replacement (open)', 'mvRepair': 'Mitral repair (open)', 'pfa': 'Ablation (PFA)', 'watchman': 'Watchman plug'}
+         'vsdPatch': 'VSD patch (open)', 'avr': 'Valve replacement (open)', 'mvRepair': 'Mitral repair (open)', 'pfa': 'Ablation (PFA)', 'watchman': 'Watchman plug', 'pacemaker2': 'Two-chamber pacer'}
 TOOL_SHORT = {'needle': 'Drain needle', 'needleHolder': 'Needle holder', 'pacingWire': 'Pacing wire', 'transseptal': 'Transseptal', 'leadless': 'Leadless pacer', 'pads': 'Pads', 'prosthesis': 'Surgical valve', 'ring': 'Mitral ring', 'watchman': 'Watchman plug', 'pfa': 'PFA catheter'}
 
 STATE = '''(() => { const S = window.__sim, r = S.session.run, p = S.useApp.getState().proc, st = r && r.step;
@@ -91,13 +91,16 @@ async def run_proc(pg, proc, log):
         await click(pg, 'vr-button:Training')
         ok = await click(pg, 'vr-button:' + SHORT[proc])
         if not ok: log(f'{proc}: no panel button'); return None
-    t0 = time.time(); last = None; same = 0; shot = False
+    t0 = time.time(); last = None; same = 0; shot = False; tray_picks = 0
     while time.time() - t0 < 1500:
         s = await pg.evaluate(STATE)
         if s['done'] or s['stage'] == 'done': break
         key = (s['i'], s['kind'], s['held']); same = same + 1 if key == last else 0; last = key
         if same > 60: log(f'{proc}: stuck at {key} {s}'); break
         if s['tool'] and s['held'] != s['tool']:
+            # the 3D instrument tray first; the panel button if the tray slot did not take it
+            await click(pg, 'tray3d:' + s['tool'])
+            if (await pg.evaluate('window.__sim.session.run.tool')) == s['tool']: tray_picks += 1; continue
             await click(pg, 'vr-button:' + TOOL_SHORT.get(s['tool'], s['toolName'])); continue
         k = s['kind']
         if k in ('target', 'points'): await click(pg, 'target:' + (s['target'] or s['pt'])); continue
@@ -139,7 +142,7 @@ async def run_proc(pg, proc, log):
         await frames(pg, 2)
     await frames(pg, 4)
     s = await pg.evaluate(STATE)
-    res = dict(mode=MODE, proc=proc, done=s['done'], stage=s['stage'], wrong=s['wrong'], complications=s['comp'], seconds=round(time.time() - t0))
+    res = dict(mode=MODE, proc=proc, done=s['done'], stage=s['stage'], wrong=s['wrong'], complications=s['comp'], tray_picks=tray_picks, seconds=round(time.time() - t0))
     log(json.dumps(res))
     await pg.screenshot(path=f'{OUT}/vr_{MODE}_{proc}_done.png')
     await click(pg, 'vr-button:Exit training')

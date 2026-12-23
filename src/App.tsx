@@ -13,6 +13,8 @@ import { GlobalBar } from './ui/GlobalBar';
 import { StartScreen } from './ui/StartScreen';
 import { SimScreen } from './ui/SimScreen';
 import { Sheets } from './ui/Sheets';
+import { ToolCardSheet } from './ui/ToolCards';
+import { Tray3D } from './vr/Tray3D';
 import { QuizSheet, ProgressSheet, SettingsSheet, Guide } from './ui/Learning';
 import { useShortcuts } from './ui/useShortcuts';
 import { useApp } from './app/store';
@@ -94,6 +96,7 @@ export default function App() {
             <Lab />
             <HeadLamp />
             <Suspense fallback={null}><HeartView /></Suspense>
+            <Tray3D />
             <Suspense fallback={null}><BodyView /></Suspense>
             <Director />
             <VRRig />
@@ -103,6 +106,7 @@ export default function App() {
       <GlobalBar />
       {screen === 'start' ? <StartScreen /> : <SimScreen />}
       <Sheets />
+      <ToolCardSheet />
       <QuizSheet />
       <ProgressSheet />
       <SettingsSheet />

@@ -26,6 +26,7 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 | X · C · E · B · L | X-ray · Slice · Electrical system · Blood flow · Labels |
 | W S · A D · Q E | Move, turn and tilt the slice |
 | V | Cutaway: a window in the front wall |
+| U | Exploded view: chambers and great vessels pulled apart |
 | 1 · 2 · 3 · 4 · T · O | Inside right atrium · right ventricle · left atrium · left ventricle · blood tour · outside |
 | Space · [ ] · + − · M | Pause · speed · heart rate · sound |
 | Mouse wheel | Zoom; keep zooming onto the heart to lift it out of the body, onto a wall to go inside, back out to leave |
@@ -62,7 +63,8 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
   chamber, blood tour. In VR the slice uses the echo views, fixed to the heart, with Cut + / Cut − buttons.
 - Guided scenes with Next/Back steps: structure, valves, electrical system, coronary arteries, coronary veins, great
   vessels, whole-body circulation; each step sets the views, turns the heart to the part and shows a caption.
-- A search box for heart parts, guided scenes, echo views, views, conditions and procedures.
+- A search box for heart parts, guided scenes, echo views, views, instruments, conditions and procedures.
+- Exploded view (U): the four chambers and the great vessels move apart, labels follow, the valves stay in the middle.
 - **8 conditions:** heart attack, hole in the heart, narrow aortic valve, leaky mitral valve, atrial fibrillation,
   ventricular fibrillation, cardiac tamponade and complete heart block, each with its own heart picture, ECG, pressures and sounds.
 - **Complication training (phase 6).** A case gives a patient story; the rhythm name stays hidden. The student explores,
@@ -78,6 +80,7 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
   | Ventricular fibrillation | Internal paddles on the right and left ventricles → 10–20 J → unsynchronised → charge → shock |
   | Cardiac tamponade | Subxiphoid entry → needle into the fluid (not the heart) → hold to aspirate → leave the drain |
   | Complete heart block | Venous sheath → leadless pacemaker through the tricuspid valve onto the septum → twist → tug test → release |
+  | Complete heart block (two-chamber) | As above, then a second capsule into the right atrial appendage → twist → tug test → release → pair the two capsules so the ventricle follows each atrial beat |
 
   **Two more catheter treatments for atrial fibrillation** (both check the appendage for clot first and cross the septum):
 
@@ -102,9 +105,14 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
   cutting off the line → bleeding → clear it with suction; a stitch on the conduction bundle → heart block → pacing;
   skipping de-airing → stroke warning; the heart restarting in VF after the valve operation → shock it with the internal paddles.
 
-  - A 23-piece instrument tray in two sections (catheter lab and surgical, like two trolleys); every step needs the right instrument and the right target zone, and a wrong one gets a
+  - A 24-piece instrument tray in two sections (catheter lab and surgical, like two trolleys); every step needs the right instrument and the right target zone, and a wrong one gets a
     short reason. Catheters follow centre-lines measured on the real heart and bend with every beat; a depth marker,
     a millimetre read-out and a wall-contact meter guide each placement.
+  - Tool cards (the Tool cards button on the tray, right-click a tool, or search): what each instrument is, how it works,
+    where it is used here, with an animated 3D close-up you can drag to turn.
+  - The probe: pick it at any time (it never counts as a wrong move) and touch any part to open its card.
+  - In VR, the instruments also lie as 3D models on a steel tray beside the pedestal: point and pull the trigger (or pinch)
+    to pick one up, the one in hand lifts; pick it again to put it back. On the laptop, click the held tool again to put it back.
   - Live **X-ray** (fluoroscopy-style, from the front) and **ICE ultrasound** (a cut through the heart from the probe in the
     right atrium, with a colour jet for leaks) images.
   - **Tool-caused complications, and recovery:** pushing through the wall → tamponade → drain it; a TAVR valve set too high
@@ -167,12 +175,12 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 ```bash
 npm install
 npm run dev      # local server; shows Meta's Quest emulator when no headset is present
-npm test         # engine, vital-sign and procedure unit tests (all 13 treatments end to end, each complication)
+npm test         # engine, vital-sign and procedure unit tests (all 14 treatments end to end, each complication)
 # with `npx vite preview --port 4173` running:
 python3 tests/vr_emulator.py /tmp            # enter VR, grab, resize, panel press, teleport, snap-turn (IWER, Quest 3)
-python3 tests/e2e_procedures.py /tmp         # all 13 treatments with the mouse in the browser
+python3 tests/e2e_procedures.py /tmp         # all 14 treatments with the mouse in the browser
 python3 tests/guide_sheets.py                # first visit: the welcome guide never blocks Training / New case / Debrief
-python3 tests/vr_procedures.py /tmp controller   # all 13 treatments with emulated Quest controllers
+python3 tests/vr_procedures.py /tmp controller   # all 14 treatments with emulated Quest controllers
 python3 tests/vr_procedures.py /tmp hand stent   # with emulated hands (pinch)
 python3 tests/offline.py                     # loads once, goes offline, reloads: body and heart still load
 python3 tests/perf_stats.py                  # draw calls, triangles and particles per view, High and Light
@@ -187,7 +195,7 @@ In the repository settings, **Pages → Source** must be set to **GitHub Actions
 
 ```text
 src/engine/   beat clock, physiology, haemodynamics, ECG, conditions and cases, audio (no React)
-src/procedures/ routes and targets measured on the heart (geometry), the 13 procedures and instruments (defs),
+src/procedures/ routes and targets measured on the heart (geometry), the 14 procedures and instruments (defs),
               the step runner with complications (runtime), 3D instruments (ProcScene), X-ray and ICE images (Imaging)
 src/heart/    HeartSim (three.js scene: mesh, shaders, valves, particles, slice), HeartView, Lab
 src/body/     BodyScene (layers, picking, VesselSystem with blood flow), BodyView, loaders

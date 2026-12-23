@@ -278,3 +278,20 @@ describe('left atrial appendage plug and pulsed field ablation', () => {
     expect(fx.filter((e) => e.type === 'treated').length).toBe(1); expect(run.done).toBe(true);
   });
 });
+
+describe('two-chamber pacing, the probe and putting tools back', () => {
+  it('two capsules: one in the right ventricle, one in the right atrial appendage; pacing starts once they are paired', () => {
+    const fx: Effect[] = []; const run = newRun('pacemaker2', fx);
+    solveUntil(run, (r) => (r.step as { label?: string })?.label === 'Pair the pacemakers');
+    expect(run.d.left.leadless?.route).toBe('pacer'); expect(run.d.left.leadlessRa?.route).toBe('pacerRa');
+    expect(fx.some((e) => e.type === 'overlay' && e.key === 'paced')).toBe(false);
+    solve(run);
+    expect(fx.some((e) => e.type === 'overlay' && e.key === 'paced' && e.value)).toBe(true); expect(run.done).toBe(true); expect(run.wrong).toBe(0);
+  });
+  it('the probe can be picked at any time without a wrong move, and a tool can be put back', () => {
+    const run = newRun('stent');
+    run.pickTool('probe'); expect(run.wrong).toBe(0); expect(run.tool).toBe('probe');
+    run.pickTool('sheath'); expect(run.tool).toBe('sheath');
+    run.putBack(); expect(run.tool).toBe(null); expect(run.wrong).toBe(0);
+  });
+});

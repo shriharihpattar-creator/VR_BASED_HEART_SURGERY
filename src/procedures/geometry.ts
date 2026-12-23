@@ -172,6 +172,17 @@ export function buildGeometry(D: HeartData, mesh: MeshSample): ProcGeometry {
   pacer.marks.septum = pacer.length;
   pacer.wall = pacer.length;
   routes.pacer = pacer;
+  // two-chamber pacing: a second capsule in the right atrial appendage (front, top of the right atrium)
+  {
+    const ant = nrm(sub(D.valves.pulmonary.c as V3, D.atria.LA as V3)), up = mul(nrm(D.axis.d as V3), -1);
+    const dir = nrm(add(add(ant, mul(up, 0.3)), [0.4, 0, 0]));   // forward, a little up, and towards the aorta
+    const raa = surfacePoint(mesh, [2], (p) => dot(sub(p, ra), dir), false);
+    const n = nrm(sub(ra, raa.p));
+    const end = add(raa.p, mul(n, 1.5 * mm));
+    const r = makeRoute([...ivc, ra, lerp3(ra, end, 0.55), add(end, mul(n, 8 * mm)), end], mm);
+    r.marks.appendage = r.length; r.wall = r.length;
+    routes.pacerRa = r;
+  }
 
   // septal occluder: into the right ventricle, through the hole into the left ventricle
   const lvSide = add(vsdc, mul(vsdn, -12 * mm));

@@ -9,11 +9,11 @@ import { CONDITIONS, DIAGNOSES, TREATMENTS, type ConditionId, type TreatmentId }
 import { LAYER_LABELS } from '../body/BodyScene';
 import { monitorCanvas } from '../ui/Monitor';
 import { Button3D, Panel3D, grid } from './ui3d';
-import { OPEN_SURGERY, TOOLS, lower, TRAY } from '../procedures/defs';
+import { OPEN_SURGERY, TOOLS, lower, TRAY, type ToolId } from '../procedures/defs';
 import { session } from '../procedures/session';
 import { imaging } from '../procedures/Imaging';
 
-const SHORT: Record<TreatmentId, string> = { stent: 'Stent', occluder: 'Occluder', tavr: 'TAVR', clip: 'Mitral clip', cardioversion: 'Cardioversion', defib: 'Defibrillation', drain: 'Pericardial drain', pacemaker: 'Pacemaker', vsdPatch: 'VSD patch (open)', avr: 'Valve replacement (open)', mvRepair: 'Mitral repair (open)', pfa: 'Ablation (PFA)', watchman: 'Watchman plug' };
+const SHORT: Record<TreatmentId, string> = { stent: 'Stent', occluder: 'Occluder', tavr: 'TAVR', clip: 'Mitral clip', cardioversion: 'Cardioversion', defib: 'Defibrillation', drain: 'Pericardial drain', pacemaker: 'Pacemaker', vsdPatch: 'VSD patch (open)', avr: 'Valve replacement (open)', mvRepair: 'Mitral repair (open)', pfa: 'Ablation (PFA)', watchman: 'Watchman plug', pacemaker2: 'Two-chamber pacer' };
 const TOOL_SHORT: Partial<Record<string, string>> = { needle: 'Drain needle', needleHolder: 'Needle holder', pacingWire: 'Pacing wire', transseptal: 'Transseptal', leadless: 'Leadless pacer', pads: 'Pads', prosthesis: 'Surgical valve', ring: 'Mitral ring', watchman: 'Watchman plug', pfa: 'PFA catheter' };
 
 type Tab = 'view' | 'inside' | 'condition' | 'training';
@@ -54,7 +54,7 @@ export function VRPanel() {
   } else if (tab === 'view') {
     items.push({ label: 'Back to body', act: () => s.setSpace('body') });
     items.push({ label: 'X-ray', on: s.view.xray, act: () => s.toggleView('xray') }, { label: 'Slice', on: s.view.slice, act: () => s.toggleView('slice') },
-      { label: 'Cutaway', on: s.view.cut, act: () => s.toggleView('cut') });
+      { label: 'Cutaway', on: s.view.cut, act: () => s.toggleView('cut') }, { label: 'Exploded', on: s.view.explode, act: () => s.toggleView('explode') });
     // with the slice on: the echo views and moving the cut in and out
     if (s.view.slice) items.push(...([['a4c', 'Four-chamber'], ['plax', 'Long axis'], ['saxMid', 'Short axis'], ['saxAv', 'Valve level']] as const).map(([id, l]) => ({ label: l, on: s.sliceView === id, act: () => s.setSliceView(id) })),
       { label: 'Cut −', act: () => bus.emit({ type: 'sliceNudge', move: -2 }) }, { label: 'Cut +', act: () => bus.emit({ type: 'sliceNudge', move: 2 }) });
@@ -138,14 +138,22 @@ function VRQuizPanel() {
 }
 
 /** Procedure layout: step, live readout, instrument tray, the step's controls and feedback. */
+const groupOf = (t: ToolId): 'cath' | 'open' => (TOOLS[t].kind === 'open' ? 'open' : 'cath');
+
 function VRProcPanel() {
   const p0 = useApp((st) => st.proc); const cs0 = useApp((st) => st.cs); const msg = useApp((st) => st.msg);
+  const [pick, setPick] = useState<{ grp: 'cath' | 'open'; i: number; held: string | null } | null>(null);
   const a = useApp.getState();
   if (!p0 || !cs0) return null;
   const p = p0, cs = cs0;
   const W = 0.68, H = 0.74, x0 = -W / 2 + 0.02, top = H / 2 - 0.07;
-  const TW = (W - 0.04 - 5 * 0.006) / 6;
-  const tools = grid(TRAY.length, 6, TW, 0.04, x0, top - 0.165, 0.006);
+  // one section of the tray at a time (like two trolleys): the one in use, or the one asked for
+  const auto: 'cath' | 'open' = p.held ? groupOf(p.held) : p.tool && (cs.tm === 'learn' || p.showGuide) ? groupOf(p.tool) : OPEN_SURGERY.has(p.id) || p.id === 'drain' || p.id === 'defib' ? 'open' : 'cath';
+  // a section chosen by hand lasts until the step or the tool in hand changes
+  const grp = pick && pick.i === p.i && pick.held === p.held ? pick.grp : auto;
+  const shown = TRAY.filter((t) => groupOf(t) === grp);
+  const TW = (W - 0.04 - 6 * 0.006) / 7;
+  const tools = grid(shown.length + 1, 7, TW, 0.04, x0, top - 0.165, 0.006);
   const acts: { label: string; primary?: boolean; on?: boolean; act?: () => void; hold?: (on: boolean) => void }[] = [];
   const mv = (d: number, slow = false) => (on: boolean) => { session.input.dir = on ? d : 0; session.input.slow = slow; };
   if (!p.done) {
@@ -168,8 +176,9 @@ function VRProcPanel() {
     <Panel3D w={W} h={H} eyebrow={`${cs.tm === 'learn' ? 'Learn' : cs.tm === 'practice' ? 'Practice' : 'Exam'} · step ${p.i + 1} of ${p.n}`} title={p.name}>
       <Panel3D w={W - 0.04} h={0.1} position={[0, top - 0.06, 0.001]} body={need + (p.done ? 'Finished.' : p.text)} />
       {live && <Panel3D w={W - 0.04} h={0.034} position={[0, top - 0.13, 0.001]} body={live} />}
-      {TRAY.map((t, i) => <Button3D key={t} label={TOOL_SHORT[t] ?? TOOLS[t].name} w={TW} h={0.04} position={tools[i]} active={p.held === t}
-        primary={p.tool === t && p.held !== t && p.showGuide} onPress={() => a.pickTool(t)} />)}
+      {shown.map((t, i) => <Button3D key={t} label={TOOL_SHORT[t] ?? TOOLS[t].name} w={TW} h={0.04} position={tools[i]} active={p.held === t}
+        primary={p.tool === t && p.held !== t && p.showGuide} onPress={() => (p.held === t ? a.putBackTool() : a.pickTool(t))} />)}
+      <Button3D key={'sec' + grp} label={grp === 'cath' ? 'Surgical ▸' : 'Catheter ▸'} w={TW} h={0.04} position={tools[shown.length]} onPress={() => setPick({ grp: grp === 'cath' ? 'open' : 'cath', i: p.i, held: p.held })} />
       {acts.map((b, i) => <Button3D key={p.i + b.label} label={b.label} w={choice ? W - 0.04 : AW} h={0.044} position={actPos[i]} primary={!!b.primary} onPress={b.act} onHold={b.hold} />)}
       <Panel3D w={W - 0.04} h={0.12} position={[0, -H / 2 + 0.075, 0.001]} eyebrow={msg.t} body={msg.b} />
     </Panel3D>

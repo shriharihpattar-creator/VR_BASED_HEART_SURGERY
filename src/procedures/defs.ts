@@ -5,7 +5,7 @@ import { VEIN_NAMES, type Vein } from './geometry';
 
 export type ToolId =
   | 'sheath' | 'guidewire' | 'ice' | 'stent' | 'tavr' | 'clip' | 'occluder' | 'watchman' | 'pfa' | 'transseptal' | 'leadless' | 'pacingWire'
-  | 'pads' | 'paddles' | 'needle' | 'suction' | 'forceps' | 'scissors' | 'needleHolder' | 'retractor' | 'patch' | 'prosthesis' | 'ring';
+  | 'pads' | 'paddles' | 'needle' | 'suction' | 'forceps' | 'scissors' | 'needleHolder' | 'retractor' | 'patch' | 'prosthesis' | 'ring' | 'probe';
 
 /** Lower-case the first letter for use inside a sentence (keeps acronyms such as ICE and TAVR). */
 export const lower = (t: string) => (/^[A-Z]{2}/.test(t) ? t : t[0].toLowerCase() + t.slice(1));
@@ -29,6 +29,7 @@ export const TOOLS: Record<ToolId, Tool> = {
   paddles: { name: 'Internal paddles', kind: 'open', what: 'Spoon-shaped paddles for the open chest.', how: 'Placed directly on the heart, they need only 10-20 joules.' },
   needle: { name: 'Pericardial needle and drain', kind: 'open', what: 'A long needle with a soft drain that slides over it.', how: 'Entered below the breastbone and aimed at the fluid around the heart, then left as a drain.' },
   suction: { name: 'Suction', kind: 'open', what: 'A suction tube and syringe.', how: 'Draws out blood or fluid so the field stays clear or the sac empties.' },
+  probe: { name: 'Probe', kind: 'open', what: 'A thin steel rod with a smooth ball tip.', how: 'Touch any part with it to name it and read what it does. It never counts as a wrong move.' },
   forceps: { name: 'Forceps', kind: 'open', what: 'Fine tweezers for tissue.', how: 'Lift and hold tissue or valve flaps.' },
   scissors: { name: 'Scissors', kind: 'open', what: 'Fine surgical scissors.', how: 'Cut along a planned line, for example to remove calcified valve cusps.' },
   needleHolder: { name: 'Needle holder', kind: 'open', what: 'A locking clamp that grips a curved needle.', how: 'Places stitches, for example to sew in a patch or a valve.' },
@@ -39,7 +40,7 @@ export const TOOLS: Record<ToolId, Tool> = {
 };
 
 export const TRAY: ToolId[] = ['sheath', 'guidewire', 'ice', 'stent', 'tavr', 'clip', 'occluder', 'watchman', 'pfa', 'transseptal', 'leadless', 'pacingWire', 'pads', 'paddles', 'needle', 'suction',
-  'forceps', 'scissors', 'needleHolder', 'retractor', 'patch', 'prosthesis', 'ring'];
+  'forceps', 'scissors', 'needleHolder', 'retractor', 'patch', 'prosthesis', 'ring', 'probe'];
 
 export interface Option { id: string; label: string; ok: boolean; why: string; flag?: string }
 
@@ -189,6 +190,23 @@ export const PROCEDURES = {
     ],
   },
 } as Record<TreatmentId, ProcedureDef>;
+
+PROCEDURES.pacemaker2 = {
+  id: 'pacemaker2', name: 'Two-chamber leadless pacemaker', kind: 'catheter',
+  summary: 'Through the leg vein: one capsule fixed into the right-ventricular septum, a second into the right atrial appendage, then pair them so the ventricles follow the atria.',
+  steps: [
+    { tool: 'sheath', kind: 'target', target: 'accessVein', text: 'Take the sheath and place it in the leg vein.', done: 'Venous access gained.' },
+    { tool: 'leadless', kind: 'place', route: 'pacer', mark: 'septum', tol: 3, text: 'Take the leadless pacemaker. Steer the first capsule through the tricuspid valve and press it gently onto the septum. Do not push through the wall.', done: 'Capsule on the septum.' },
+    { tool: 'leadless', kind: 'press', label: 'Twist to fix', needs: { route: 'pacer', mark: 'septum', tol: 3.5 }, text: 'Twist to engage the fixation tines.', done: 'Tines engaged.' },
+    { tool: 'leadless', kind: 'press', label: 'Tug test', text: 'Do a gentle tug test to check it holds.', done: 'Holds firm.' },
+    { tool: 'leadless', kind: 'press', label: 'Release (ventricle)', text: 'Release the ventricular capsule.', done: 'Ventricular capsule in place.' },
+    { tool: 'leadless', kind: 'place', route: 'pacerRa', mark: 'appendage', tol: 3, text: 'Load the second capsule. Steer it up into the right atrial appendage, at the front of the right atrium, and press it gently onto the wall: the atrial wall is thin.', done: 'Capsule in the appendage.' },
+    { tool: 'leadless', kind: 'press', label: 'Twist to fix', needs: { route: 'pacerRa', mark: 'appendage', tol: 3.5 }, text: 'Twist to fix it in the appendage.', done: 'Fixed in the atrium.' },
+    { tool: 'leadless', kind: 'press', label: 'Tug test', text: 'Gentle tug test.', done: 'Holds firm.' },
+    { tool: 'leadless', kind: 'press', label: 'Release (atrium)', text: 'Release the atrial capsule.', done: 'Atrial capsule in place.' },
+    { kind: 'press', label: 'Pair the pacemakers', text: 'Pair the two capsules so they signal to each other: the ventricle will now follow each atrial beat after a short delay.', done: 'Two-chamber pacing: each atrial beat is followed by a ventricular beat, in order.' },
+  ],
+};
 
 Object.assign(PROCEDURES, {
   vsdPatch: {

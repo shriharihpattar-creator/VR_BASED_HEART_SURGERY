@@ -12,7 +12,7 @@ import type { CoronaryInfo, HeartData, MeshInfo } from './types';
 
 const V3 = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
 
-export interface SimView { xray: boolean; slice: boolean; elec: boolean; flow: boolean; labels: boolean; cut?: boolean }
+export interface SimView { xray: boolean; slice: boolean; elec: boolean; flow: boolean; labels: boolean; cut?: boolean; explode?: boolean }
 
 /** Slice views: free (from the camera) or the standard echo views. */
 export type SliceId = 'free' | 'a4c' | 'plax' | 'saxMid' | 'saxAv';
@@ -31,6 +31,8 @@ const GLSL_COMMON = /* glsl */`
 uniform float uCv, uCa, uQv, uQa, uTime, uTc, uL, uMI, uAmp, uElec, uAfib, uVfib, uXray;
 uniform vec3 uB, uD, uRA, uLA, uSA, uApexSept;
 uniform float uS, uDetail;
+uniform float uExplode; uniform vec3 uExOff[9];
+vec3 explode(float reg){ int i = int(reg + 0.5); return i < 9 ? uExplode * uExOff[i] : vec3(0.); }
 float hash3(vec3 p){ p = fract(p*0.3183099+.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
 float vnoise(vec3 x){ vec3 i=floor(x); vec3 f=fract(x); f=f*f*(3.-2.*f);
   return mix(mix(mix(hash3(i),hash3(i+vec3(1,0,0)),f.x), mix(hash3(i+vec3(0,1,0)),hash3(i+vec3(1,1,0)),f.x),f.y),
@@ -112,7 +114,9 @@ export class HeartSim {
   private elecGroup = new THREE.Group();
   private flow!: FlowSystem;
   private labelGroup = new THREE.Group();
-  private labels: { s: THREE.Sprite; valve: boolean; aspect: number }[] = [];
+  private labels: { s: THREE.Sprite; valve: boolean; aspect: number; base: THREE.Vector3; line?: THREE.Line; anchor: THREE.Vector3; reg: number }[] = [];
+  /** How far the exploded view is open (0..1), eased towards the view setting. */
+  explodeT = 0;
   private stateKey = '';
 
   // desktop slice parameters
@@ -132,6 +136,7 @@ export class HeartSim {
       uB: { value: V3(ax.B) }, uD: { value: V3(ax.d) }, uL: { value: ax.L }, uRA: { value: V3(D.atria.RA) }, uLA: { value: V3(D.atria.LA) },
       uMI: { value: 0 }, uAmp: { value: 1 }, uElec: { value: 0 }, uAfib: { value: 0 }, uVfib: { value: 0 }, uXray: { value: 0 },
       uSA: { value: V3(D.nodes.SA) }, uS: { value: 1 }, uDetail: { value: 1 },
+      uExplode: { value: 0 }, uExOff: { value: Array.from({ length: 9 }, () => new THREE.Vector3()) },
       uApexSept: { value: V3(ax.B).add(V3(ax.d).multiplyScalar(0.7 * ax.L)).add(V3(ax.er).multiplyScalar(0.115)) },
     };
     this.root.add(this.heart);
@@ -160,7 +165,7 @@ export class HeartSim {
       Object.assign(sh.uniforms, U, extra);
       const heart = kind === 'heart';
       sh.vertexShader = GLSL_COMMON + GLSL_DEFORM + (heart ? 'attribute vec4 aAttr; attribute float aAO; varying vec4 vAttr; varying vec3 vObj; varying float vAO;\n' : '') + sh.vertexShader
-        .replace('#include <begin_vertex>', heart ? 'vec3 transformed = deform(position, aAttr.w/255.); vAttr = aAttr; vObj = position; vAO = aAO;' : 'vec3 transformed = deform(position, 0.0);');
+        .replace('#include <begin_vertex>', heart ? 'vec3 transformed = deform(position, aAttr.w/255.) + explode(aAttr.x); vAttr = aAttr; vObj = position; vAO = aAO;' : 'vec3 transformed = deform(position, 0.0);');
       if (!heart || !sh.fragmentShader.includes('<color_fragment>')) return;
       sh.fragmentShader = GLSL_COMMON + GLSL_FRAG + 'varying vec4 vAttr; varying vec3 vObj; varying float vAO; uniform float uPass;\n' + sh.fragmentShader
         .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
@@ -237,12 +242,19 @@ export class HeartSim {
       g.computeBoundingSphere(); g.boundingSphere!.radius *= 1.1; return g;
     };
     this.geoN = mk(this.D.mesh.normal); this.geoV = mk(this.D.mesh.vsd);
+    // exploded view: each region moves away from the centre of the heart along the line to its own centre
+    {
+      const P = this.geoN.getAttribute('position'), A = this.geoN.getAttribute('aAttr'), sum = Array.from({ length: 9 }, () => new THREE.Vector3()), n = new Array(9).fill(0);
+      for (let i = 0; i < P.count; i++) { const r = A.getX(i); if (r < 9) { sum[r].x += P.getX(i); sum[r].y += P.getY(i); sum[r].z += P.getZ(i); n[r]++; } }
+      const dist = [0.13, 0.13, 0.19, 0.19, 0.24, 0.24, 0.26, 0.26, 0.28];   // ventricles, atria, great vessels (heart units)
+      (this.U.uExOff.value as THREE.Vector3[]).forEach((v, r) => { if (n[r]) v.copy(sum[r].multiplyScalar(1 / n[r]).sub(this.C0).normalize().multiplyScalar(dist[r])); });
+    }
     this.matHeart = this.patch(new THREE.MeshPhysicalMaterial({ roughness: 0.3, metalness: 0, clearcoat: 0.55, clearcoatRoughness: 0.22 }), 'heart', this.passInner);
     this.matShell = new THREE.ShaderMaterial({
       uniforms: this.U as THREE.ShaderMaterial['uniforms'], transparent: true, depthWrite: false, clipping: true,
       vertexShader: GLSL_COMMON + GLSL_DEFORM + `attribute vec4 aAttr; varying vec4 vAttr; varying vec3 vN, vV;
         #include <clipping_planes_pars_vertex>
-        void main(){ vec3 transformed = deform(position, aAttr.w/255.); vAttr = aAttr;
+        void main(){ vec3 transformed = deform(position, aAttr.w/255.) + explode(aAttr.x); vAttr = aAttr;
           vec4 mvPosition = modelViewMatrix*vec4(transformed,1.); vN = normalize(normalMatrix*normal); vV = -mvPosition.xyz;
           gl_Position = projectionMatrix*mvPosition;
           #include <clipping_planes_vertex>
@@ -409,7 +421,7 @@ export class HeartSim {
       uniforms: { ...(this.U as THREE.ShaderMaterial['uniforms']), uPush: { value: 0 } }, transparent: true, depthWrite: false, clipping: true,
       vertexShader: GLSL_COMMON + GLSL_DEFORM + `attribute vec4 aAttr; uniform float uPush; varying vec4 vAttr; varying vec3 vN, vV;
         #include <clipping_planes_pars_vertex>
-        void main(){ vec3 transformed = deform(position, aAttr.w/255.) + normal*uPush; vAttr = aAttr;
+        void main(){ vec3 transformed = deform(position, aAttr.w/255.) + normal*uPush + explode(aAttr.x); vAttr = aAttr;
           vec4 mvPosition = modelViewMatrix*vec4(transformed,1.); vN = normalize(normalMatrix*normal); vV = -mvPosition.xyz;
           gl_Position = projectionMatrix*mvPosition;
           #include <clipping_planes_vertex>
@@ -456,12 +468,14 @@ export class HeartSim {
       const a = V3(p); const valve = /valve/.test(name);
       const out = valve ? new THREE.Vector3() : a.clone().sub(this.C0).setY(0).normalize().multiplyScalar(0.16).add(new THREE.Vector3(0, 0.05, 0));
       const { sprite, aspect } = makeLabel(name); sprite.position.copy(a).add(out); this.labelGroup.add(sprite);
+      let line: THREE.Line | undefined;
       if (!valve) {
-        const l = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, sprite.position.clone()]),
+        line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([a, sprite.position.clone()]),
           new THREE.LineBasicMaterial({ color: 0x1d1d1f, transparent: true, opacity: 0.55, depthTest: false }));
-        l.renderOrder = 899; this.labelGroup.add(l);
+        line.renderOrder = 899; this.labelGroup.add(line);
       }
-      this.labels.push({ s: sprite, valve, aspect });
+      const reg = REGION_NAMES.findIndex((r) => r === name || (r === 'Pulmonary trunk' && name === 'Pulmonary artery'));
+      this.labels.push({ s: sprite, valve, aspect, base: sprite.position.clone(), line, anchor: a.clone(), reg });
     }
   }
 
@@ -477,9 +491,10 @@ export class HeartSim {
     const key = JSON.stringify([st.view, st.inside, st.cond, st.treated, st.clotGone, st.device]);
     if (key === this.stateKey) return;
     this.stateKey = key;
-    const v = st.view, sl = v.slice && !st.inside, cut = !!v.cut && !sl && !st.inside, seeIn = v.xray || sl || cut || !!st.inside;
+    const v = st.view, sl = v.slice && !st.inside, cut = !!v.cut && !sl && !st.inside, seeIn = v.xray || sl || cut || !!st.inside || (!!v.explode && !st.inside);
     this.U.uXray.value = v.xray ? 1 : 0; this.passInner.uPass.value = v.xray ? 1 : 0; this.meshShell.visible = v.xray;
-    this.U.uElec.value = v.elec ? 1 : 0; this.elecGroup.visible = v.elec;
+    const exV = !!v.explode && !st.inside;
+    this.U.uElec.value = v.elec ? 1 : 0; this.elecGroup.visible = v.elec && !exV;
     const planes = sl ? [this.slicePlane] : cut ? this.cutPlanes : null;
     for (const m of this.clipMats()) { m.clippingPlanes = planes; m.clipIntersection = cut; m.needsUpdate = true; }
     // the cut face: back faces seen through the cut are shaded as cut muscle in the heart shader
@@ -487,7 +502,7 @@ export class HeartSim {
     this.flow.points.visible = v.flow && seeIn;
     this.labelGroup.visible = v.labels;
     for (const k of ['tricuspid', 'mitral', 'aortic', 'pulmonary']) this.valves[k].mesh.visible = seeIn;
-    this.chordae.visible = seeIn; this.ringGroup.visible = seeIn;
+    this.chordae.visible = seeIn && !exV; this.ringGroup.visible = seeIn && !exV; this.corGroup.visible = !exV;
     const c = st.cond, fixed = st.treated;
     this.plaque.visible = c === 'mi'; this.stent.visible = c === 'mi' && fixed;
     this.matIsch.color.set(c === 'mi' && !fixed ? 0x4a1a1a : 0x9a1410);
@@ -506,6 +521,19 @@ export class HeartSim {
     U.uTc.value = o.tc; U.uCv.value = o.cv; U.uCa.value = o.ca; U.uQv.value = o.qv; U.uQa.value = o.qa;
     U.uAfib.value = o.afib; U.uVfib.value = o.vfib;
     U.uAmp.value = st.inside ? 0.45 : 1;
+    // exploded view: ease open or shut; the parts that would float loose (coronaries, wiring, blood) hide while it is open
+    const ex = st.view.explode && !st.inside ? 1 : 0;
+    if (Math.abs(this.explodeT - ex) > 1e-3) {
+      this.explodeT += (ex - this.explodeT) * (1 - Math.exp(-dt * 5)); if (Math.abs(this.explodeT - ex) < 2e-3) this.explodeT = ex;
+      U.uExplode.value = this.explodeT;
+      const open = this.explodeT > 0.02, offs = U.uExOff.value as THREE.Vector3[];
+      if (!open) this.stateKey = '';   // re-apply the normal views once it has closed
+      for (const L of this.labels) {
+        const d = L.reg >= 0 ? offs[L.reg].clone().multiplyScalar(this.explodeT) : new THREE.Vector3();
+        L.s.position.copy(L.base).add(d);
+        if (L.line) { const a = L.line.geometry.getAttribute('position') as THREE.BufferAttribute; a.setXYZ(0, L.anchor.x + d.x, L.anchor.y + d.y, L.anchor.z + d.z); a.setXYZ(1, L.s.position.x, L.s.position.y, L.s.position.z); a.needsUpdate = true; }
+      }
+    }
     U.uS.value = this.root.scale.x;
     U.uMI.value = st.cond === 'mi' ? (st.treated ? Math.max(0, 1 - st.stentProgress) : 1) : 0;
     if (st.cond === 'mi' && st.treated) this.plaque.scale.y = 0.75 * (1 - Math.min(1, st.stentProgress * 2)) + 0.25;
@@ -527,7 +555,7 @@ export class HeartSim {
       const sy = 0.35 + 0.65 * Math.min(1, squeeze); main.scale.set(1, sy, 1); ice.scale.set(1, sy, 1);
     }
     // on bypass with the heart stopped, the heart is drained: no particles moving through it
-    this.flow.points.visible = st.view.flow && seeIn && !engine.ov.arrest;
+    this.flow.points.visible = st.view.flow && seeIn && !engine.ov.arrest && this.explodeT < 0.02;
     if (this.flow.points.visible) this.flow.update(dt, o, st);
     this.flow.material.uniforms.uSize.value = (st.inside ? 0.003 : 0.013) * this.root.scale.x;
     this.flow.material.uniforms.uNear.value = st.inside ? 1.0 : 0;

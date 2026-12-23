@@ -2,7 +2,7 @@
 // the live X-ray and ICE images, the case-mode chooser and the debrief.
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronUp, ChevronDown, RotateCcw, RotateCw, X, Download, Lightbulb, Timer } from 'lucide-react';
+import { Info, ChevronUp, ChevronDown, RotateCcw, RotateCw, X, Download, Lightbulb, Timer } from 'lucide-react';
 import { useApp, type TrainMode } from '../app/store';
 import { session } from '../procedures/session';
 import { OPEN_SURGERY, TOOLS, lower, TRAY, type ToolId } from '../procedures/defs';
@@ -148,10 +148,13 @@ export function ToolTray() {
     <div className="glass pointer-events-auto absolute bottom-3 left-[328px] right-[408px] z-20 rounded-[20px] px-2 py-2 shadow-card" role="toolbar" aria-label="Instrument tray">
       <div className="mb-1.5 flex justify-center gap-1" role="tablist" aria-label="Tray section">
         {tab('cath', 'Catheter lab')}{tab('open', 'Surgical')}
+        <button className="chip !h-6 !px-2.5 !text-[11px] inline-flex items-center gap-1" onClick={() => useApp.getState().openToolCard(p.held ?? p.tool ?? (grp === 'open' ? 'scissors' : 'sheath'))}
+          aria-label="Tool cards: what each instrument is and how it works"><Info size={12} aria-hidden /> Tool cards</button>
       </div>
       <div className="flex flex-wrap justify-center gap-1">
         {TRAY.filter((t) => groupOf(t) === grp).map((t) => (
-          <button key={t} title={`${TOOLS[t].name}: ${TOOLS[t].what} ${TOOLS[t].how}`} aria-label={TOOLS[t].name} aria-pressed={p.held === t} onClick={() => useApp.getState().pickTool(t)}
+          <button key={t} title={`${TOOLS[t].name}: ${TOOLS[t].what} ${TOOLS[t].how} (right-click for its card)`} aria-label={TOOLS[t].name} aria-pressed={p.held === t} onClick={() => (p.held === t ? useApp.getState().putBackTool() : useApp.getState().pickTool(t))}
+            onContextMenu={(e) => { e.preventDefault(); useApp.getState().openToolCard(t); }}
             className={`chip !h-7 !px-2 !text-[11.5px] ${glow(t) ? 'ring-2 ring-[#30d158] ring-offset-1' : ''}`}>{TOOL_SHORT[t] ?? TOOLS[t].name}</button>
         ))}
       </div>

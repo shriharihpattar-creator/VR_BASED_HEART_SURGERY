@@ -298,7 +298,8 @@ export function HeartView() {
 
   // target zones act on press and release over the same zone (no click time limit, so a slow trigger pull works)
   const onDown = (e: ThreeEvent<PointerEvent>) => {
-    const id = session.run && e.pointerType !== 'grab' ? targetHit(e) : null;
+    // with the probe in hand the zones are ignored: a touch names the part underneath
+    const id = session.run && session.run.tool !== 'probe' && e.pointerType !== 'grab' ? targetHit(e) : null;
     if (id) { e.stopPropagation(); downOn.current.set(e.pointerId, { id, x: e.nativeEvent?.clientX ?? 0, y: e.nativeEvent?.clientY ?? 0 }); vrLogT('target down ' + id); return; }
     grab?.onPointerDown(e);
   };
@@ -314,7 +315,7 @@ export function HeartView() {
   };
   const onClick = (e: ThreeEvent<MouseEvent>) => {
     const run = session.run;
-    if (run && targetHit(e)) { e.stopPropagation(); return; }
+    if (run && run.tool !== 'probe' && targetHit(e)) { e.stopPropagation(); return; }
     // cutting with the scissors: a click on the heart itself is a cut there
     const st0 = run?.step;
     if (run && st0?.kind === 'points' && st0.act === 'cut' && run.tool === 'scissors' && sim && e.point) {

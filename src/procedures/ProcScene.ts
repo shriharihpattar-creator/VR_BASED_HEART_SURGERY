@@ -106,6 +106,7 @@ export class ProcScene {
     const cap = new THREE.CapsuleGeometry(3.3 * mm, 19 * mm, 6, 16); cap.translate(0, -13 * mm, 0);
     const tine = () => { const g = new THREE.BoxGeometry(0.5 * mm, 4 * mm, 0.9 * mm); g.translate(0, 1.6 * mm, 0); return g; };
     this.dev.leadless = [this.part(cap, 'capsule'), ...[0, 1, 2, 3].map(() => this.part(tine(), 'steel'))];
+    this.dev.leadlessRa = [this.part(cap, 'capsule'), ...[0, 1, 2, 3].map(() => this.part(tine(), 'steel'))];   // the atrial capsule of two-chamber pacing
     const cone = new THREE.ConeGeometry(0.7 * mm, 3 * mm, 10); cone.translate(0, 1.5 * mm, 0);
     this.dev.transseptal = [this.part(cone, 'steel')];
     // Watchman: folded inside its sheath until deployed, then a parachute-shaped frame with a fabric face towards the atrium
@@ -350,7 +351,15 @@ export class ProcScene {
       this.dev.occluder[0].visible = !L; this.dev.occluder[1].visible = L; this.dev.occluder[3].visible = L;
       this.dev.occluder[2].visible = Rr; this.dev.occluder[4].visible = Rr;
     }
-    const ll = S('leadless');
+    // two-chamber pacing: the capsule on its way to (or fixed in) the right atrial appendage
+    const onRa = dv && dv.tool === 'leadless' && dv.route === 'pacerRa';
+    const la2 = d.left.leadlessRa ?? (onRa ? { route: dv!.route, s: dv!.tip } : null);
+    if (la2) {
+      const sp = d.leadless.fixedRa ? 0.9 : 0.25;
+      this.place('leadlessRa', this.frame(la2.route, la2.s), [null, ...[0, 1, 2, 3].map((i) => new THREE.Matrix4().makeRotationY(i * Math.PI / 2).multiply(new THREE.Matrix4().makeRotationX(sp)))]);
+      this.show('leadlessRa', true);
+    }
+    const ll = onRa ? d.left.leadless ?? null : S('leadless');
     if (ll) {
       const sp = d.leadless.fixed ? 0.9 : 0.25;
       this.place('leadless', this.frame(ll.route, ll.s), [null, ...[0, 1, 2, 3].map((i) => new THREE.Matrix4().makeRotationY(i * Math.PI / 2).multiply(new THREE.Matrix4().makeRotationX(sp)))]);
