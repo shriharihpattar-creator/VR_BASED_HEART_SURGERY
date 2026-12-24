@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { AnimatePresence, animate, motion, useInView, useIsPresent, useMotionValueEvent, useReducedMotion, useScroll, useTransform, type MotionValue } from 'framer-motion';
 import {
-  ArrowRight, ArrowUpRight, BookOpenCheck, Check, ChevronDown, Copy, Glasses, Hand, Keyboard, LineChart, MonitorSmartphone, Move3d, Pointer, ScanLine, X,
+  Activity, ArrowRight, ArrowUpRight, BookOpenCheck, Check, ChevronDown, Copy, Droplets, Footprints, Glasses, Hand, Keyboard, LineChart, MonitorSmartphone, Move3d, Pointer, ScanLine, Stethoscope, X,
 } from 'lucide-react';
 import { useApp } from '../app/store';
 import { bus } from '../app/bus';
@@ -177,7 +177,7 @@ export function Landing() {
                 <motion.p initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease: EASE }}
                   className="mb-4 flex items-center gap-2 text-[17px] font-semibold text-critical"><Pulse /> VR-based surgical complication training</motion.p>
                 <motion.h1 initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.08, ease: EASE }}
-                  className="text-[48px] font-semibold leading-[1.03] tracking-[-0.025em] md:text-[84px]">From the body to inside the heart.</motion.h1>
+                  className="text-[48px] font-semibold leading-[1.03] tracking-[-0.025em] md:text-[68px] xl:text-[84px]">From the body to inside the heart.</motion.h1>
                 <motion.p initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.18, ease: EASE }}
                   className="mt-6 max-w-[500px] text-[19px] leading-[1.45] text-ink-strong md:text-[21px]">
                   A real human body with blood moving through every vessel. Lift out the beating heart, step inside it and treat what goes wrong. On a laptop, or in a Meta Quest 3.
@@ -189,6 +189,17 @@ export function Landing() {
                     <span className="group-hover:underline">Enter VR</span> <ArrowRight size={16} aria-hidden className="transition-transform duration-300 group-hover:translate-x-1" />
                   </button>
                 </motion.div>
+                {/* shortcuts: small icon pills */}
+                <div className="mt-8 flex max-w-[560px] flex-wrap gap-2">
+                  {([[Activity, 'Explore the body', go.body], [Droplets, 'Blood circulation', go.circulation], [Footprints, 'Go inside the heart', go.tour],
+                    [Stethoscope, 'Complication training', go.newCase], [BookOpenCheck, 'Quiz', () => { useApp.setState({ quiz: null }); useApp.getState().setSheet('quiz'); }],
+                    [LineChart, 'Progress', () => useApp.getState().setSheet('progress')]] as const).map(([I, t, fn], i) => (
+                    <motion.button key={t} onClick={fn} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, delay: 0.38 + i * 0.05, ease: EASE }}
+                      className="group inline-flex h-9 items-center gap-1.5 rounded-pill border border-white/70 bg-white/60 px-3.5 text-[13px] font-medium text-ink-strong shadow-[0_1px_2px_rgba(0,0,0,0.05)] backdrop-blur-md transition-all duration-300 hover:-translate-y-px hover:bg-white hover:text-ink hover:shadow-[0_4px_14px_-6px_rgba(0,0,0,0.18)]">
+                      <I size={14} strokeWidth={2} className="text-accent transition-transform duration-300 group-hover:scale-110" aria-hidden /> {t}
+                    </motion.button>
+                  ))}
+                </div>
               </div>
             </motion.div>
             <motion.button style={{ opacity: cue }} onClick={() => jump('intro')} aria-label="Scroll to learn more"
