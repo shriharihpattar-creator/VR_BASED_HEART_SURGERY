@@ -224,6 +224,17 @@ The P3 browser tests ran on a build that also contained the Phase 5 read-back ch
 - Entering or leaving a chamber: after the fade, the view settles from a wider angle over 0.9 s (desktop; off in VR and
   with reduced motion).
 
+## Realistic blood inside the heart (2026-12-24)
+
+- Red blood cells are drawn as biconcave discs (pale thin centre, thick rim, wet highlight) that turn and tilt as they
+  flow (per-cell seed; no per-frame allocation). Inside a chamber they take real colors: oxygen-rich bright red,
+  oxygen-poor dark red (blood is never blue). Outside, the Blood flow view keeps the red/blue teaching colors; the
+  right atrium's text says so. About 43% more cells (930 → 1,330 per heart). Cells are drawn far larger than their real
+  size (about 7.5 µm) so they can be seen.
+- Inside a chamber, exponential fog in the dark red of blood gives the blood-filled depth (density scales with the
+  heart's size). Toggling fog recompiles materials once, during the entry fade.
+- Fixed: cell edges wrote alpha < 1 into an opaque material; the see-through canvas showed white speckles on rims.
+
 ## Known limitations
 
 - Nothing has been run on a physical Meta Quest; all VR results are from Meta's IWER emulator (Quest 3 profile).

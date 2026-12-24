@@ -23,6 +23,7 @@ import { buildGeometry } from '../procedures/geometry';
 import { session } from '../procedures/session';
 import { ProcScene } from '../procedures/ProcScene';
 import { Imager, imaging } from '../procedures/Imaging';
+import { insideFog, INSIDE_FOG_COLOR } from './HeartSim';
 import { vrLog as vrLogT } from '../vr/ui3d';
 import { PROCEDURES, TOOLS } from '../procedures/defs';
 
@@ -266,6 +267,10 @@ export function HeartView() {
   const inputs = useMemo<SimInputs>(() => ({ view: { xray: false, slice: false, elec: false, flow: true, labels: false }, inside: null, cond: 'normal', treated: false, stentProgress: 0, fluid: 0, clotGone: false, device: null }), []);
 
   useFrame((state, dtRaw) => {
+    // inside a chamber the far walls fade into the dark red of blood
+    const sim0 = world.sim; const ins = !!useApp.getState().inside && !!sim0;
+    if (ins) { if (!(state.scene.fog instanceof THREE.FogExp2)) state.scene.fog = new THREE.FogExp2(INSIDE_FOG_COLOR, 1); (state.scene.fog as THREE.FogExp2).density = insideFog(sim0!.root.scale.x); }
+    else if (state.scene.fog) state.scene.fog = null;
     const sc = settle.current, pc = state.camera as THREE.PerspectiveCamera;
     if (sc && pc.isPerspectiveCamera) {
       sc.t = Math.min(1, sc.t + Math.min(dtRaw, 0.1) / 0.9); const e = 1 - Math.pow(1 - sc.t, 3);

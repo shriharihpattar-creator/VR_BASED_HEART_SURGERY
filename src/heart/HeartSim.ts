@@ -13,6 +13,10 @@ import type { CoronaryInfo, HeartData, MeshInfo } from './types';
 const V3 = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
 
 /** Which labels win when two would overlap on screen. */
+/** Inside a chamber: blood-filled depth. FogExp2 density for the current heart scale (about half-hidden at 0.33 heart units). */
+export const insideFog = (scale: number) => 2.5 / Math.max(1e-3, scale);
+export const INSIDE_FOG_COLOR = 0x2a0507;
+
 /** Inside a chamber: only the parts you can see from there. */
 const INSIDE_LABELS: Record<string, Set<string>> = {
   RA: new Set(['Superior vena cava', 'Inferior vena cava', 'Tricuspid valve', 'Septum']),
@@ -606,7 +610,10 @@ export class HeartSim {
     if (this.flow.points.visible) this.flow.update(dt, o, st);
     this.flow.material.uniforms.uSize.value = (st.inside ? 0.003 : 0.013) * this.root.scale.x;
     this.flow.material.uniforms.uNear.value = st.inside ? 1.0 : 0;
-    this.flow.material.uniforms.uMax.value = st.inside ? 14 : 90;
+    this.flow.material.uniforms.uMax.value = st.inside ? 24 : 90;
+    this.flow.material.uniforms.uTime.value += dt;
+    this.flow.material.uniforms.uReal.value = st.inside ? 1 : 0;
+    this.flow.material.uniforms.uFogD.value = st.inside ? insideFog(this.root.scale.x) : 0;
     this.flow.material.uniforms.uScale.value = pixelScale;
     if (st.view.labels) {
       const inside = st.inside ? INSIDE_LABELS[st.inside] ?? null : null;
@@ -886,28 +893,46 @@ class FlowSystem {
       const rad = p.pts.map((q) => q[4] ?? 0.034);
       return { side: p.side, pts, cls, rad, cum, len: cum[cum.length - 1], firstOut: cum[Math.max(0, cls.indexOf(3))], mixAt: p.mixAt ?? 4 };
     });
-    const per: Record<string, number> = { R: 230, L: 230, S: 260 };
+    const per: Record<string, number> = { R: 330, L: 330, S: 370 }; // denser, closer to how full of cells blood is
     let n = 0; for (const p of this.paths) n += per[p.side];
     this.pos = new Float32Array(n * 3); this.col = new Float32Array(n * 3);
     let seed = 3; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     this.paths.forEach((p, pi) => { for (let i = 0; i < per[p.side]; i++) this.part.push({ p: pi, s: rnd() * p.len, ang: rnd() * Math.PI * 2, rad: Math.sqrt(rnd()), seg: 0 }); });
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
+    const sd = new Float32Array(n); for (let i = 0; i < n; i++) sd[i] = rnd();
+    geo.setAttribute('aSeed', new THREE.BufferAttribute(sd, 1));
+    // Red blood cells: biconcave discs (thin, pale centre; thick, dark rim) that tumble as they flow. Inside a chamber
+    // (uReal = 1) they take their real colours (oxygen-rich bright red, oxygen-poor dark red; blood is never blue)
+    // and fade into the blood-filled depth of the chamber. Outside, the teaching colours stay (red left, blue right).
+    // Cells are drawn far larger than real (about 7.5 micrometres) so they can be seen.
     this.material = new THREE.ShaderMaterial({
-      uniforms: { uSize: { value: 0.012 }, uScale: { value: 800 }, uNear: { value: 0 }, uMax: { value: 90 } }, clipping: true,
-      vertexShader: `attribute vec3 color; varying vec3 vC; uniform float uSize, uScale, uNear, uMax;
+      uniforms: { uSize: { value: 0.012 }, uScale: { value: 800 }, uNear: { value: 0 }, uMax: { value: 90 }, uTime: { value: 0 }, uReal: { value: 0 },
+        uFog: { value: new THREE.Color(0x2a0507) }, uFogD: { value: 0 } }, clipping: true,
+      vertexShader: `attribute vec3 color; attribute float aSeed; varying vec3 vC; varying float vS, vD; uniform float uSize, uScale, uNear, uMax;
         #include <clipping_planes_pars_vertex>
-        void main(){ vC = color; vec4 mvPosition = modelViewMatrix*vec4(position,1.);
-          gl_PointSize = clamp(uSize*uScale/max(-mvPosition.z, 0.01), 1.0, uMax) * smoothstep(uNear*0.4, uNear, -mvPosition.z);
+        void main(){ vC = color; vS = aSeed; vec4 mvPosition = modelViewMatrix*vec4(position,1.); vD = -mvPosition.z;
+          gl_PointSize = clamp(uSize*uScale*(0.85 + 0.3*aSeed)/max(-mvPosition.z, 0.01), 1.0, uMax) * smoothstep(uNear*0.4, uNear, -mvPosition.z);
           gl_Position = projectionMatrix*mvPosition;
           #include <clipping_planes_vertex>
         }`,
-      fragmentShader: `varying vec3 vC;
+      fragmentShader: `varying vec3 vC; varying float vS, vD; uniform float uTime, uReal, uFogD; uniform vec3 uFog;
         #include <clipping_planes_pars_fragment>
         void main(){
           #include <clipping_planes_fragment>
-          vec2 c = gl_PointCoord*2.-1.; float r = dot(c,c); if (r > 1.0) discard;
-          float dip = 1.0 - 0.45*exp(-r*5.0); gl_FragColor = vec4(vC*(0.45+0.6*smoothstep(0.1,1.0,r))*dip, 1.0); }`,
+          // tumble: each cell turns in the image plane and tilts, so the round disc foreshortens to an ellipse
+          float a = vS*6.2832 + uTime*(0.6 + vS*1.2);
+          float tilt = mix(1.0, 0.32 + 0.68*abs(cos(vS*12.0 + uTime*(0.5 + vS))), uReal);
+          vec2 c = gl_PointCoord*2.-1.; c = mat2(cos(a), -sin(a), sin(a), cos(a))*c; c.y /= tilt;
+          float r = length(c); if (r > 1.0) discard;
+          vec3 oxy = vec3(0.70, 0.05, 0.06), deoxy = vec3(0.36, 0.03, 0.07);
+          vec3 base = mix(vC, mix(oxy, deoxy, step(vC.r, vC.b)), uReal);
+          // biconcave profile: pale thin centre, thick rim, darker edge; a soft wet highlight
+          float body = mix(0.62, 1.0, smoothstep(0.15, 0.75, r)) * (1.0 - 0.35*smoothstep(0.82, 1.0, r));
+          float spec = pow(max(0.0, 1.0 - length(c - vec2(-0.32, 0.38))*1.7), 3.0) * (0.18 + 0.25*uReal);
+          vec3 col = base*body*(0.75 + 0.45*uReal*(1.0 - tilt*0.3)) + spec;
+          col = mix(col, uFog, uReal*(1.0 - exp(-pow(uFogD*vD, 2.0))));
+          gl_FragColor = vec4(col * (1.0 - 0.45*smoothstep(0.9, 1.0, r)), 1.0); }`, // opaque: the canvas is see-through where alpha < 1
     });
     this.points = new THREE.Points(geo, this.material); this.points.frustumCulled = false;
   }
