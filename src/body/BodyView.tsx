@@ -71,7 +71,13 @@ export function BodyView() {
   useEffect(() => { body?.applyLayers(layers); }, [body, layers]);
   useEffect(() => { if (!pick || pick.kind === 'heart') body?.select(null); }, [body, pick]);
 
-  useFrame(() => {
+  const _v = useRef(new THREE.Vector3());
+  useFrame(({ camera, size }) => {
+    // the heart's place on the screen, for the hotspot in the body view
+    if (world.heartAt && useApp.getState().space === 'body' && !gl.xr.isPresenting) {
+      const v = _v.current.set(...world.heartAt).project(camera);
+      world.heartScreen = v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1 ? { x: (v.x * 0.5 + 0.5) * size.width, y: (0.5 - v.y * 0.5) * size.height } : null;
+    } else world.heartScreen = null;
     if (body?.vessels) { const want = world.detail === 'low' ? Math.min(body.vessels.total, 3000) : body.vessels.total; if (body.vessels.active !== want) body.vessels.setActive(want); }
     if (body && lowRef.current !== (world.detail === 'low')) { lowRef.current = world.detail === 'low'; body.setDetail(lowRef.current); }
     if (!body || !world.beat) return;

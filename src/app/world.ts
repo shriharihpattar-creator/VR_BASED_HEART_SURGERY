@@ -15,8 +15,10 @@ export const world: { sim: HeartSim | null; body: BodyScene | null; beat: BeatOu
   /** Where the heart sits inside the body (world metres), for the landing page's camera. */
   heartAt: [number, number, number] | null;
   /** 'low' on the Quest, with the Light setting, or when frames run slow in Automatic mode. */
-  detail: 'high' | 'low' } = {
-  sim: null, body: null, beat: null, simDt: 0, pixelScale: 900, frames: 0, landing: 0, landingS: 0, landingR: 1.05, directing: false, heartAt: null, detail: /OculusBrowser|Quest/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '') ? 'low' : 'high',
+  detail: 'high' | 'low';
+  /** The heart's place on the screen in the body view (CSS pixels), for the hotspot; null when off screen. */
+  heartScreen: { x: number; y: number } | null } = {
+  sim: null, body: null, beat: null, simDt: 0, pixelScale: 900, frames: 0, landing: 0, landingS: 0, landingR: 1.05, directing: false, heartAt: null, heartScreen: null, detail: /OculusBrowser|Quest/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '') ? 'low' : 'high',
   /** 0 = body view, 1 = heart view, in between while moving. */
   transition: 0,
 };

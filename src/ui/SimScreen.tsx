@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Pause, Play, RotateCcw, Minus, Plus, Volume2, VolumeX, LocateFixed, HeartPulse, ChevronLeft, ChevronRight, X, ScanLine, Slice, SquareDashed, Boxes, Zap, Droplets, Tags, Route, User, BicepsFlexed, Bone, Activity, Brain, CircleDot, Heart, Stethoscope, BookOpenCheck, ChartLine, Waypoints, ClipboardCheck, Syringe, Lightbulb, FileText, LogOut, Scissors, Cable, ArrowLeft, TriangleAlert, ChevronDown, ChevronUp } from 'lucide-react';
+import { Pause, Play, RotateCcw, Minus, Plus, Volume2, VolumeX, LocateFixed, ChevronLeft, ChevronRight, X, ScanLine, Slice, SquareDashed, Boxes, Zap, Droplets, Tags, Route, User, BicepsFlexed, Bone, Activity, Brain, CircleDot, Heart, Stethoscope, BookOpenCheck, ChartLine, Waypoints, ClipboardCheck, Syringe, Lightbulb, FileText, LogOut, Scissors, Cable, ArrowLeft, TriangleAlert, ChevronDown, ChevronUp } from 'lucide-react';
 import { SURPRISES } from '../procedures/surprises';
 import { SCENES } from '../data/scenes';
 import { SearchBox } from './SearchBox';
@@ -15,6 +15,7 @@ import type { SliceId } from '../heart/HeartSim';
 import { ProcRail, ToolTray, ImagingCards, StrokeBanner, NewCaseSheet, Debrief } from './ProcUI';
 import { CoachPanel } from '../coach/CoachPanel';
 import { GLASS } from './style';
+import { LayerPills, HeartHotspot, VitalsCard } from './BodyUI';
 
 type Icon = typeof ScanLine;
 const VIEWS: [ViewKey, string, string, Icon][] = [['xray', 'X-ray', 'X', ScanLine], ['slice', 'Slice', 'C', Slice], ['cut', 'Cutaway', 'V', SquareDashed], ['explode', 'Exploded', 'U', Boxes],
@@ -89,7 +90,7 @@ function BodyRail() {
       <PanelHead title="Human body" sub="Click any part to learn about it" />
       <div className="flex-1 overflow-y-auto px-4 pb-4">
         <div className="mb-3"><SearchBox /></div>
-        <Section title="Layers">
+        <Section title="Show or hide">
           {LAYER_LABELS.map(([k, l]) => <Tile key={k} icon={LAYER_ICONS[k]} dot={k === 'arteries' ? '#d0242a' : k === 'veins' ? '#2f5fd6' : undefined} label={l} on={s.layers[k]} onClick={() => s.toggleLayer(k)} />)}
         </Section>
         <Section title="Blood colors" grid={false}>
@@ -98,7 +99,6 @@ function BodyRail() {
             <p className="flex items-center gap-2"><span className="h-2 w-2 shrink-0 rounded-full bg-[#2f5fd6]" /> Low-oxygen: veins, pulmonary arteries</p>
           </div>
         </Section>
-        <button className="pill pill-primary w-full" onClick={() => s.setSpace('heart')}><HeartPulse size={16} aria-hidden /> Open the heart</button>
       </div>
     </aside>
   );
@@ -297,6 +297,7 @@ export function SimScreen() {
   const inProc = useApp((s) => !!s.proc && s.cs?.stage === 'proc');
   return (
     <motion.div className="pointer-events-none absolute inset-0 z-10" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.5, delay: 0.2, ease: [0, 0, 0.5, 1] }}>
+      {space === 'body' && !inProc && <><HeartHotspot /><Slide from="up" delay={0.8}><LayerPills /></Slide></>}
       <Slide from="left" delay={0.75}>{inProc ? <ProcRail /> : space === 'body' ? <BodyRail /> : <Rail />}</Slide>
       <ToolTray />
       <ImagingCards />
@@ -307,8 +308,10 @@ export function SimScreen() {
       <Slide from="right" delay={0.85}>
         <div className="pointer-events-none absolute right-4 top-16 z-20 flex w-[320px] flex-col gap-4">
           {pick ? <PartCard /> : <InfoCard />}
+          {space === 'body' && !inProc && <VitalsCard />}
         </div>
-        <div className="pointer-events-auto absolute bottom-24 right-4 z-20 w-[320px]"><Monitor /></div>
+        {/* the bedside monitor belongs to the heart view; it stays mounted (VR shows its canvas) */}
+        <div className={`pointer-events-auto absolute bottom-24 right-4 z-20 w-[320px] ${space === 'body' && !inProc ? 'hidden' : ''}`}><Monitor /></div>
       </Slide>
       {!inProc && <Slide from="up" delay={0.95}><PlaybackBar /></Slide>}
       <Entering />

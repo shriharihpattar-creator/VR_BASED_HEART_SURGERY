@@ -332,7 +332,7 @@ export const useApp = create<AppState>((set, get) => ({
   hr: 72, speed: 1, paused: false, sound: false,
   cond: 'normal', treated: false, fxStent: 0, clotGone: false, stroke: false,
   mode: 'explore', cs: null, proc: null,
-  msg: { t: 'The body', b: 'Drag to turn, scroll to zoom. Click any bone, organ, artery or vein for details. Switch layers on the left.' },
+  msg: { t: 'The body', b: 'Drag to turn, scroll to zoom. Click any muscle, bone, organ or vessel for details. Pick what to show along the top, or click the heart to open it.' },
   sheet: null, quality: savedQuality(), xr: false, quiz: null, guide: null, toolCard: null,
   openToolCard: (id) => { useApp.setState({ toolCard: id }); useApp.getState().setSheet('tools'); },
   space: 'body', layers: { ...DEFAULT_LAYERS }, pick: null,
@@ -349,7 +349,7 @@ export const useApp = create<AppState>((set, get) => ({
     set({ space, pick: null });
     if (get().proc) return;
     if (space === 'heart') get().setMsg('The heart', 'Lifted out of the chest. Drag to turn it, scroll to zoom, click any part for details. Try X-ray (X), Slice (C) or go inside (1–4).');
-    else get().setMsg('The body', 'Drag to turn, scroll to zoom. Click any bone, organ, artery or vein for details. Switch layers on the left.');
+    else get().setMsg('The body', 'Drag to turn, scroll to zoom. Click any muscle, bone, organ or vessel for details. Pick what to show along the top, or click the heart to open it.');
   },
   toggleLayer: (k) => set({ layers: { ...get().layers, [k]: !get().layers[k] } }),
   setPick: (pick) => set({ pick }),

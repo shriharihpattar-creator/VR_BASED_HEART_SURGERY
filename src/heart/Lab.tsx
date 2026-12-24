@@ -20,8 +20,8 @@ export function Lab() {
 
   useEffect(() => {
     scene.environmentIntensity = inside ? 0.25 : 0.4;
-    scene.background = new THREE.Color(inside ? '#140608' : '#f5f5f7');
-  }, [inside, scene]);
+    scene.background = new THREE.Color(inside ? '#140608' : space === 'body' ? '#e8ecf2' : '#f5f5f7');
+  }, [inside, scene, space]);
 
   const floorTex = useMemo(() => {
     const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d')!;
