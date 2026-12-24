@@ -242,8 +242,8 @@ export class HeartSim {
             // aorta and pulmonary trunk: pink-ivory wet adventitia, small vessels on it, fat patches at the base
             if (reg < 5.5) {
               // aorta and pulmonary trunk: fleshy pink-red wall, mottled, smeared with blood, small vessels on it
-              cout = mix(vec3(0.28,0.045,0.045), vec3(0.58,0.19,0.16), smoothstep(0.3, 0.8, n1))*(0.88+0.2*n2);
-              cout = mix(cout, vec3(0.42,0.010,0.012)*(0.8+0.4*n2), 0.8*smoothstep(0.5, 0.78, fbm(vObj*8.0 + 2.0)));
+              cout = mix(vec3(0.30,0.035,0.035), vec3(0.62,0.15,0.12), smoothstep(0.3, 0.8, n1))*(0.88+0.2*n2);
+              cout = mix(cout, vec3(0.42,0.010,0.012)*(0.8+0.4*n2), 0.85*smoothstep(0.44, 0.72, fbm(vObj*8.0 + 2.0)));
               if (uDetail > 0.5 && gl_FrontFacing) cout = mix(cout, vec3(0.30,0.02,0.025), 0.5*veinLine(vObj*30.0 + 9.0, 0.025));
               cin = cout; }   // these walls are flagged 'inner' in the mesh data; outside and inside get the same wall colour
             else if (reg < 7.5) { cout = vec3(0.10,0.02,0.05)*(0.85+0.3*n1); cin = vec3(0.22,0.06,0.09); }
