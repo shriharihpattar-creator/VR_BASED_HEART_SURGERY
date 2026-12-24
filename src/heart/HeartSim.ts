@@ -209,28 +209,28 @@ export class HeartSim {
           // with fine striations along the oblique epicardial fibres and small vessels raised on the surface
           vec3 fdir = normalize(uD*0.55 + normalize(cross(uD, vec3(0.0, 0.0, 1.0)))*0.83);
           float fib = hiD ? vnoise(vObj*230.0 - fdir*dot(vObj, fdir)*214.0) : 0.5;
-          float lump = vnoise(vObj*28.0 + 7.0);
-          vec3 myo = mix(vec3(0.040,0.0035,0.007), vec3(0.17,0.012,0.018), smoothstep(0.15, 0.9, n1));
-          myo = mix(myo, vec3(0.085,0.006,0.02), 0.35*smoothstep(0.55, 0.9, vnoise(vObj*5.0 + 3.1)));
+          float lump = 0.6*vnoise(vObj*28.0 + 7.0) + 0.4*vnoise(vObj*52.0 + 1.0);
+          vec3 myo = mix(vec3(0.014,0.0013,0.002), vec3(0.11,0.009,0.01), smoothstep(0.25, 0.85, n1 + 0.35*(vnoise(vObj*2.6 + 8.0) - 0.5)));
+          myo = mix(myo, vec3(0.045,0.003,0.008), 0.35*smoothstep(0.55, 0.9, vnoise(vObj*5.0 + 3.1)));
           myo *= (0.85 + 0.25*n2) * (0.92 + 0.16*fib);
           float vb = hiD ? veinLine(vObj*6.0, 0.03) * smoothstep(0.5, 0.7, vnoise(vObj*3.0 + 11.0)) : 0.0;
           float vs = hiD ? veinLine(vObj*27.0 + 5.0, 0.03) * smoothstep(0.35, 0.7, vnoise(vObj*9.0 + 2.0)) : 0.0;
-          myo = mix(myo, vec3(0.20,0.014,0.016), max(0.5*vb, 0.25*vs));     // vessels: slightly redder ridges
+          myo = mix(myo, vec3(0.11,0.008,0.008), max(0.5*vb, 0.25*vs));     // vessels: slightly redder ridges
           // epicardial fat and connective tissue: pale pink-cream, thin, glistening, with soft lumps
           float lob = hiD && fat > 0.02 ? cell(vObj*40.0) : 0.5;
           float bulge = 1.0 - smoothstep(0.0, 0.8, lob);
-          float fm = smoothstep(0.3, 0.8, fat + 0.75*(n1-0.5) + 0.25*(0.5-lob));
-          vec3 fatC = mix(vec3(0.20,0.05,0.045), vec3(0.50,0.21,0.17), 0.3 + 0.45*bulge + 0.25*n2);
+          float fm = smoothstep(0.3, 0.8, fat + 1.1*(n1-0.5) + 0.35*(vnoise(vObj*20.0) - 0.5) + 0.25*(0.5-lob));
+          vec3 fatC = mix(vec3(0.12,0.03,0.025), vec3(0.36,0.15,0.12), 0.3 + 0.45*bulge + 0.25*n2);
           vec3 cout = mix(myo, fatC, fm*0.75);
           // blood: bright red smears, mostly on the paler tissue and around the base, and a thin film running down
           // the surface in slow rivulets (object space down; the pattern slides)
-          float smear = smoothstep(0.42, 0.72, fbm(vObj*9.0 + 13.0)) * (0.35 + 0.65*fm);
-          cout = mix(cout, vec3(0.42,0.010,0.012)*(0.75 + 0.5*n2), 0.85*smear);
+          float smear = smoothstep(0.42, 0.72, fbm(vObj*9.0 + 13.0) + 0.25*(vnoise(vObj*34.0) - 0.5)) * (0.35 + 0.65*fm);
+          cout = mix(cout, vec3(0.32,0.008,0.007)*(0.7 + 0.6*n2), 0.85*smear);
           float bf = 0.0;
           if (hiD) {
             vec3 q = vObj*vec3(15.0, 2.6, 15.0) + vec3(0.0, uTime*0.22, 0.0);
             bf = smoothstep(0.6, 0.72, 0.7*vnoise(q) + 0.3*vnoise(q*2.3 + 5.0)) * smoothstep(0.3, 0.6, vnoise(vObj*4.0 + 21.0));
-            cout = mix(cout, vec3(0.30,0.008,0.012)*(0.8 + 0.4*n2), 0.8*bf);
+            cout = mix(cout, vec3(0.13,0.004,0.005)*(0.8 + 0.4*n2), 0.8*bf);
           }
           // endocardium with trabeculae (ridges running along the long axis of the ventricles)
           vec3 tq = vObj - uB; float al = dot(tq, uD); vec3 tp = tq - al*uD;
@@ -242,11 +242,11 @@ export class HeartSim {
             // aorta and pulmonary trunk: pink-ivory wet adventitia, small vessels on it, fat patches at the base
             if (reg < 5.5) {
               // aorta and pulmonary trunk: fleshy pink-red wall, mottled, smeared with blood, small vessels on it
-              cout = mix(vec3(0.30,0.035,0.035), vec3(0.62,0.15,0.12), smoothstep(0.3, 0.8, n1))*(0.88+0.2*n2);
-              cout = mix(cout, vec3(0.42,0.010,0.012)*(0.8+0.4*n2), 0.85*smoothstep(0.44, 0.72, fbm(vObj*8.0 + 2.0)));
-              if (uDetail > 0.5 && gl_FrontFacing) cout = mix(cout, vec3(0.30,0.02,0.025), 0.5*veinLine(vObj*30.0 + 9.0, 0.025));
+              cout = mix(vec3(0.22,0.022,0.018), vec3(0.50,0.11,0.075), smoothstep(0.3, 0.8, n1))*(0.88+0.2*n2);
+              cout = mix(cout, vec3(0.32,0.008,0.007)*(0.7+0.6*n2), 0.85*smoothstep(0.44, 0.72, fbm(vObj*8.0 + 2.0) + 0.25*(vnoise(vObj*34.0) - 0.5)));
+              if (uDetail > 0.5 && gl_FrontFacing) cout = mix(cout, vec3(0.12,0.008,0.008), 0.5*veinLine(vObj*30.0 + 9.0, 0.025));
               cin = cout; }   // these walls are flagged 'inner' in the mesh data; outside and inside get the same wall colour
-            else if (reg < 7.5) { cout = vec3(0.10,0.02,0.05)*(0.85+0.3*n1); cin = vec3(0.22,0.06,0.09); }
+            else if (reg < 7.5) { cout = mix(vec3(0.14,0.016,0.02), vec3(0.32,0.008,0.007), 0.6*smoothstep(0.45, 0.75, fbm(vObj*8.0 + 6.0)))*(0.8+0.4*n1); cin = cout; }
             else { cout = vec3(0.19,0.025,0.03)*(0.85+0.3*n1); cin = vec3(0.26,0.04,0.045); }
           }
           vec3 col = mix(cout, cin, innerS);
@@ -260,28 +260,30 @@ export class HeartSim {
         .replace('#include <aomap_fragment>', `
           { float ambientOcclusion = mix(0.15, 1.0, aoF);
             reflectedLight.indirectDiffuse *= ambientOcclusion;
-            reflectedLight.indirectSpecular *= mix(0.3, 1.0, aoF); }`)
+            reflectedLight.indirectSpecular *= mix(0.3, 1.0, aoF) * 0.45; }`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+          clearcoatSpecularIndirect *= 0.35;`)
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
           material.clearcoat *= isV ? 0.35 : (gl_FrontFacing ? mix(0.45, 1.0, aoF) : 0.0);
-          material.clearcoatRoughness = mix(0.05 + 0.05*n2, 0.03, max(bf, smear));`)
+          material.clearcoatRoughness = mix(0.035 + 0.04*n2, 0.025, max(bf, smear));`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           roughnessFactor = isV ? 0.5 : mix(mix(mix(0.42, 0.34, fm), 0.2, bf), 0.24, innerS);
           if (!gl_FrontFacing) roughnessFactor = 0.62;`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           if (gl_FrontFacing) {
-            float h = (1.1*lump + 0.55*n2 + 0.22*n3 + 0.2*fib + 1.1*vb + 0.3*vs + fm*(0.9*bulge + 0.3*vnoise(vObj*110.0))) * (1.0 - 0.5*bf) + 0.5*bf;
+            float h = (1.6*lump + 0.55*n2 + 0.22*n3 + 0.2*fib + 1.1*vb + 0.3*vs + fm*(0.9*bulge + 0.3*vnoise(vObj*110.0))) * (1.0 - 0.5*bf) + 0.5*bf;
             if (inner > 0.5 && reg < 1.5) h += 2.2*trab;
-            if (isV) h = 0.9*lump + 0.10*n3 + 0.28*n2;
-            normal = surfBump(-vViewPosition, normal, h, inner > 0.5 ? 0.003 : 0.0016);
+            if (isV) h = 1.1*lump + 0.2*n3 + 0.4*n2;
+            normal = surfBump(-vViewPosition, normal, h, inner > 0.5 ? 0.003 : 0.0032);
           }`)
         .replace('#include <clearcoat_normal_fragment_maps>', `#include <clearcoat_normal_fragment_maps>
-          if (gl_FrontFacing) clearcoatNormal = surfBump(-vViewPosition, clearcoatNormal, 0.7*n1 + 1.0*lump + 0.35*n2 + 0.8*vb + fm*0.6*bulge, 0.0014);`)
+          if (gl_FrontFacing) clearcoatNormal = surfBump(-vViewPosition, clearcoatNormal, 0.7*n1 + 1.0*lump + 0.5*n2 + 0.45*vnoise(vObj*95.0) + 0.25*n3 + 0.8*vb + fm*0.6*bulge, 0.0034);`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           // light scattered inside the muscle: a soft red glow, strongest towards the silhouette (cheap subsurface look)
-          if (gl_FrontFacing && (innerS < 0.5 || (isV && reg < 5.5))) {
+          if (gl_FrontFacing && (innerS < 0.5 || (isV && reg < 7.5))) {
             float ndv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
             vec3 scat = isV ? vec3(0.9,0.2,0.15) : mix(vec3(0.95,0.1,0.07), vec3(0.95,0.4,0.3), fm);
-            totalEmissiveRadiance += diffuseColor.rgb * scat * (0.04 + 0.18*pow(1.0 - ndv, 2.5)) * (1.0 - uElec*0.7) * (1.0 - uXray);
+            totalEmissiveRadiance += diffuseColor.rgb * scat * (0.025 + 0.12*pow(1.0 - ndv, 2.5)) * (1.0 - uElec*0.7) * (1.0 - uXray);
           }
           { float a = dot(vObj-uB, uD); float isVent = smoothstep(-0.03, 0.05, a);
             float actA = length(vObj-uSA)/5.5; float actV = 0.185 + 0.07*clamp(length(vObj-uApexSept)/0.75, 0., 1.);
