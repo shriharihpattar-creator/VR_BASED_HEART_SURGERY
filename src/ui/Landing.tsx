@@ -196,8 +196,15 @@ export function Landing() {
     useApp.setState({ view: { ...CLEAN }, landingCovered: false, landingSection: 'top' });
     world.landingR = 1.05;
     ref.current?.focus({ preventScroll: true });
-    const a = animate(0, 1, { duration: reduce ? 0 : 2.2, ease: [0.45, 0, 0.2, 1], onUpdate: (v) => { world.landing = v; } });
-    return () => { a.stop(); world.landing = 0; };
+    // the heart rises the last part of the way out of the body as soon as it is ready (not from the moment the page
+    // mounted: on a fast machine that made it appear small and late)
+    let a: ReturnType<typeof animate> | null = null;
+    const lift = () => { a = animate(reduce ? 1 : 0.55, 1, { duration: reduce ? 0 : 0.9, ease: [0.2, 0.7, 0.2, 1], onUpdate: (v) => { world.landing = v; } }); };
+    world.landing = world.landingS = reduce ? 1 : 0.55; // no smoothing lag at the start
+    let unsub: (() => void) | null = null;
+    if (useApp.getState().heartLoad.state === 'ready') lift();
+    else unsub = useApp.subscribe((st) => { if (st.heartLoad.state === 'ready' && !a) { unsub?.(); unsub = null; lift(); } });
+    return () => { a?.stop(); unsub?.(); world.landing = 0; };
   }, [reduce]);
 
   // which 3D sections are on screen: the canvas draws only then, and the preview sets its view
@@ -234,7 +241,7 @@ export function Landing() {
         {/* ---------------------------------------------------- hero, over the live heart */}
         <section id="top" ref={hero} className="relative flex min-h-[100svh] flex-col pt-14" aria-label="Introduction">
           {/* the 3D heart fades in from white as it lifts out */}
-          <motion.div aria-hidden className="pointer-events-none absolute inset-0 bg-white" initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ duration: reduce ? 0 : 1.6, delay: 0.25, ease: [0.4, 0, 0.2, 1] }} />
+          <motion.div aria-hidden className="pointer-events-none absolute inset-0 bg-white" initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ duration: reduce ? 0 : 0.5, ease: [0.4, 0, 0.2, 1] }} />
           <HeroStill />
           {/* a soft glow behind the heart (screen blend: it only lightens, so the heart's own colors stay true) */}
           <div aria-hidden className="pointer-events-none absolute inset-0 mix-blend-screen bg-[radial-gradient(24%_34%_at_71%_44%,rgba(255,236,236,0.55)_0%,rgba(255,255,255,0.18)_55%,rgba(255,255,255,0)_100%)] max-md:bg-[radial-gradient(42%_26%_at_50%_30%,rgba(255,236,236,0.5)_0%,rgba(255,255,255,0)_100%)]" />
@@ -642,16 +649,23 @@ function HeroStill() {
   const [state, setState] = useState<'wait' | 'live' | 'still'>(() => (world.sim && world.frames > 30 ? 'live' : 'wait'));
   useEffect(() => {
     if (state !== 'wait') return;
-    const t0 = performance.now(); let f0 = -1, tf = 0;
+    const t0 = performance.now(); let f0 = -1;
     const id = window.setInterval(() => {
-      const now = performance.now();
-      if (!world.sim) { if (now - t0 > 12000) setState('still'); return; }
-      if (f0 < 0) { f0 = world.frames; tf = now; return; }
-      if (now - tf < 1500) return;
-      const fps = ((world.frames - f0) * 1000) / (now - tf);
-      if (fps < 12) { setState('still'); useApp.setState({ landingStill: true }); } else setState('live');
-    }, 250);
+      if (!world.sim || useApp.getState().heartLoad.state !== 'ready') { if (performance.now() - t0 > 12000) setState('still'); return; }
+      if (f0 < 0) { f0 = world.frames; return; }
+      if (world.frames - f0 >= 2) setState('live'); // the live heart is drawing: show it now
+    }, 50);
     return () => window.clearInterval(id);
+  }, [state]);
+  // then, quietly: if the device draws the live heart very slowly, fall back to the still picture
+  useEffect(() => {
+    if (state !== 'live' || useApp.getState().landingStill) return;
+    const f0 = world.frames, t0 = performance.now();
+    const t = window.setTimeout(() => {
+      const fps = ((world.frames - f0) * 1000) / (performance.now() - t0);
+      if (useApp.getState().screen === 'start' && fps < 12) { setState('still'); useApp.setState({ landingStill: true }); }
+    }, 2500);
+    return () => window.clearTimeout(t);
   }, [state]);
   const stillFlag = useApp((s) => s.landingStill);
   const load = useApp((s) => s.heartLoad);
@@ -662,7 +676,7 @@ function HeroStill() {
   return (
     <AnimatePresence>
       {show && (
-        <motion.div key="still" aria-hidden={state === 'wait'} className={`pointer-events-none absolute inset-0 z-0 ${state === 'still' ? 'bg-[#f5f5f7]' : ''}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.8 }}>
+        <motion.div key="still" aria-hidden={state === 'wait'} className={`pointer-events-none absolute inset-0 z-0 ${state === 'still' ? 'bg-[#f5f5f7]' : ''}`} initial={{ opacity: 1 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35 }}>
           <img src={img('heart')} alt={state === 'still' ? 'A still picture of the heart' : ''} width={640} height={640} decoding="async" fetchPriority="high"
             className="absolute left-1/2 top-[8vh] w-[min(62vw,420px)] -translate-x-1/2 opacity-60 [filter:grayscale(.25)] md:left-auto md:right-[10vw] md:top-[16vh] md:w-[min(34vw,520px)] md:translate-x-0" />
           {/* inside the heart's frame: a quiet progress note after 400 ms, and a retry if the download failed */}
