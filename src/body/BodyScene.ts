@@ -53,13 +53,20 @@ function anatomyMaterial(kind: string, shared: U): THREE.MeshStandardMaterial {
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, shared, local);
     const mus = kind === 'muscle';
-    sh.vertexShader = 'attribute float aPart; uniform float uSel; varying float vSel; varying vec3 vObjP;' + (mus ? ' attribute float aBulk; varying float vBulk;' : '') + '\n' + sh.vertexShader
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSel = abs(aPart - uSel) < 0.5 ? 1.0 : 0.0; vObjP = position;' + (mus ? ' transformed += objectNormal * aBulk; vBulk = aBulk;' : ''));
-    sh.fragmentShader = 'uniform float uFade; varying float vSel; varying vec3 vObjP;' + (mus ? ' varying float vBulk;' : '') + '\n' + sh.fragmentShader
+    sh.vertexShader = 'attribute float aPart; uniform float uSel; varying float vSel; varying vec3 vObjP;' + (mus ? ' attribute float aBulk; attribute vec3 aFib; varying float vBulk; varying vec3 vFib;' : '') + '\n' + sh.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSel = abs(aPart - uSel) < 0.5 ? 1.0 : 0.0; vObjP = position;' + (mus ? ' transformed += objectNormal * aBulk; vBulk = aBulk; vFib = aFib;' : ''));
+    sh.fragmentShader = 'uniform float uFade; varying float vSel; varying vec3 vObjP;' + (mus ? ' varying float vBulk; varying vec3 vFib;' : '') + '\n' + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
-        { vec3 q = vObjP * ${kind === 'muscle' ? 'vec3(900.0, 120.0, 900.0)' : '420.0'};
-          float g = fract(sin(dot(floor(q), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-          diffuseColor.rgb *= ${kind === 'muscle' ? '0.86 + 0.2 * g' : '0.93 + 0.1 * g'}; }
+        ${kind === 'muscle' ? `{ vec3 f = normalize(vFib); vec3 q = vObjP*520.0 - f*dot(vObjP, f)*500.0;
+          vec3 i = floor(q), u = fract(q); u = u*u*(3.0-2.0*u);
+          #define H(o) fract(sin(dot(i + o, vec3(12.9898, 78.233, 37.719))) * 43758.5453)
+          float n = mix(mix(mix(H(vec3(0,0,0)), H(vec3(1,0,0)), u.x), mix(H(vec3(0,1,0)), H(vec3(1,1,0)), u.x), u.y),
+                        mix(mix(H(vec3(0,0,1)), H(vec3(1,0,1)), u.x), mix(H(vec3(0,1,1)), H(vec3(1,1,1)), u.x), u.y), u.z);
+          float line = 1.0 - smoothstep(0.0, 0.09, abs(n - 0.5));
+          diffuseColor.rgb *= (0.88 + 0.2*n) * (1.0 - 0.45*line);
+          float ndv = abs(dot(normalize(vNormal), normalize(vViewPosition)));
+          diffuseColor.rgb *= mix(0.3, 1.0, smoothstep(0.05, 0.7, ndv)); }`
+        : `{ vec3 q = vObjP * 420.0; float g = fract(sin(dot(floor(q), vec3(12.9898, 78.233, 37.719))) * 43758.5453); diffuseColor.rgb *= 0.93 + 0.1 * g; }`}
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SEL.r.toFixed(3)}, ${SEL.g.toFixed(3)}, ${SEL.b.toFixed(3)}), vSel * 0.5);
         diffuseColor.a *= uFade;`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vSel * vec3(0.0, 0.10, 0.25);');
@@ -364,7 +371,7 @@ export class BodyScene {
       if (info.kind === 'organ') return organColour(p.n);
       if (info.kind === 'bone') return new THREE.Color(/tooth|teeth/i.test(p.n) ? 0xf4efe4 : /cartilage/i.test(p.n) ? 0xc9d6dc : 0xe6dac2).offsetHSL(0, 0, ((i * 37) % 7 - 3) * 0.004);
       if (info.kind === 'brain') return new THREE.Color(0xe0b3a8).offsetHSL(0, 0, ((i * 13) % 5 - 2) * 0.01);
-      if (info.kind === 'muscle') return new THREE.Color(/tendon|aponeuros|retinacul|fascia|ligament/i.test(p.n) ? 0xf1e7dc : 0xc4574c).offsetHSL(((i * 17) % 5 - 2) * 0.006, ((i * 11) % 3 - 1) * 0.03, ((i * 29) % 7 - 3) * 0.022);
+      if (info.kind === 'muscle') return new THREE.Color(/tendon|aponeuros|retinacul|fascia|ligament|linea alba|iliotibial|galea|epicranial/i.test(p.n) ? 0xe6d6b8 : 0x8e231d).offsetHSL(((i * 17) % 5 - 2) * 0.006, ((i * 11) % 3 - 1) * 0.03, ((i * 29) % 7 - 3) * 0.022);
       return new THREE.Color(0xf0c8b4);
     });
     for (let v = 0; v < info.nv; v++) { const c = pc[part.getX(v)] ?? pc[0]; col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b; }
@@ -372,7 +379,7 @@ export class BodyScene {
     if (info.kind === 'muscle') {
       // an athlete's build: each muscle pushed out along its surface by how much training thickens it (metres)
       const bulk = info.partsInfo.map((p) => { const n = p.n;
-        if (/tendon|aponeuros|retinacul|fascia|ligament|linea alba/i.test(n)) return 0.001;
+        if (/tendon|aponeuros|retinacul|fascia|ligament|linea alba|iliotibial|galea|epicranial/i.test(n)) return 0.001;
         if (/deltoid/i.test(n)) return 0.026;
         if (/pectoralis major/i.test(n)) return 0.022;
         if (/masseter/i.test(n)) return 0.016;                                   // the jawline
@@ -385,6 +392,18 @@ export class BodyScene {
         return 0.0025; });
       const fl = new Float32Array(info.nv); for (let v = 0; v < info.nv; v++) fl[v] = bulk[part.getX(v)] ?? 0.0025;
       g.setAttribute('aBulk', new THREE.BufferAttribute(fl, 1));
+      // fibre direction = each muscle's long axis (principal axis of its vertices), for the striations
+      const P = g.getAttribute('position'), np = info.partsInfo.length, M = new Float64Array(np * 10);
+      for (let v = 0; v < info.nv; v++) { const k = part.getX(v) * 10, x = P.getX(v), y = P.getY(v), z = P.getZ(v);
+        M[k]++; M[k + 1] += x; M[k + 2] += y; M[k + 3] += z; M[k + 4] += x * x; M[k + 5] += x * y; M[k + 6] += x * z; M[k + 7] += y * y; M[k + 8] += y * z; M[k + 9] += z * z; }
+      const axes = new Float32Array(np * 3);
+      for (let i = 0; i < np; i++) { const k = i * 10, n = Math.max(1, M[k]), mx = M[k + 1] / n, my = M[k + 2] / n, mz = M[k + 3] / n;
+        const c = [M[k + 4] / n - mx * mx, M[k + 5] / n - mx * my, M[k + 6] / n - mx * mz, M[k + 7] / n - my * my, M[k + 8] / n - my * mz, M[k + 9] / n - mz * mz];
+        let a = [0.2, 1, 0.1];
+        for (let it = 0; it < 12; it++) { const b = [c[0] * a[0] + c[1] * a[1] + c[2] * a[2], c[1] * a[0] + c[3] * a[1] + c[4] * a[2], c[2] * a[0] + c[4] * a[1] + c[5] * a[2]]; const L = Math.hypot(...b) || 1; a = b.map((t) => t / L); }
+        axes.set(a, i * 3); }
+      const fa = new Float32Array(info.nv * 3); for (let v = 0; v < info.nv; v++) { const i = part.getX(v); fa[v * 3] = axes[i * 3]; fa[v * 3 + 1] = axes[i * 3 + 1]; fa[v * 3 + 2] = axes[i * 3 + 2]; }
+      g.setAttribute('aFib', new THREE.BufferAttribute(fa, 3));
     }
     const mat = info.kind === 'skin' ? skinMaterial(this.shared) : anatomyMaterial(info.kind, this.shared);
     const mesh = new THREE.Mesh(g, mat); mesh.name = 'layer-' + name; mesh.userData.layer = name;
