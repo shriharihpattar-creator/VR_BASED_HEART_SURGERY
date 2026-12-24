@@ -1,7 +1,7 @@
 # End-to-end: complete every hands-on treatment in the browser with the mouse only
 # (tray buttons, clicks on the heart's target zones, held Push/Pull/action buttons, answers).
 # Usage: python3 tests/e2e_procedures.py <outdir> [proc ...]   (needs `npx vite preview --port 4173`)
-import asyncio, sys, json, time
+import asyncio, sys, json, time, os
 from playwright.async_api import async_playwright
 
 URL = 'http://localhost:4173/'
@@ -46,7 +46,10 @@ async def run_proc(pg, proc, outdir, log):
     while time.time() - t0 < 600:
         s = await pg.evaluate(STATE)
         if s['done'] or s['cs'] == 'done': break
-        key = (s['i'], s['kind']); same = same + 1 if key == last else 0; last = key
+        key = (s['i'], s['kind']); same = same + 1 if key == last else 0
+        if os.environ.get('XRAY_SHOTS') and key != last and await pg.locator('figure', has_text='X-ray').count():  # the X-ray card at each step
+            await pg.wait_for_timeout(400); await pg.locator('figure', has_text='X-ray').first.screenshot(path=f'{outdir}/{proc}_xr_{s["i"]}.png')
+        last = key
         if same > 400: log(f'{proc}: stuck at {key}'); break
         if s['tool'] and s['held'] != s['tool']:
             tray = pg.get_by_role('toolbar', name='Instrument tray')

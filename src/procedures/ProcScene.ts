@@ -8,6 +8,8 @@ import type { ProcedureRun } from './runtime';
 import type { ProcSnap } from '../app/store';
 
 export const LAYER_TISSUE = 3, LAYER_DEV = 4, LAYER_JET = 5;
+/** Coronary arteries again, drawn dark on the X-ray while contrast dye is injected (HeartSim enables it). */
+export const LAYER_CONTRAST = 6;
 const UP = new THREE.Vector3(0, 1, 0), _m = new THREE.Matrix4(), _n3 = new THREE.Matrix3(), _v = new THREE.Vector3();
 const noRay = () => {};
 

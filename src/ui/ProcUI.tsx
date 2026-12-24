@@ -179,10 +179,45 @@ export function ToolTray() {
   );
 }
 
+/** What the X-ray is showing right now: the instrument, how far its tip is from the step's mark, and the step. */
+function useXrayInfo() {
+  const read = () => {
+    const run = session.run; if (!run || run.done) return null;
+    const st = run.step, tool = run.tool ? TOOLS[run.tool as ToolId]?.name ?? null : null;
+    const ti = run.ctx(st) ? run.tipInfo() : null, off = ti?.offMm ?? null;
+    const tol = st && 'tol' in st ? st.tol : st && 'needs' in st && st.needs ? st.needs.tol : 3;
+    return { tool, off, tol, i: Math.min(run.i + 1, run.steps.length), n: run.steps.length, cine: imaging.dye > 0.05 };
+  };
+  const [v, setV] = useState(read);
+  useEffect(() => { const id = setInterval(() => setV(read()), 200); return () => clearInterval(id); }, []);
+  return v;
+}
+
+function XrayInfo() {
+  const v = useXrayInfo(); if (!v) return null;
+  const near = v.off != null && Math.abs(v.off) <= v.tol;
+  const fill = v.off == null ? 0 : Math.max(0.04, 1 - Math.min(1, Math.abs(v.off) / 40));
+  return (
+    <div className="mt-1.5 space-y-1.5 px-1 pb-0.5 text-[12px] leading-tight" aria-live="polite">
+      <div className="flex items-baseline justify-between gap-2"><span className="text-ink-2">Tool</span><span className="truncate font-semibold text-ink">{v.tool ?? 'None picked'}</span></div>
+      <div>
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="text-ink-2">Tip to mark</span>
+          <span className={`font-semibold tabular-nums ${near ? 'text-[#248a3d]' : 'text-ink'}`}>
+            {v.off == null ? '—' : near ? 'On the mark' : `${Math.abs(v.off).toFixed(1)} mm ${v.off < 0 ? 'short' : 'past'}`}
+          </span>
+        </div>
+        {v.off != null && <div className="mt-1 h-1 overflow-hidden rounded-full bg-line" aria-hidden><div className={`h-full rounded-full transition-[width] duration-200 ${near ? 'bg-[#34c759]' : 'bg-ink'}`} style={{ width: `${fill * 100}%` }} /></div>}
+      </div>
+      <div className="flex items-baseline justify-between gap-2"><span className="text-ink-2">Step</span><span className="font-semibold tabular-nums text-ink">{v.i} of {v.n}{v.cine ? <span className="ml-1.5 rounded-full bg-[#fff4e0] px-1.5 py-px text-[10px] font-semibold text-[#9a5b00]">Dye</span> : null}</span></div>
+    </div>
+  );
+}
+
 function CanvasSlot({ el, label }: { el: HTMLCanvasElement; label: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { const box = ref.current; if (!box) return; el.className = 'block h-full w-full rounded-[14px]'; el.setAttribute('role', 'img'); el.setAttribute('aria-label', label); box.appendChild(el); return () => { if (el.parentElement === box) box.removeChild(el); }; }, [el, label]);
-  return <div ref={ref} className="h-[176px] w-[176px] overflow-hidden rounded-[14px] bg-black" />;
+  return <div ref={ref} className="h-[208px] w-[208px] overflow-hidden rounded-[14px] bg-black" />;
 }
 
 export function ImagingCards() {
@@ -193,7 +228,7 @@ export function ImagingCards() {
   if (!p || p.done || xr || OPEN_SURGERY.has(p.id)) return null;
   return (
     <div className="pointer-events-none absolute left-[332px] top-16 z-20 flex gap-3">
-      <figure className="card p-2"><CanvasSlot el={imaging.fluoro} label="X-ray image of the heart and the instruments" /><figcaption className="px-1 pt-1 text-[12px] font-semibold text-ink-2">X-ray</figcaption></figure>
+      <figure className="card w-[224px] p-2"><CanvasSlot el={imaging.fluoro} label="Simulated X-ray image of the heart and the instruments" /><figcaption className="px-1 pt-1.5 text-[12px] font-semibold text-ink">X-ray <span className="font-normal text-ink-2">· simulated</span></figcaption><XrayInfo /></figure>
       {ice && <figure className="card p-2"><CanvasSlot el={imaging.ice} label="ICE ultrasound image from the right atrium" /><figcaption className="px-1 pt-1 text-[12px] font-semibold text-ink-2">ICE ultrasound</figcaption></figure>}
     </div>
   );
