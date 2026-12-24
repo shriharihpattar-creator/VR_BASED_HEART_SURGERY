@@ -26,18 +26,32 @@ const LAYER_ICONS: Partial<Record<string, Icon>> = { skin: User, muscles: Biceps
 const KIND_NAME = { vf: 'VF', block: 'heart block', tamp: 'tamponade' } as const;
 const GROUP_OF = (id: string) => (OPEN_SURGERY.has(id) ? 'Open-heart surgery' : ['cardioversion', 'defib', 'drain'].includes(id) ? 'Rhythm and emergency' : 'Catheter');
 
-/** A toggle or action in the side panel. On: raised white with a dark dot; off: recessed grey. The keyboard shortcut is
- *  in the tooltip (and announced via aria-keyshortcuts) instead of a badge on every button. */
+/** A toggle or action in the side panel. On: solid dark with white text, so the state reads at a glance; off or a
+ *  plain action: white with a hairline. The keyboard shortcut is in the tooltip (and aria-keyshortcuts). */
 function Tile({ icon: I, label, k, on, onClick, wide, dot }: { icon?: Icon; label: string; k?: string; on?: boolean; onClick: () => void; wide?: boolean; dot?: string }) {
   return (
-    <button aria-pressed={on === undefined ? undefined : !!on} onClick={onClick} title={k ? `${label} (${k})` : undefined} aria-keyshortcuts={k}
+    <button aria-pressed={on === undefined ? undefined : !!on} onClick={onClick} title={k ? `${label} (${k})` : label} aria-keyshortcuts={k}
       className={`ix ix-pop group flex min-h-10 min-w-0 items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-left text-[13px] leading-[1.15] transition-[background-color,color,box-shadow] duration-200 ${wide ? 'col-span-2' : ''}
-        ${on ? 'bg-white font-medium text-[#111111] shadow-[0_1px_2px_rgba(16,18,22,.08),0_0_0_1px_rgba(17,17,17,.1)]' : 'ix-light bg-[#f2f2f4] text-[#5f636b] hover:bg-[#eaeaee] hover:text-[#111111]'}`}>
-      {dot ? <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full transition-opacity ${on ? '' : 'opacity-35'}`} style={{ background: dot }} />
-        : I && <I size={15} strokeWidth={on ? 2.1 : 1.8} aria-hidden className={`shrink-0 transition-colors ${on ? 'text-[#111111]' : 'text-[#8a8f98] group-hover:text-[#5f636b]'}`} />}
+        ${on ? 'bg-[#111111] font-medium text-white shadow-[0_1px_2px_rgba(16,18,22,.18)]' : 'ix-light bg-white text-[#2b2e33] shadow-[0_0_0_1px_rgba(17,17,17,.08)] hover:bg-[#f7f7f9] hover:text-[#111111] hover:shadow-[0_0_0_1px_rgba(17,17,17,.16)]'}`}>
+      {dot ? <span aria-hidden className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: dot }} />
+        : I && <I size={15} strokeWidth={on ? 2.1 : 1.8} aria-hidden className={`shrink-0 transition-colors ${on ? 'text-white' : 'text-[#7a7f88] group-hover:text-[#3c4047]'}`} />}
       {/* labels wrap instead of being cut off ("Right ventricle" on a narrow sidebar) */}
       <span className="min-w-0 flex-1 break-words">{label}</span>
-      {on !== undefined && <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full transition-all duration-200 ${on ? 'scale-100 bg-[#111111]' : 'scale-0 bg-transparent'}`} />}
+    </button>
+  );
+}
+
+/** An on/off row with a switch (the body's layers): many can be on at once, so a switch reads better than a fill. */
+function SwitchRow({ icon: I, label, on, onClick, dot }: { icon?: Icon; label: string; on: boolean; onClick: () => void; dot?: string }) {
+  return (
+    <button role="switch" aria-checked={on} onClick={onClick}
+      className="ix ix-light group flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] text-[#2b2e33] hover:bg-[#f4f4f6] hover:text-[#111111]">
+      {dot ? <span aria-hidden className="mx-[2.5px] h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: dot, opacity: on ? 1 : 0.4 }} />
+        : I && <I size={15} strokeWidth={1.9} aria-hidden className={`shrink-0 ${on ? 'text-[#111111]' : 'text-[#9a9ea6]'}`} />}
+      <span className={`flex-1 truncate ${on ? 'font-medium text-[#111111]' : ''}`}>{label}</span>
+      <span aria-hidden className={`relative h-[18px] w-[30px] shrink-0 rounded-full transition-colors duration-200 ${on ? 'bg-[#111111]' : 'bg-[#d6d8dd]'}`}>
+        <span className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,.25)] transition-transform duration-200 ${on ? 'translate-x-[14px]' : 'translate-x-[2px]'}`} />
+      </span>
     </button>
   );
 }
@@ -90,8 +104,8 @@ function BodyRail() {
       <PanelHead title="Human body" sub="Click any part to learn about it" />
       <div className="flex-1 overflow-y-auto px-4 pb-4">
         <div className="mb-3"><SearchBox /></div>
-        <Section title="Show or hide">
-          {LAYER_LABELS.map(([k, l]) => <Tile key={k} icon={LAYER_ICONS[k]} dot={k === 'arteries' ? '#d0242a' : k === 'veins' ? '#2f5fd6' : undefined} label={l} on={s.layers[k]} onClick={() => s.toggleLayer(k)} />)}
+        <Section title="Show or hide" grid={false}>
+          {LAYER_LABELS.map(([k, l]) => <SwitchRow key={k} icon={LAYER_ICONS[k]} dot={k === 'arteries' ? '#d0242a' : k === 'veins' ? '#2f5fd6' : undefined} label={l} on={!!s.layers[k]} onClick={() => s.toggleLayer(k)} />)}
         </Section>
         <Section title="Blood colors" grid={false}>
           <div className="space-y-1.5 text-[12.5px] leading-relaxed text-[#5f636b]">
@@ -226,20 +240,20 @@ function PlaybackBar() {
   const sep = <span aria-hidden className="mx-1 h-6 w-px bg-black/[0.07]" />;
   return (
     <div className={`pointer-events-auto absolute bottom-6 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-[16px] px-2 py-1.5 ${GLASS}`} role="toolbar" aria-label="Heartbeat controls">
-      <button className={icon} onClick={s.togglePause} aria-label={s.paused ? 'Play' : 'Pause'}>{s.paused ? <Play size={17} /> : <Pause size={17} />}</button>
-      <button className={icon} onClick={s.restart} aria-label="Restart the beat"><RotateCcw size={17} /></button>
+      <button className={icon} onClick={s.togglePause} aria-label={s.paused ? 'Play' : 'Pause'} title={s.paused ? 'Play' : 'Pause'}>{s.paused ? <Play size={17} /> : <Pause size={17} />}</button>
+      <button className={icon} onClick={s.restart} aria-label="Restart the beat" title="Restart the beat"><RotateCcw size={17} /></button>
       {sep}
       <div className="flex rounded-[10px] bg-[#f2f2f4] p-1" role="group" aria-label="Speed">{seg(0.25, '0.25×')}{seg(1, '1×')}{seg(2, '2×')}</div>
       {sep}
-      <button className={icon} onClick={() => s.setHr(-6)} aria-label="Lower the base heart rate"><Minus size={17} /></button>
+      <button className={icon} onClick={() => s.setHr(-6)} aria-label="Lower the base heart rate" title="Lower the base heart rate"><Minus size={17} /></button>
       <span className="w-[84px] text-center leading-tight" title="Sinus (SA node) rate you set, in beats per minute. The monitor's HR is the measured ventricular rate: in complete heart block the ventricles beat slowly on their own (about 40/min) while the atria keep this rate; atrial fibrillation and other rhythms also change it.">
         <span className="block text-[15px] font-semibold tabular-nums text-[#111111]">{s.hr}</span>
         <span className="block text-[11px] font-medium text-[#5f636b]">beats/min</span>
       </span>
-      <button className={icon} onClick={() => s.setHr(6)} aria-label="Raise the base heart rate"><Plus size={17} /></button>
+      <button className={icon} onClick={() => s.setHr(6)} aria-label="Raise the base heart rate" title="Raise the base heart rate"><Plus size={17} /></button>
       {sep}
-      <button className={icon} onClick={s.toggleSound} aria-pressed={s.sound} aria-label={s.sound ? 'Sound off' : 'Sound on'}>{s.sound ? <Volume2 size={17} /> : <VolumeX size={17} />}</button>
-      <button className={icon} onClick={() => bus.emit({ type: 'resetView' })} aria-label="Reset view"><LocateFixed size={17} /></button>
+      <button className={icon} onClick={s.toggleSound} aria-pressed={s.sound} aria-label={s.sound ? 'Sound off' : 'Sound on'} title={s.sound ? 'Sound off' : 'Sound on'}>{s.sound ? <Volume2 size={17} /> : <VolumeX size={17} />}</button>
+      <button className={icon} onClick={() => bus.emit({ type: 'resetView' })} aria-label="Reset view" title="Reset view"><LocateFixed size={17} /></button>
     </div>
   );
 }

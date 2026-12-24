@@ -6,8 +6,10 @@ import './index.css';
 import App from './App';
 import { useApp } from './app/store';
 import { installPressFeedback } from './ui/press';
+import { installGlobalErrorNotes } from './ui/Recover';
 
 installPressFeedback();
+installGlobalErrorNotes();
 
 performance.mark('cv:boot');
 

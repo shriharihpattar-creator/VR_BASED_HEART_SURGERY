@@ -135,10 +135,10 @@ export function ProcRail() {
         </section>
       )}
 
-      <div className="mt-5 flex flex-wrap gap-2 border-t border-line pt-4">
-        {cs.tm !== 'exam' && !p.done && <button className="chip" onClick={hint}><Lightbulb size={14} aria-hidden /> {cs.tm === 'learn' ? 'Show me' : 'Hint (−8)'}</button>}
-        <button className="chip" aria-pressed={coach} onClick={() => useApp.getState().setCoach(!coach)}><GraduationCap size={14} aria-hidden /> Coach<span className="kbd" aria-hidden>H</span></button>
-        <button className="chip" onClick={exitCase}>Stop</button>
+      <div className="mt-5 flex gap-1.5 border-t border-line pt-4">
+        {cs.tm !== 'exam' && !p.done && <button className="chip flex-1 justify-center whitespace-nowrap !px-3 [&_svg]:shrink-0" onClick={hint}><Lightbulb size={14} aria-hidden /> {cs.tm === 'learn' ? 'Show me' : 'Hint (−8)'}</button>}
+        <button className="chip flex-1 justify-center whitespace-nowrap !px-3 [&_svg]:shrink-0" aria-pressed={coach} onClick={() => useApp.getState().setCoach(!coach)} title="Coach (H)" aria-keyshortcuts="H"><GraduationCap size={14} aria-hidden /> Coach</button>
+        <button className="chip justify-center whitespace-nowrap !px-3 [&_svg]:shrink-0 !border-[#f0c9cc] !text-[#b4232b] hover:!border-[#e59aa0] hover:!bg-[#fff6f6]" onClick={exitCase} title="Stop the procedure"><X size={14} aria-hidden /> Stop</button>
       </div>
       <p className="mt-3 text-[12px] text-ink-2">Wrong actions {p.wrong} · Complications {p.complications}</p>
     </aside>
@@ -160,20 +160,20 @@ export function ToolTray() {
   const glow = (t: ToolId) => p.tool === t && p.held !== t && (cs.tm === 'learn' || p.showGuide);
   const tab = (g: 'cath' | 'open', label: string) => (
     <button role="tab" aria-selected={grp === g} onClick={() => setGrp(g)}
-      className={`chip !h-6 !min-h-0 !px-3 !text-[11px] ${grp === g ? '!bg-ink !text-white' : ''} ${guided && need && groupOf(need) === g && grp !== g ? 'ix-hint' : ''}`}>{label}</button>
+      className={`chip !h-7 !min-h-0 !px-3.5 !text-[12px] ${grp === g ? '!bg-ink !text-white' : ''} ${guided && need && groupOf(need) === g && grp !== g ? 'ix-hint' : ''}`}>{label}</button>
   );
   return (
     <div className={`pointer-events-auto absolute bottom-3 left-[332px] right-[352px] z-20 rounded-[20px] px-2 py-2 ${GLASS}`} role="toolbar" aria-label="Instrument tray">
       <div className="mb-1.5 flex justify-center gap-1" role="tablist" aria-label="Tray section">
         {tab('cath', 'Catheter lab')}{tab('open', 'Surgical')}
-        <button className="chip !h-6 !min-h-0 !px-2.5 !text-[11px] inline-flex items-center gap-1" onClick={() => useApp.getState().openToolCard(p.held ?? p.tool ?? (grp === 'open' ? 'scissors' : 'sheath'))}
+        <button className="chip !h-7 !min-h-0 !px-3 !text-[12px] inline-flex items-center gap-1" onClick={() => useApp.getState().openToolCard(p.held ?? p.tool ?? (grp === 'open' ? 'scissors' : 'sheath'))}
           aria-label="Tool cards: what each instrument is and how it works"><Info size={12} aria-hidden /> Tool cards</button>
       </div>
-      <div className="flex flex-wrap justify-center gap-1">
+      <div className="flex flex-wrap justify-center gap-1.5">
         {TRAY.filter((t) => groupOf(t) === grp).map((t) => (
           <button key={t} title={`${TOOLS[t].name}: ${TOOLS[t].what} ${TOOLS[t].how} (right-click for its card)`} aria-label={TOOLS[t].name} aria-pressed={p.held === t} onClick={() => (p.held === t ? useApp.getState().putBackTool() : useApp.getState().pickTool(t))}
             onContextMenu={(e) => { e.preventDefault(); useApp.getState().openToolCard(t); }}
-            className={`chip ix-pop !h-7 !min-h-0 !px-2 !text-[11.5px] ${glow(t) ? 'ix-hint' : ''}`}>{TOOL_SHORT[t] ?? TOOLS[t].name}</button>
+            className={`chip ix-pop !h-8 !min-h-0 !px-3 !text-[12.5px] ${glow(t) ? 'ix-hint' : ''}`}>{TOOL_SHORT[t] ?? TOOLS[t].name}</button>
         ))}
       </div>
     </div>

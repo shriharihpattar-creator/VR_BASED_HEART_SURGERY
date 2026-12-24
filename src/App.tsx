@@ -1,4 +1,5 @@
-import { Component, Suspense, useEffect, type ReactNode } from 'react';
+import { Component, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { AppBoundary, SceneBoundary, ContextGuard } from './ui/Recover';
 import { ComfortRig, ComfortDOM } from './vr/Comfort';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, PerformanceMonitor } from '@react-three/drei';
@@ -67,6 +68,8 @@ const hasWebGL = (() => { try { const c = document.createElement('canvas'); retu
 
 export default function App() {
   const screen = useApp((s) => s.screen);
+  // a fresh canvas (new WebGL context) when the 3D view fails or the graphics card resets
+  const [gen, setGen] = useState(0); const restart = useCallback(() => setGen((g) => g + 1), []);
   useShortcuts();
   useEffect(() => bus.on((c) => { if (c.type === 'flash') fadeThen(() => {}, c.color, 60); }), []);
 
@@ -74,9 +77,10 @@ export default function App() {
     <MotionConfig reducedMotion="user">
     <div className="relative h-full w-full">
       <div className="absolute inset-0" aria-label="3D heart view">
-        <GLBoundary>{!hasWebGL ? <GLMissing /> : <Canvas camera={{ position: [0.35, 1.15, 1.7], fov: 45, near: 0.005, far: 60 }} dpr={[1, 2]}
+        <GLBoundary>{!hasWebGL ? <GLMissing /> : <SceneBoundary onRestart={restart}><Canvas key={gen} camera={{ position: [0.35, 1.15, 1.7], fov: 45, near: 0.005, far: 60 }} dpr={[1, 2]}
           gl={{ antialias: true, stencil: true, powerPreference: 'high-performance' }}>
           <XR store={xrStore}>
+            <ContextGuard onRestart={restart} />
             <CameraFraming />
             <Perf />
             <IfInSessionMode deny={['immersive-vr', 'immersive-ar']}>
@@ -92,8 +96,9 @@ export default function App() {
             <VRRig />
             <ComfortRig />
           </XR>
-        </Canvas>}</GLBoundary>
+        </Canvas></SceneBoundary>}</GLBoundary>
       </div>
+      <AppBoundary>
       <GlobalBar />
       <ComfortDOM />
       <AnimatePresence>{screen === 'start' && <Landing key="landing" />}</AnimatePresence>
@@ -104,6 +109,7 @@ export default function App() {
       <ProgressSheet />
       <SettingsSheet />
       <Guide />
+      </AppBoundary>
       <div id="fade" className="pointer-events-none fixed inset-0 z-50 opacity-0 transition-opacity duration-200" aria-hidden />
     </div>
     </MotionConfig>
