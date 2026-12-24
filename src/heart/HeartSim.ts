@@ -8,6 +8,7 @@ import { fetchMaybeGz } from '../body/bodyData';
 import type { BeatOutputs } from '../engine/physiology';
 import { flowSpeed, clamp } from '../engine/physiology';
 import { engine } from '../engine/engine';
+import { world } from '../app/world';
 import type { ConditionId } from '../engine/conditions';
 import type { CoronaryInfo, HeartData, MeshInfo } from './types';
 
@@ -66,6 +67,14 @@ vec3 surfBump(vec3 pos, vec3 n, float h, float k){
   vec3 g = (dhdx*r1 + dhdy*r2) / det;
   return normalize(n - k * uS * g);
 }
+// Worley (cellular) distance: 0 at a cell's centre, about 0.9 between cells (fat lobules)
+float cell(vec3 p){ vec3 i = floor(p), f = fract(p); float d = 1.0;
+  for (int z = -1; z <= 1; z++) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec3 g = vec3(float(x), float(y), float(z)); vec3 c = i + g;
+    vec3 r = g + vec3(hash3(c), hash3(c + 19.1), hash3(c + 47.3)) - f; d = min(d, dot(r, r)); }
+  return sqrt(d); }
+// winding lines where a smooth noise crosses 0.5: small vessels on the surface
+float veinLine(vec3 p, float w){ float d = abs(fbm(p) - 0.5); return 1.0 - smoothstep(0.0, max(w, 1.5*fwidth(d)), d); }
 `;
 const GLSL_DEFORM = /* glsl */`
 vec3 deform(vec3 p, float lad){
@@ -195,16 +204,34 @@ export class HeartSim {
           bool isV = reg > 3.5;
           bool right = reg < 0.5 || abs(reg-2.)<0.5 || abs(reg-5.)<0.5 || abs(reg-6.)<0.5 || abs(reg-7.)<0.5;
           float n1 = fbm(vObj*14.0), n2 = vnoise(vObj*60.0), n3 = uDetail > 0.5 ? vnoise(vObj*190.0) : 0.5;
-          // epicardium: dark red-brown muscle under a wet surface, yellow fat along the vessels and grooves
-          // muscle: deep red-brown, mottled, with fine darker capillary speckle (less saturated than raw red)
-          vec3 myo = mix(vec3(0.088,0.016,0.015), vec3(0.165,0.040,0.030), n1) * (0.82+0.3*n2);
-          myo *= 1.0 - 0.18*smoothstep(0.62, 0.9, n3);
-          // fat: lobulated, creamy yellow, irregular margins that thin out over the muscle
-          float lob = vnoise(vObj*48.0); float lob2 = vnoise(vObj*110.0);
-          float fm = smoothstep(0.26, 0.74, fat + 0.75*(n1-0.5) + 0.3*(lob-0.5));
-          vec3 fatC = mix(vec3(0.40,0.25,0.075), vec3(0.68,0.48,0.19), smoothstep(0.25, 0.8, lob*0.7 + lob2*0.3));
-          vec3 cout = mix(myo, fatC, fm);
-          cout = mix(cout, myo*1.15, fm*(1.0-fm)*1.6*smoothstep(0.4, 0.7, n2)); // muscle showing through thin fat at the margins
+          bool hiD = uDetail > 0.5 && gl_FrontFacing && innerS < 0.5;
+          // raw muscle (as on a freshly explanted heart): very dark maroon, almost black-red in the deep parts, mottled,
+          // with fine striations along the oblique epicardial fibres and small vessels raised on the surface
+          vec3 fdir = normalize(uD*0.55 + normalize(cross(uD, vec3(0.0, 0.0, 1.0)))*0.83);
+          float fib = hiD ? vnoise(vObj*230.0 - fdir*dot(vObj, fdir)*214.0) : 0.5;
+          float lump = vnoise(vObj*28.0 + 7.0);
+          vec3 myo = mix(vec3(0.040,0.0035,0.007), vec3(0.17,0.012,0.018), smoothstep(0.15, 0.9, n1));
+          myo = mix(myo, vec3(0.085,0.006,0.02), 0.35*smoothstep(0.55, 0.9, vnoise(vObj*5.0 + 3.1)));
+          myo *= (0.85 + 0.25*n2) * (0.92 + 0.16*fib);
+          float vb = hiD ? veinLine(vObj*6.0, 0.03) * smoothstep(0.5, 0.7, vnoise(vObj*3.0 + 11.0)) : 0.0;
+          float vs = hiD ? veinLine(vObj*27.0 + 5.0, 0.03) * smoothstep(0.35, 0.7, vnoise(vObj*9.0 + 2.0)) : 0.0;
+          myo = mix(myo, vec3(0.20,0.014,0.016), max(0.5*vb, 0.25*vs));     // vessels: slightly redder ridges
+          // epicardial fat and connective tissue: pale pink-cream, thin, glistening, with soft lumps
+          float lob = hiD && fat > 0.02 ? cell(vObj*40.0) : 0.5;
+          float bulge = 1.0 - smoothstep(0.0, 0.8, lob);
+          float fm = smoothstep(0.3, 0.8, fat + 0.75*(n1-0.5) + 0.25*(0.5-lob));
+          vec3 fatC = mix(vec3(0.20,0.05,0.045), vec3(0.50,0.21,0.17), 0.3 + 0.45*bulge + 0.25*n2);
+          vec3 cout = mix(myo, fatC, fm*0.75);
+          // blood: bright red smears, mostly on the paler tissue and around the base, and a thin film running down
+          // the surface in slow rivulets (object space down; the pattern slides)
+          float smear = smoothstep(0.42, 0.72, fbm(vObj*9.0 + 13.0)) * (0.35 + 0.65*fm);
+          cout = mix(cout, vec3(0.42,0.010,0.012)*(0.75 + 0.5*n2), 0.85*smear);
+          float bf = 0.0;
+          if (hiD) {
+            vec3 q = vObj*vec3(15.0, 2.6, 15.0) + vec3(0.0, uTime*0.22, 0.0);
+            bf = smoothstep(0.6, 0.72, 0.7*vnoise(q) + 0.3*vnoise(q*2.3 + 5.0)) * smoothstep(0.3, 0.6, vnoise(vObj*4.0 + 21.0));
+            cout = mix(cout, vec3(0.30,0.008,0.012)*(0.8 + 0.4*n2), 0.8*bf);
+          }
           // endocardium with trabeculae (ridges running along the long axis of the ventricles)
           vec3 tq = vObj - uB; float al = dot(tq, uD); vec3 tp = tq - al*uD;
           float trv = vnoise(vec3(al*9.0, tp.x*70.0 + 3.0*n1, tp.z*70.0 + tp.y*55.0));
@@ -212,14 +239,20 @@ export class HeartSim {
           vec3 cin = vec3(0.26,0.032,0.03)*(0.75+0.35*n1) * mix(0.5, 1.05, trab);
           if (isV) {
             // aorta and pulmonary trunk: pale pinkish-cream adventitia with patches of fat, matte
-            if (reg < 5.5) { cout = mix(vec3(0.60,0.40,0.33), vec3(0.70,0.54,0.34), smoothstep(0.55, 0.8, n1))*(0.9+0.14*n2); cin = vec3(0.66,0.40,0.36)*(0.9+0.15*n2); }
-            else if (reg < 7.5) { cout = vec3(0.12,0.04,0.09)*(0.85+0.3*n1); cin = vec3(0.22,0.06,0.09); }
+            // aorta and pulmonary trunk: pink-ivory wet adventitia, small vessels on it, fat patches at the base
+            if (reg < 5.5) {
+              // aorta and pulmonary trunk: fleshy pink-red wall, mottled, smeared with blood, small vessels on it
+              cout = mix(vec3(0.28,0.045,0.045), vec3(0.58,0.19,0.16), smoothstep(0.3, 0.8, n1))*(0.88+0.2*n2);
+              cout = mix(cout, vec3(0.42,0.010,0.012)*(0.8+0.4*n2), 0.8*smoothstep(0.5, 0.78, fbm(vObj*8.0 + 2.0)));
+              if (uDetail > 0.5 && gl_FrontFacing) cout = mix(cout, vec3(0.30,0.02,0.025), 0.5*veinLine(vObj*30.0 + 9.0, 0.025));
+              cin = cout; }   // these walls are flagged 'inner' in the mesh data; outside and inside get the same wall colour
+            else if (reg < 7.5) { cout = vec3(0.10,0.02,0.05)*(0.85+0.3*n1); cin = vec3(0.22,0.06,0.09); }
             else { cout = vec3(0.19,0.025,0.03)*(0.85+0.3*n1); cin = vec3(0.26,0.04,0.045); }
           }
           vec3 col = mix(cout, cin, innerS);
           col = mix(col, vec3(0.30,0.17,0.15)*(0.85+0.3*n1), pow(max(lad,1e-3),0.6)*step(0.002,lad)*uMI*0.9);
           if (uXray > 0.5 && inner > 0.5) col = right ? vec3(0.10,0.22,0.85) : vec3(0.85,0.09,0.07);
-          if (!gl_FrontFacing) col = isV ? vec3(0.66,0.42,0.36) : vec3(0.30,0.024,0.02)*(0.75+0.4*vnoise(vObj*vec3(40.,170.,40.)));
+          if (!gl_FrontFacing) col = isV ? vec3(0.40,0.10,0.09) : vec3(0.30,0.024,0.02)*(0.75+0.4*vnoise(vObj*vec3(40.,170.,40.)));
           col *= mix(1.0, 0.45, uElec);
           float aoF = gl_FrontFacing ? vAO : 1.0;
           col *= mix(0.55, 1.0, aoF);
@@ -229,18 +262,27 @@ export class HeartSim {
             reflectedLight.indirectDiffuse *= ambientOcclusion;
             reflectedLight.indirectSpecular *= mix(0.3, 1.0, aoF); }`)
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-          material.clearcoat *= isV ? 0.12 : (gl_FrontFacing ? mix(0.4, 1.0, aoF) : 0.0);`)
+          material.clearcoat *= isV ? 0.35 : (gl_FrontFacing ? mix(0.45, 1.0, aoF) : 0.0);
+          material.clearcoatRoughness = mix(0.05 + 0.05*n2, 0.03, max(bf, smear));`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          roughnessFactor = isV ? 0.62 : mix(mix(0.34, 0.26, fm), 0.24, innerS);
+          roughnessFactor = isV ? 0.5 : mix(mix(mix(0.42, 0.34, fm), 0.2, bf), 0.24, innerS);
           if (!gl_FrontFacing) roughnessFactor = 0.62;`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           if (gl_FrontFacing) {
-            float h = 0.55*n2 + 0.22*n3 + fm*(0.9*vnoise(vObj*48.0) + 0.5*vnoise(vObj*110.0));
+            float h = (1.1*lump + 0.55*n2 + 0.22*n3 + 0.2*fib + 1.1*vb + 0.3*vs + fm*(0.9*bulge + 0.3*vnoise(vObj*110.0))) * (1.0 - 0.5*bf) + 0.5*bf;
             if (inner > 0.5 && reg < 1.5) h += 2.2*trab;
-            if (isV) h = 0.10*n3 + 0.28*n2;
+            if (isV) h = 0.9*lump + 0.10*n3 + 0.28*n2;
             normal = surfBump(-vViewPosition, normal, h, inner > 0.5 ? 0.003 : 0.0016);
           }`)
+        .replace('#include <clearcoat_normal_fragment_maps>', `#include <clearcoat_normal_fragment_maps>
+          if (gl_FrontFacing) clearcoatNormal = surfBump(-vViewPosition, clearcoatNormal, 0.7*n1 + 1.0*lump + 0.35*n2 + 0.8*vb + fm*0.6*bulge, 0.0014);`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          // light scattered inside the muscle: a soft red glow, strongest towards the silhouette (cheap subsurface look)
+          if (gl_FrontFacing && (innerS < 0.5 || (isV && reg < 5.5))) {
+            float ndv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+            vec3 scat = isV ? vec3(0.9,0.2,0.15) : mix(vec3(0.95,0.1,0.07), vec3(0.95,0.4,0.3), fm);
+            totalEmissiveRadiance += diffuseColor.rgb * scat * (0.04 + 0.18*pow(1.0 - ndv, 2.5)) * (1.0 - uElec*0.7) * (1.0 - uXray);
+          }
           { float a = dot(vObj-uB, uD); float isVent = smoothstep(-0.03, 0.05, a);
             float actA = length(vObj-uSA)/5.5; float actV = 0.185 + 0.07*clamp(length(vObj-uApexSept)/0.75, 0., 1.);
             float w = uTc - mix(actA, actV, isVent);
@@ -252,6 +294,19 @@ export class HeartSim {
             if (uXray > 0.5 && inner > 0.5) totalEmissiveRadiance += diffuseColor.rgb*0.35; }`);
     };
     mat.customProgramCacheKey = () => 'heart2-' + kind;
+    return mat;
+  }
+
+  /** Blood moving through a coronary vessel: glow (GLSL, may use vLen, uTime, uTc) is added as light from inside. */
+  private flowing<M extends THREE.Material>(mat: M, glow: string): M {
+    const prev = mat.onBeforeCompile.bind(mat);
+    mat.onBeforeCompile = (sh, r) => {
+      prev(sh, r);
+      sh.vertexShader = 'attribute float aLen; varying float vLen;\n' + sh.vertexShader.replace('#include <project_vertex>', 'vLen = aLen;\n#include <project_vertex>');
+      sh.fragmentShader = 'varying float vLen; uniform float uTime, uTc, uElec, uXray;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>\n totalEmissiveRadiance += (${glow}) * (1.0 - uElec) * (1.0 - uXray);`);
+    };
+    mat.customProgramCacheKey = () => 'flow-' + glow;
     return mat;
   }
 
@@ -333,8 +388,11 @@ export class HeartSim {
   }
   private buildCoronary() {
     this.heart.add(this.corGroup);
-    const phys = (color: number, rough: number) => this.patch(new THREE.MeshPhysicalMaterial({ color, roughness: rough, clearcoat: 0.25, clearcoatRoughness: 0.35 }), 'plain');
-    this.matArt = phys(0x9c1812, 0.42); this.matVein = phys(0x4a2048, 0.45); this.matIsch = phys(0x9c1812, 0.42);
+    const phys = (color: number, rough: number, flow: string) => this.flowing(this.patch(new THREE.MeshPhysicalMaterial({ color, roughness: rough, clearcoat: 0.3, clearcoatRoughness: 0.2 }), 'plain'), flow);
+    // arteries: bright red pulses after each beat; veins: a slower dark stream
+    this.matArt = phys(0xa3191d, 0.45, 'vec3(0.32,0.02,0.015) * smoothstep(0.55, 1.0, sin(vLen*55.0 - uTime*9.0)) * (0.35 + 0.65*exp(-max(uTc - 0.17, 0.0)*3.5))');
+    this.matVein = phys(0x5a1428, 0.45, 'vec3(0.16,0.02,0.05) * smoothstep(0.4, 1.0, sin(vLen*40.0 + uTime*4.0))');
+    this.matIsch = phys(0xa3191d, 0.45, 'vec3(0.0)');
     const lad = this.D.coronary.LAD; const cut = Math.floor(lad.p.length / 4);
     const rr = (c: CoronaryInfo) => c.rr ?? c.p.map(() => c.r);
     for (const [k, c] of Object.entries(this.D.coronary)) {
@@ -576,6 +634,7 @@ export class HeartSim {
     const U = this.U;
     const el = U.uElec.value as number; if (el !== this.elecTarget) { const n = el + (this.elecTarget - el) * (1 - Math.exp(-Math.max(dt, 1 / 60) * 6)); U.uElec.value = Math.abs(n - this.elecTarget) < 0.01 ? this.elecTarget : n; }
     U.uTime.value = (U.uTime.value as number) + dt;
+    U.uDetail.value = world.detail === 'low' ? 0 : 1;   // surface detail (veins, fibres, fat lobules, blood film) off on the Quest / Light mode
     U.uTc.value = o.tc; U.uCv.value = o.cv; U.uCa.value = o.ca; U.uQv.value = o.qv; U.uQa.value = o.qa;
     U.uAfib.value = o.afib; U.uVfib.value = o.vfib;
     U.uAmp.value = st.inside ? 0.45 : 1;
@@ -860,6 +919,10 @@ export function varTube(pts: number[][], radii: number[], seg = 8): THREE.Buffer
   for (let j = 0; j < seg; j++) { idx.push(e0, j, (j + 1) % seg); idx.push(e1, (n - 1) * seg + (j + 1) % seg, (n - 1) * seg + j); }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setIndex(idx);
+  // distance along the vessel (heart units), for the blood pulsing through it
+  const len = new Float32Array(n * seg + 2); let acc = 0;
+  for (let i = 0; i < n; i++) { if (i) acc += P[i].distanceTo(P[i - 1]); len.fill(acc, i * seg, (i + 1) * seg); }
+  len[e0] = 0; len[e1] = acc; g.setAttribute('aLen', new THREE.BufferAttribute(len, 1));
   g.computeBoundingSphere(); return g;
 }
 
