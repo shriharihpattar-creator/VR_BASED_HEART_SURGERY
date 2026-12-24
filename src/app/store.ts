@@ -10,6 +10,9 @@ import { OPEN_SURGERY, PROCEDURES, TOOLS, type ToolId } from '../procedures/defs
 import { ProcedureRun, type Effect, type LogItem } from '../procedures/runtime';
 import { SURPRISE_FOR } from '../procedures/surprises';
 import { session } from '../procedures/session';
+import { AssessmentRecorder } from '../assessment/recorder';
+import { assess } from '../assessment/scoring';
+import type { Assessment } from '../assessment/types';
 import { saveAttempt, saveQuiz } from './attempts';
 import { world } from './world';
 import { pickQuestions, questionsForPart, TOPICS, type Question, type QuizTopic } from '../data/quiz';
@@ -33,6 +36,8 @@ export interface CaseState {
   treatment: TreatmentId | null;
   events: LogItem[];
   score?: number; total?: number; solved?: boolean;
+  /** Objective metrics and domain scores for the hands-on part (training feedback, not clinically validated). */
+  assessment?: Assessment;
   /** A surprise complication may happen during the procedure. */
   surprise?: boolean;
 }
@@ -221,7 +226,9 @@ function finishCase() {
     secondsToDiagnosis: cs.direct ? 0 : cs.tDiag, wrongActions: run?.wrong ?? 0, complications: run?.complications ?? 0, solved,
   });
   const events = [...cs.events, ...(run?.log ?? []).map((l) => ({ ...l, t: l.t + session.offset }))].sort((a, b) => a.t - b.t);
-  useApp.setState({ cs: { ...cs, stage: 'done', score, total, solved, events }, sheet: 'debrief' });
+  const assessment = run && session.rec ? assess(session.rec.finish(run)) : undefined;
+  session.rec = null;
+  useApp.setState({ cs: { ...cs, stage: 'done', score, total, solved, events, assessment }, sheet: 'debrief' });
   st.setMsg(solved ? `Done. Score ${score}/100` : `Case over. Score ${score}/100`, solved ? TREATMENT_WHY[cs.treatment!] : `The patient had ${lc(CONDITIONS[cs.k].name)}. ${TREATMENT_WHY[CASES[cs.k].treat]}`);
   void saveAttempt({
     date: new Date().toISOString(), mode: cs.tm, condition: cs.k, conditionName: CONDITIONS[cs.k].name,
@@ -229,6 +236,7 @@ function finishCase() {
     treatment: TREATMENTS.find(([t]) => t === cs.treatment)?.[1] ?? '', treatmentCorrect: cs.wrongT === 0 && !!cs.treatment && TREATMENT_FOR[cs.treatment] === cs.k,
     wrongDiagnoses: cs.wrongD, wrongTreatments: cs.wrongT, wrongActions: run?.wrong ?? 0, complications: run?.complications ?? 0,
     hints: cs.hints + (run?.hints ?? 0), secondsToDiagnosis: Math.round(cs.tDiag), totalSeconds: Math.round(total), solved, score,
+    procedure: run?.id, assessment,
   });
 }
 
@@ -236,6 +244,7 @@ function startProcedure(id: TreatmentId) {
   const st = useApp.getState(); const cs = st.cs; const geo = session.geo; if (!cs || !geo) return;
   session.offset = caseSeconds(cs); guideFor = -1;
   session.run = new ProcedureRun(id, geo, onEffect, { fluid: engine.ov.fluid, surprise: cs.surprise ? SURPRISE_FOR[id] : undefined });
+  session.rec = new AssessmentRecorder(session.run);
   useApp.setState({ cs: { ...cs, stage: 'proc', treatment: id } });
   if (st.inside) bus.emit({ type: 'outside' });
   // catheters are watched through the X-ray view; open-chest and external tools on the closed heart
@@ -333,7 +342,7 @@ export const useApp = create<AppState>((set, get) => ({
   toggleSound: () => { const on = !get().sound; if (on) heartAudio.enable(); else heartAudio.disable(); set({ sound: on }); },
   setCond: (c) => {
     engine.miLevel = 1;
-    session.run = null;
+    session.run = null; session.rec = null;
     if (world.sim) world.sim.openPlane = null;
     set({ cond: c, treated: false, fxStent: 0, clotGone: false, stroke: false, proc: null });
     resetOverlays(c);
@@ -418,7 +427,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (!right) set({ cs: { ...cs, wrongT: cs.wrongT + 1 } });
     startProcedure(id);
   },
-  exitCase: () => { session.run = null; set({ mode: 'explore', cs: null, proc: null, sheet: null }); get().setCond('normal'); },
+  exitCase: () => { session.run = null; session.rec = null; set({ mode: 'explore', cs: null, proc: null, sheet: null }); get().setCond('normal'); },
   // a sheet and the welcome guide never stack: opening a sheet puts the guide away (it comes back on a later visit)
   setSheet: (sheet) => set(sheet && get().guide !== null ? { sheet, guide: null } : { sheet }),
   setQuality: (quality) => { set({ quality }); try { localStorage.setItem('cv.quality', quality); } catch { /* storage blocked */ } },

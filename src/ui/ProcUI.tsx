@@ -8,7 +8,9 @@ import { session } from '../procedures/session';
 import { OPEN_SURGERY, TOOLS, lower, TRAY, type ToolId } from '../procedures/defs';
 import { imaging } from '../procedures/Imaging';
 import { CONDITIONS, TREATMENT_FOR, TREATMENT_WHY, TREATMENTS, CASES, DIAGNOSES } from '../engine/conditions';
-import { downloadCSV, listAttempts, type Attempt } from '../app/attempts';
+import { downloadCSV, downloadJSON, listAttempts, type Attempt } from '../app/attempts';
+import type { Assessment } from '../assessment/types';
+import { METRIC_SOURCES } from '../assessment/types';
 import { RECOGNISE_S, RESCUE_S } from '../procedures/surprises';
 
 const TOOL_SHORT: Partial<Record<ToolId, string>> = { needle: 'Drain needle', pacingWire: 'Pacing wire', transseptal: 'Transseptal', leadless: 'Leadless pacer', pads: 'Pads', paddles: 'Paddles', stent: 'Stent', tavr: 'TAVR valve', occluder: 'Occluder', needleHolder: 'Needle holder', prosthesis: 'Surgical valve', ring: 'Mitral ring', watchman: 'Watchman plug', pfa: 'PFA catheter' };
@@ -314,6 +316,7 @@ export function Debrief() {
               </p>
             </section>
           )}
+          {cs.assessment && <AssessmentPanel a={cs.assessment} />}
           <section className="mt-6">
             <h3 className="mb-2 text-[12px] font-semibold text-ink-2">Timeline</h3>
             <ol className="max-h-[260px] overflow-y-auto rounded-card border border-line">
@@ -332,6 +335,7 @@ export function Debrief() {
             {cs.direct ? <button className="pill pill-quiet" onClick={() => useApp.getState().practise(cs.treatment ?? CASES[cs.k].treat, { surprise: cs.surprise })}>Try again</button>
               : <button className="pill pill-quiet" onClick={() => useApp.getState().startCase(cs.tm, cs.k)}>Same case again</button>}
             <button className="pill pill-quiet inline-flex items-center gap-2" onClick={() => void downloadCSV()}><Download size={16} aria-hidden /> Export attempts (CSV)</button>
+            <button className="pill pill-quiet inline-flex items-center gap-2" onClick={() => void downloadJSON()}><Download size={16} aria-hidden /> Export with step metrics (JSON)</button>
             <button className="pill pill-quiet" onClick={() => useApp.getState().exitCase()}>Exit training</button>
           </div>
         </Sheet>
@@ -339,3 +343,62 @@ export function Debrief() {
     </AnimatePresence>
   );
 }
+
+const EV_COLOR: Record<string, string> = { wrong: '#ff9f0a', complication: '#ff3b30' };
+const fmtS = (t: number) => `${Math.floor(t / 60)}:${String(Math.round(t % 60)).padStart(2, '0')}`;
+
+/** Objective procedure assessment: domain scores, feedback, an error timeline and per-step numbers. */
+function AssessmentPanel({ a }: { a: Assessment }) {
+  const T = Math.max(1, a.totals.seconds);
+  const marks = a.events.filter((e) => e.kind === 'wrong' || e.kind === 'complication');
+  return (
+    <section className="mt-5 rounded-card border border-line p-4" aria-label="Procedure assessment">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-[16px] font-semibold">Procedure assessment <span className="text-ink-2 font-normal">· {a.overall}/5</span></h3>
+        <p className="text-[12px] text-ink-2">{a.version} · steps {a.procedureVersion}</p>
+      </div>
+      <p className="mt-1 text-[13px] font-semibold text-[#b25000]" data-testid="assessment-label">{a.label}</p>
+      <ul className="mt-3 space-y-2" aria-label="Domain scores">
+        {a.domains.map((d) => (
+          <li key={d.id} className="grid grid-cols-[150px_1fr_34px] items-center gap-3 text-[14px]">
+            <span>{d.name}</span>
+            <span className="relative h-2 rounded-full bg-raised" title={d.basis}>
+              {d.score != null && <span className="absolute inset-y-0 left-0 rounded-full bg-[#15171b]" style={{ width: `${(d.score / 5) * 100}%` }} />}
+            </span>
+            <span className="text-right font-semibold tabular-nums">{d.score ?? '–'}</span>
+            <span className="col-span-3 -mt-1 text-[12px] text-ink-2">{d.basis}</span>
+          </li>
+        ))}
+      </ul>
+      <ul className="mt-4 list-disc space-y-1 pl-5 text-[14px] text-ink-strong" aria-label="Feedback">
+        {a.feedback.map((f, i) => <li key={i}>{f}</li>)}
+      </ul>
+      <div className="mt-4">
+        <p className="text-[12px] font-semibold text-ink-2">Errors and complications over the procedure ({fmtS(T)})</p>
+        <div className="relative mt-2 h-6 rounded-md bg-raised" role="img" aria-label={`${marks.length} errors or complications`}>
+          {a.steps.map((st) => <span key={`s${st.index}-${st.start}`} className="absolute inset-y-1 w-px bg-line" style={{ left: `${(st.start / T) * 100}%` }} />)}
+          {marks.map((e, i) => <span key={i} title={`${fmtS(e.t)} ${e.text}`} className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-white" style={{ left: `${Math.min(100, (e.t / T) * 100)}%`, background: EV_COLOR[e.kind] }} />)}
+        </div>
+        <p className="mt-1 flex gap-4 text-[12px] text-ink-2"><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#ff9f0a]" />wrong action</span><span><i className="mr-1 inline-block h-2 w-2 rounded-full bg-[#ff3b30]" />complication</span><span>lines: step starts</span></p>
+      </div>
+      <details className="mt-4">
+        <summary className="cursor-pointer text-[13px] font-semibold">Step by step ({a.steps.length} steps)</summary>
+        <div className="mt-2 max-h-[240px] overflow-auto">
+          <table className="w-full text-left text-[12px] tabular-nums">
+            <thead className="text-ink-2"><tr><th className="py-1 pr-2 font-semibold">Step</th><th className="pr-2">Time</th><th className="pr-2">Tip travel</th><th className="pr-2">Peak force</th><th className="pr-2">Pauses</th><th>Errors</th></tr></thead>
+            <tbody>
+              {a.steps.map((st) => (
+                <tr key={`${st.index}-${st.start}`} className="border-t border-line">
+                  <td className="py-1 pr-2">{st.label}</td><td className="pr-2">{st.seconds.toFixed(1)} s</td><td className="pr-2">{st.pathMm ? `${Math.round(st.pathMm)} mm` : '–'}</td>
+                  <td className="pr-2">{st.peakForce ? `${Math.round(st.peakForce * 100)}%` : '–'}</td><td className="pr-2">{st.hesitations || '–'}</td><td>{st.wrong + st.complications || '–'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-2 text-[12px] text-ink-2">Force is the simulator's wall-force model ({METRIC_SOURCES.peakForce}), not a measured force. Times, distances and counts are {METRIC_SOURCES.seconds} from your input in the virtual scene. Nothing here is {'hardware-measured or clinically validated'}.</p>
+      </details>
+    </section>
+  );
+}
+

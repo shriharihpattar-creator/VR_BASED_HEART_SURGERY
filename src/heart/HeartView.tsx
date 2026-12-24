@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { listAttempts, saveAttempt, toCSV } from '../app/attempts';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { HeartSim, loadHeart, type SimInputs } from './HeartSim';
@@ -83,7 +84,7 @@ export function HeartView() {
     if (!sim) return;
     scene.add(sim.world);
     (window as unknown as { __RC?: unknown }).__RC = THREE.Raycaster;
-    (window as unknown as { __sim?: unknown }).__sim = { sim, engine, useApp, bus, world, xr: xrStore, vrOrigin, scene, session, proc: procRef.current, gl,
+    (window as unknown as { __sim?: unknown }).__sim = { sim, engine, useApp, bus, world, xr: xrStore, vrOrigin, scene, session, proc: procRef.current, gl, attempts: { listAttempts, saveAttempt, toCSV },
       defs: { tools: Object.fromEntries(Object.entries(TOOLS).map(([k, v]) => [k, v.name])), procNames: Object.fromEntries(Object.entries(PROCEDURES).map(([k, v]) => [k, v.name])) },
       project: (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(camera); const r = gl.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; } };
     // compile every view's shaders while the page is idle, so switching views later never stalls
@@ -291,6 +292,7 @@ export function HeartView() {
       if (dir) run.move(Math.sign(dir), dt * (inp.dir ? 1 : Math.min(1, Math.abs(stick) * 1.2)), inp.slow || (!inp.dir && Math.abs(stick) < 0.6));
       if (inp.turn) run.rotate(inp.turn * 50 * dt);
       run.update(dt);
+      session.rec?.sample(run);
       syncAcc.current += dt;
       if (syncAcc.current > 0.08 || run.done) { syncAcc.current = 0; st.syncProc(); }
     }

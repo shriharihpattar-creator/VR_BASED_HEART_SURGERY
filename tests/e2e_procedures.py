@@ -108,6 +108,10 @@ async def run_proc(pg, proc, outdir, log):
     deb = await pg.get_by_role('dialog', name='Debrief').count()
     sx = await pg.evaluate('(() => { const r = window.__sim.session.run; return r && r.sx ? { recognised: r.sx.recognised != null, rescued: r.sx.rescued != null } : null; })()')
     res = dict(proc=('drill:' if drill else '') + proc, done=s['done'], wrong=s['wrong'], complications=s['comp'], debrief=deb > 0, seconds=round(time.time() - t0), **({'surprise': sx} if drill else {}))
+    # the objective assessment: shown with its label, saved with the attempt
+    res['assessment'] = await pg.evaluate('''(async () => { const a = window.__sim.useApp.getState().cs && window.__sim.useApp.getState().cs.assessment;
+      const shown = !!document.querySelector('[data-testid=assessment-label]');
+      return a ? { overall: a.overall, domains: a.domains.map(d => d.score), steps: a.steps.length, pathMm: a.totals.pathMm, label: a.label, shown } : null; })()''')
     log(json.dumps(res))
     if deb:  # the debrief's own close button must work (it sits over the 3D view)
         await pg.get_by_role('dialog', name='Debrief').get_by_role('button', name='Close').click(); await pg.wait_for_timeout(800)
@@ -130,7 +134,7 @@ async def main(outdir, procs):
         out = []
         for proc in procs: out.append(await run_proc(pg, proc, outdir, lambda m: print(m, flush=True)))
         print('page errors:', errs[:10] or 'none', flush=True)
-        ok = all(r['done'] and r['debrief'] and r['wrong'] == 0 and r['complications'] == 0 and (not r['proc'].startswith('drill:') or (r.get('surprise') or {}).get('rescued')) for r in out) and not errs
+        ok = all(r['done'] and r['debrief'] and (r.get('assessment') or {}).get('shown') and (r.get('assessment') or {}).get('label') == 'Training feedback, not clinically validated.' and r['wrong'] == 0 and r['complications'] == 0 and (not r['proc'].startswith('drill:') or (r.get('surprise') or {}).get('rescued')) for r in out) and not errs
         print('ALL PASS' if ok else 'FAILURES', flush=True)
         await b.close()
 

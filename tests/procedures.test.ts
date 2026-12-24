@@ -1,46 +1,12 @@
 // Every treatment can be completed end to end on the real heart geometry, and each tool-caused
 // complication appears when the tool is misused and can be recovered from.
-import { readFileSync } from 'node:fs';
-import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { buildGeometry, type ProcGeometry } from '../src/procedures/geometry';
 import { PROCEDURES } from '../src/procedures/defs';
 import { ProcedureRun, type Effect } from '../src/procedures/runtime';
 import { SURPRISES, SURPRISE_FOR } from '../src/procedures/surprises';
 import { CASES, TREATMENTS, type TreatmentId } from '../src/engine/conditions';
 
-function loadGeo(): ProcGeometry {
-  const D = JSON.parse(readFileSync('public/models/heart_data.json', 'utf8'));
-  let raw = readFileSync('public/models/heart_mesh.bin');
-  if (raw[0] === 0x1f && raw[1] === 0x8b) raw = gunzipSync(raw);
-  const buf = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
-  const info = D.mesh.normal; const [pv, pn, pa] = info.parts;
-  return buildGeometry(D, { pos: new Float32Array(buf, pv[0], info.nv * 3), nrm: new Int8Array(buf, pn[0], info.nv * 3), attr: new Uint8Array(buf, pa[0], info.nv * 4) });
-}
-const geo = loadGeo();
-const dt = 1 / 60;
-
-/** A careful student: right tool, steers to each mark, holds for the right time, picks the right answers. */
-function solve(run: ProcedureRun, maxSteps = 40000) {
-  let n = 0;
-  while (!run.done && n++ < maxSteps) {
-    const s = run.step!;
-    if (s.tool && run.tool !== s.tool) run.pickTool(s.tool);
-    if (s.kind === 'target') { run.clickTarget(s.target); continue; }
-    if (s.kind === 'choice') { run.choose(s.options.find((o) => o.ok)!.id); continue; }
-    if (s.kind === 'points') { const next = s.pts.find((p) => !run.d.open.marks[p]); if (next) run.clickTarget(next); continue; }
-    if (s.kind === 'rotate') { const a = run.d.clip.angle; if (Math.abs(a) > s.tol * 0.5) run.rotate(-Math.sign(a) * Math.min(4, Math.abs(a))); else run.press(); continue; }
-    if (s.kind === 'reach') { run.move(1, dt); run.update(dt); continue; }
-    const ti = run.ctx(s) ? run.tipInfo() : null;
-    if (ti && ti.offMm != null && Math.abs(ti.offMm) > 0.8) { run.move(-Math.sign(ti.offMm), dt, Math.abs(ti.offMm) < 4); run.update(dt); continue; }
-    if (s.kind === 'place') { run.update(dt); continue; }
-    if (s.kind === 'press') { run.press(); continue; }
-    if (s.kind !== 'hold') continue;
-    if (!run.holding) run.holdStart();
-    for (let k = 0; k < Math.ceil((s.seconds + 0.05) / dt) && run.step === s; k++) run.update(dt);
-    if (run.step === s) run.holdEnd();
-  }
-}
+import { geo, dt, solve } from './helpers';
 const newRun = (id: TreatmentId, fx: Effect[] = [], fluid = 0) => new ProcedureRun(id, geo, (e) => fx.push(e), { fluid });
 
 describe('procedure geometry', () => {
