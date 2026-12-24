@@ -21,12 +21,12 @@ export function Lab() {
   // the body view sits in a dark studio (as anatomy figures are usually shown), the heart in the bright lab
   const studio = useMemo(() => {
     const c = document.createElement('canvas'); c.width = 64; c.height = 64; const g = c.getContext('2d')!;
-    const gr = g.createRadialGradient(32, 26, 2, 32, 32, 46); gr.addColorStop(0, '#74777c'); gr.addColorStop(0.55, '#5a5d62'); gr.addColorStop(1, '#3a3c40');
+    const gr = g.createRadialGradient(32, 26, 2, 32, 32, 46); gr.addColorStop(0, '#f3f5f8'); gr.addColorStop(0.55, '#e4e8ee'); gr.addColorStop(1, '#ccd3dc');
     g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
   }, []);
   useEffect(() => {
-    scene.environmentIntensity = inside ? 0.25 : space === 'body' ? 0.24 : 0.4;
+    scene.environmentIntensity = inside ? 0.25 : space === 'body' ? 0.5 : 0.4;
     scene.background = inside ? new THREE.Color('#140608') : space === 'body' ? studio : new THREE.Color('#f5f5f7');
   }, [inside, scene, space, studio]);
 
@@ -50,7 +50,7 @@ export function Lab() {
 
   return (
     <group visible={!inside}>
-      <hemisphereLight args={['#ffffff', '#cfc4bf', space === 'body' ? 0.12 : 0.35]} />
+      <hemisphereLight args={['#ffffff', '#cfc4bf', space === 'body' ? 0.5 : 0.35]} />
       <directionalLight position={[-1.2, 3, 2.2]} intensity={2.8} color="#fff2e6" />
       <directionalLight position={[2.4, 1.2, 0.4]} intensity={0.7} color="#ffe9e0" />
       <directionalLight position={[0.5, 2.0, -3]} intensity={1.6} color="#e6eeff" />

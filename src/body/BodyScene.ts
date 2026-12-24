@@ -55,9 +55,10 @@ function anatomyMaterial(kind: string, shared: U): THREE.MeshStandardMaterial {
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, shared, local);
     const mus = kind === 'muscle';
-    sh.vertexShader = 'attribute float aPart; uniform float uSel; varying float vSel; varying vec3 vObjP;' + (mus ? ' attribute float aBulk; attribute vec3 aFib; attribute float aAO; attribute float aEnd; attribute float aAbs; varying float vBulk; varying vec3 vFib; varying float vAO; varying float vEnd; varying float vAbs;' : '') + '\n' + sh.vertexShader
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSel = abs(aPart - uSel) < 0.5 ? 1.0 : 0.0; vObjP = position;' + (mus ? ' transformed += objectNormal * aBulk * (1.0 - aEnd); vBulk = aBulk; vFib = aFib; vAO = aAO; vEnd = aEnd; vAbs = aAbs;' : ''));
-    sh.fragmentShader = 'uniform float uFade, uSee, uCapY, uFace, uHeadY; varying float vSel; varying vec3 vObjP;' + (mus ? ' varying float vBulk; varying vec3 vFib; varying float vAO; varying float vEnd; varying float vAbs; float fibH = 0.5;' : '') + '\n' + sh.fragmentShader
+    sh.vertexShader = 'attribute float aPart; uniform float uSel; varying float vSel; varying vec3 vObjP;' + (mus ? ' attribute float aBulk; attribute vec3 aFib; attribute float aAO; attribute float aEnd; attribute float aAbs; attribute float aCut; varying float vCut; varying float vBulk; varying vec3 vFib; varying float vAO; varying float vEnd; varying float vAbs;' : '') + '\n' + sh.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSel = abs(aPart - uSel) < 0.5 ? 1.0 : 0.0; vObjP = position;' + (mus ? ' transformed += objectNormal * aBulk * (1.0 - aEnd); vBulk = aBulk; vFib = aFib; vAO = aAO; vEnd = aEnd; vAbs = aAbs; vCut = aCut;' : ''));
+    sh.fragmentShader = 'uniform float uFade, uSee, uCapY, uFace, uHeadY; varying float vSel; varying vec3 vObjP;' + (mus ? ' varying float vBulk; varying vec3 vFib; varying float vAO; varying float vEnd; varying float vAbs; varying float vCut; uniform float uAtlas; float fibH = 0.5;' : '') + '\n' + sh.fragmentShader
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>' + (mus ? '\n if (uAtlas > 0.5 && vCut > 0.5) discard;' : ''))
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${kind === 'muscle' ? `{ vec3 f = normalize(vFib); vec3 q = vObjP*260.0 - f*dot(vObjP, f)*250.0;
           vec3 i = floor(q), u = fract(q); u = u*u*(3.0-2.0*u);
@@ -72,12 +73,12 @@ function anatomyMaterial(kind: string, shared: U): THREE.MeshStandardMaterial {
             for (int b = 0; b < 3; b++) band = max(band, 1.0 - smoothstep(0.004, 0.016, abs(t - (0.56 + 0.15 * float(b)) + 0.035 * xx * xx - 0.01 * xx)));
             band *= smoothstep(1.0, 0.75, abs(xx));
             band = max(band, 1.0 - smoothstep(0.003, 0.009, abs(vObjP.x)));     // linea alba down the middle
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.46, 0.22, 0.17), 0.55 * band); fibH -= 2.2 * band; }
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.80, 0.74), 0.7 * band); fibH -= 2.2 * band; }
           diffuseColor.rgb *= (0.88 + 0.2*n) * (1.0 - 0.4*line);
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.70, 0.55) * (0.92 + 0.12*n), smoothstep(0.15, 0.85, vEnd));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.84, 0.78) * (0.92 + 0.12*n), smoothstep(0.15, 0.85, vEnd));
           float ndv = abs(dot(normalize(vNormal), normalize(vViewPosition)));
-          diffuseColor.rgb *= mix(0.3, 1.0, smoothstep(0.05, 0.7, ndv));
-          diffuseColor.rgb *= mix(0.22, 1.0, smoothstep(0.1, 0.75, vAO));
+          diffuseColor.rgb *= mix(0.55, 1.0, smoothstep(0.05, 0.7, ndv));
+          diffuseColor.rgb *= mix(0.4, 1.0, smoothstep(0.1, 0.75, vAO));
           // see-through view (all systems at once): pale pink, mostly clear, denser towards the outline
           if (uSee > 0.5) { float fr = pow(1.0 - ndv, 2.0); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.32, 0.28), 0.45); diffuseColor.a *= 0.05 + 0.5*fr; } }`
         : `{ vec3 q = vObjP * 420.0; float g = fract(sin(dot(floor(q), vec3(12.9898, 78.233, 37.719))) * 43758.5453); diffuseColor.rgb *= 0.93 + 0.1 * g; }`}
@@ -397,7 +398,7 @@ export class BodyScene {
   readonly idx: BodyIndex;
   readonly layers: Partial<Record<string, THREE.Mesh>> = {};
   vessels: VesselSystem | null = null;
-  private shared = { uFade: { value: 1 }, uSee: { value: 0 }, uCapY: { value: 99 }, uFace: { value: 0 }, uHeadOnly: { value: 0 }, uHeadY: { value: 1.47 } };
+  private shared = { uFade: { value: 1 }, uSee: { value: 0 }, uCapY: { value: 99 }, uFace: { value: 0 }, uHeadOnly: { value: 0 }, uHeadY: { value: 1.47 }, uAtlas: { value: 0 } };
   private see = false;
   private loading = new Map<string, Promise<void>>();
   private base: string;
@@ -453,7 +454,7 @@ export class BodyScene {
       if (info.kind === 'organ') return organColour(p.n);
       if (info.kind === 'bone') return new THREE.Color(/tooth|teeth/i.test(p.n) ? 0xf4efe4 : /cartilage/i.test(p.n) ? 0xc99a8e : 0xe6dac2).offsetHSL(0, 0, ((i * 37) % 7 - 3) * 0.004);
       if (info.kind === 'brain') return new THREE.Color(0xe0b3a8).offsetHSL(0, 0, ((i * 13) % 5 - 2) * 0.01);
-      if (info.kind === 'muscle') return new THREE.Color(/tendon|aponeuros|retinacul|fascia|ligament|linea alba|iliotibial|galea|epicranial/i.test(p.n) ? 0xe0cfb0 : 0x92271f).offsetHSL(((i * 17) % 5 - 2) * 0.006, ((i * 11) % 3 - 1) * 0.03, ((i * 29) % 7 - 3) * 0.022);
+      if (info.kind === 'muscle') return new THREE.Color(/tendon|aponeuros|retinacul|fascia|ligament|linea alba|iliotibial|galea|epicranial/i.test(p.n) ? 0xf2ebe2 : 0xc85c58).offsetHSL(((i * 17) % 5 - 2) * 0.006, ((i * 11) % 3 - 1) * 0.03, ((i * 29) % 7 - 3) * 0.022);
       return new THREE.Color(0xf0c8b4);
     });
     for (let v = 0; v < info.nv; v++) { const c = pc[part.getX(v)] ?? pc[0]; col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b; }
@@ -495,6 +496,14 @@ export class BodyScene {
       for (let v = 0; v < info.nv; v++) { const x = Math.abs(P.getX(v)), y = P.getY(v);
         if (zn && y >= y0 && y <= y1 && x <= xm && P.getZ(v) > zMid - 0.004) abs[v] = 1 + (y - y0) / Math.max(1e-6, y1 - y0); }
       g.setAttribute('aAbs', new THREE.BufferAttribute(abs, 1));
+      const yUmb = y0 + 0.42 * (y1 - y0), ribs = info.partsInfo.map((p) => /intercostal muscles|serratus anterior|transversus thoracis/i.test(p.n)),
+        wall = info.partsInfo.map((p) => /abdominal oblique|transversus abdominis/i.test(p.n)), front = info.partsInfo.map((p) => /rectus abdominis|pyramidalis|abdominal oblique|transversus abdominis/i.test(p.n));
+      const cut = new Float32Array(info.nv);
+      for (let v = 0; v < info.nv; v++) { const i = part.getX(v), x = Math.abs(P.getX(v)), y = P.getY(v), z = P.getZ(v);
+        if (ribs[i] && z > zMid - 0.07) cut[v] = 1;                                                    // ribs between the chest and the abs
+        else if (wall[i] && y > yUmb && z > zMid - 0.06) cut[v] = 1;                                   // the flank over the lower ribs
+        else if (front[i] && y < yUmb + 0.01 && y > y0 + 0.04 && x < xm * 1.15 && z > zMid - 0.05) cut[v] = 1; }   // the lower abdomen, onto the intestines
+      g.setAttribute('aCut', new THREE.BufferAttribute(cut, 1));
       const fa = new Float32Array(info.nv * 3); for (let v = 0; v < info.nv; v++) { const i = part.getX(v); fa[v * 3] = axes[i * 3]; fa[v * 3 + 1] = axes[i * 3 + 1]; fa[v * 3 + 2] = axes[i * 3 + 2]; }
       g.setAttribute('aFib', new THREE.BufferAttribute(fa, 3));
     }
@@ -535,7 +544,8 @@ export class BodyScene {
     }
     this.shared.uFace.value = L.skin ? 1 : 0;
     this.shared.uHeadOnly.value = L.skin && L.muscles && !this.see ? 1 : 0;   // the muscle figure gets a real face
-    this.shared.uHeadY.value = this.shared.uHeadOnly.value > 0.5 ? 1.497 : 1.47;   // there, the neck keeps its muscles
+    this.shared.uHeadY.value = this.shared.uHeadOnly.value > 0.5 ? 1.497 : 1.47;
+    this.shared.uAtlas.value = L.muscles && L.organs && !this.see ? 1 : 0;   // atlas cut-away (ribs and intestines show)   // there, the neck keeps its muscles
     this.vessels?.setFaceCut(L.skin, this.see ? this.shared.uCapY.value : 99, this.shared.uHeadY.value);
     if (this.vessels) {
       this.vessels.meshes.art.visible = L.arteries; this.vessels.meshes.ven.visible = L.veins;
