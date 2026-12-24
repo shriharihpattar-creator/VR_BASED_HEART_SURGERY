@@ -149,11 +149,11 @@ export function Landing() {
   const vr = useVRSupport();
   const reduce = useReducedMotion();
   const hr = useApp((s) => s.hr);
-  const [step, setStep] = useState(0);
   const seen = useRef({ hero: true, preview: false });
 
   // lift the real heart out of the body as the page opens
   useEffect(() => {
+    pv.step = 0; pv.visible = false;
     useApp.setState({ view: { ...CLEAN }, landingCovered: false, landingSection: 'top' });
     world.landingR = 1.05;
     ref.current?.focus({ preventScroll: true });
@@ -168,8 +168,9 @@ export function Landing() {
       const { hero: h, preview: p } = seen.current;
       useApp.setState({ landingCovered: !h && !p });
       world.landingR = p && !h ? 1.2 : 1.05;
+      pv.visible = p;
       if (useApp.getState().screen !== 'start') return;
-      useApp.setState({ view: p ? { ...CLEAN, ...STEPS[stepRef.current].view } : { ...CLEAN } });
+      useApp.setState({ view: p ? { ...CLEAN, ...STEPS[pv.step].view } : { ...CLEAN } });
     };
     const io = new IntersectionObserver((es) => {
       for (const e of es) { if (e.target === hero.current) seen.current.hero = e.isIntersecting; if (e.target === preview.current) seen.current.preview = e.isIntersecting; }
@@ -181,22 +182,9 @@ export function Landing() {
     return () => { io.disconnect(); sec.disconnect(); };
   }, []);
 
-  // the preview: one view per stretch of scroll, shown on the live heart
-  const stepRef = useRef(0);
-  const { scrollYProgress: pp } = useScroll({ container: ref, target: preview, offset: ['start start', 'end end'] });
-  useMotionValueEvent(pp, 'change', (v) => { const i = Math.min(STEPS.length - 1, Math.max(0, Math.floor(v * STEPS.length * 0.999))); if (i !== stepRef.current) { stepRef.current = i; setStep(i); } });
-  useEffect(() => {
-    if (!seen.current.preview || useApp.getState().screen !== 'start') return;
-    useApp.setState({ view: { ...CLEAN, ...STEPS[step].view } });
-  }, [step]);
   const { scrollYProgress: hp } = useScroll({ container: ref, target: hero, offset: ['start start', 'end start'] });
   const heroY = useTransform(hp, [0, 1], [0, -90]);
   const heroO = useTransform(hp, [0, 0.7], [1, 0]);
-  const toStep = (i: number) => {
-    const el = ref.current, pv = preview.current; if (!el || !pv) return;
-    const top = el.scrollTop + pv.getBoundingClientRect().top - el.getBoundingClientRect().top;
-    el.scrollTo({ top: top + (pv.offsetHeight - el.clientHeight) * ((i + 0.5) / STEPS.length), behavior: reduce ? 'auto' : 'smooth' });
-  };
 
   return (
     <motion.div id="landing" ref={ref} tabIndex={-1} aria-label="CARDIOVERSE: Immersive VR heart surgery simulator"
@@ -265,49 +253,7 @@ export function Landing() {
           </section>
 
           {/* ---------------------------------------------------- live preview, over the live heart */}
-          <section id="simulation" ref={preview} className="relative h-[380vh]" aria-label="Simulation preview">
-            <div className="sticky top-0 flex h-[100svh] items-end pb-6 pt-14 md:items-center md:pb-0">
-              <div className="mx-auto grid w-full max-w-[1240px] gap-8 px-5 md:grid-cols-[420px_1fr] md:px-8">
-                <div className="lp-glass rounded-[28px] p-5 md:p-8">
-                  <p className="lp-eyebrow">Live simulation preview</p>
-                  <h2 className="mt-3 text-[26px] font-semibold leading-[1.08] tracking-[-0.03em] md:text-[36px]">The real simulator, running behind this page.</h2>
-                  <ol className="mt-5 space-y-1">
-                    {STEPS.map((s, i) => (
-                      <li key={s.key}>
-                        <button onClick={() => toStep(i)} aria-current={i === step ? 'step' : undefined}
-                          className={`w-full rounded-2xl px-3 py-2.5 text-left transition-colors duration-500 md:px-4 md:py-3 ${i === step ? 'bg-white shadow-[0_1px_2px_rgba(16,18,22,.06)]' : 'hover:bg-white/60'}`}>
-                          <span className="flex items-center gap-3">
-                            <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] transition-all duration-500 ${i === step ? 'lp-metal' : 'bg-[#eef0f2]'}`}><s.icon size={15} aria-hidden /></span>
-                            <span className={`text-[16px] font-semibold transition-colors duration-500 ${i === step ? 'text-[#15171b]' : 'text-[#8b9099]'}`}>{s.t}</span>
-                          </span>
-                          <AnimatePresence initial={false}>
-                            {i === step && (
-                              <motion.p initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.45, ease: EASE }}
-                                className="overflow-hidden pl-11 pt-1.5 text-[14px] leading-snug text-[#5d626b]">{s.d}</motion.p>
-                            )}
-                          </AnimatePresence>
-                        </button>
-                      </li>
-                    ))}
-                  </ol>
-                  <div className="mt-5 flex flex-wrap items-center gap-3">
-                    <button className="lp-btn !min-h-10 !px-5 !text-[14px]" onClick={go.keepView}>Open this view <ArrowUpRight size={15} aria-hidden /></button>
-                    <span className="text-[12px] text-[#8b9099]">Scroll to change the view</span>
-                  </div>
-                </div>
-                <div className="relative hidden md:block">
-                  <div className="lp-glass absolute bottom-0 right-0 w-[290px] rounded-2xl p-4">
-                    <p className="text-[12px] font-semibold text-[#8b9099]">How you interact</p>
-                    <ul className="mt-2 space-y-1.5 text-[13px] text-[#3c4047]">
-                      <li className="flex items-center gap-2"><Move3d size={14} aria-hidden /> Drag to turn, scroll to zoom</li>
-                      <li className="flex items-center gap-2"><MousePointerClick size={14} aria-hidden /> Click any part for details</li>
-                      <li className="flex items-center gap-2"><Hand size={14} aria-hidden /> In VR: grab it with your hands</li>
-                    </ul>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </section>
+          <Preview sref={preview} openView={go.keepView} />
 
           {/* ---------------------------------------------------- procedure library */}
           <Library onPractise={go.practise} onCase={go.newCase} />
@@ -400,6 +346,76 @@ export function Landing() {
 }
 
 /* ================================================================== pieces */
+
+/** Shared with the page: which preview view is chosen, and whether the preview is on screen. */
+const pv = { step: 0, visible: false };
+
+/**
+ * The live preview: one view per stretch of scroll, shown on the real heart behind the page.
+ * Its own component, so moving between views re-renders only this panel and not the whole page.
+ */
+function Preview({ sref, openView }: { sref: RefObject<HTMLElement | null>; openView: () => void }) {
+  const root = useContext(Root); const reduce = useReducedMotion();
+  const [step, setStep] = useState(pv.step);
+  const { scrollYProgress } = useScroll({ container: root ?? undefined, target: sref, offset: ['start start', 'end end'] });
+  useMotionValueEvent(scrollYProgress, 'change', (v) => {
+    const i = Math.min(STEPS.length - 1, Math.max(0, Math.floor(v * STEPS.length * 0.999)));
+    if (i === pv.step) return;
+    pv.step = i; setStep(i);
+    if (pv.visible && useApp.getState().screen === 'start') useApp.setState({ view: { ...CLEAN, ...STEPS[i].view } });
+  });
+  const toStep = (i: number) => {
+    const el = root?.current, sec = sref.current; if (!el || !sec) return;
+    const top = el.scrollTop + sec.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    el.scrollTo({ top: top + (sec.offsetHeight - el.clientHeight) * ((i + 0.5) / STEPS.length), behavior: reduce ? 'auto' : 'smooth' });
+  };
+  return (
+    <section id="simulation" ref={sref} className="relative h-[380vh]" aria-label="Simulation preview">
+      <div className="sticky top-0 flex h-[100svh] items-end pb-6 pt-14 md:items-center md:pb-0">
+        <div className="mx-auto grid w-full max-w-[1240px] gap-8 px-5 md:grid-cols-[420px_1fr] md:px-8">
+          <div className="lp-glass rounded-[28px] p-5 md:p-8">
+            <p className="lp-eyebrow">Live simulation preview</p>
+            <h2 className="mt-3 text-[26px] font-semibold leading-[1.08] tracking-[-0.03em] md:text-[36px]">The real simulator, running behind this page.</h2>
+            <ol className="mt-5 space-y-1">
+              {STEPS.map((s, i) => (
+                <li key={s.key}>
+                  <button onClick={() => toStep(i)} aria-current={i === step ? 'step' : undefined}
+                    className={`w-full rounded-2xl px-3 py-2.5 text-left transition-colors duration-500 md:px-4 md:py-3 ${i === step ? 'bg-white shadow-[0_1px_2px_rgba(16,18,22,.06)]' : 'hover:bg-white/60'}`}>
+                    <span className="flex items-center gap-3">
+                      <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] transition-all duration-500 ${i === step ? 'lp-metal' : 'bg-[#eef0f2]'}`}><s.icon size={15} aria-hidden /></span>
+                      <span className={`text-[16px] font-semibold transition-colors duration-500 ${i === step ? 'text-[#15171b]' : 'text-[#8b9099]'}`}>{s.t}</span>
+                    </span>
+                    <AnimatePresence initial={false}>
+                      {i === step && (
+                        <motion.p initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.45, ease: EASE }}
+                          className="overflow-hidden pl-11 pt-1.5 text-[14px] leading-snug text-[#5d626b]">{s.d}</motion.p>
+                      )}
+                    </AnimatePresence>
+                  </button>
+                </li>
+              ))}
+            </ol>
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <button className="lp-btn !min-h-10 !px-5 !text-[14px]" onClick={openView}>Open this view <ArrowUpRight size={15} aria-hidden /></button>
+              <span className="text-[12px] text-[#8b9099]">Scroll to change the view</span>
+            </div>
+          </div>
+          <div className="relative hidden md:block">
+            <div className="lp-glass absolute bottom-0 right-0 w-[290px] rounded-2xl p-4">
+              <p className="text-[12px] font-semibold text-[#8b9099]">How you interact</p>
+              <ul className="mt-2 space-y-1.5 text-[13px] text-[#3c4047]">
+                <li className="flex items-center gap-2"><Move3d size={14} aria-hidden /> Drag to turn, scroll to zoom</li>
+                <li className="flex items-center gap-2"><MousePointerClick size={14} aria-hidden /> Click any part for details</li>
+                <li className="flex items-center gap-2"><Hand size={14} aria-hidden /> In VR: grab it with your hands</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 
 function Feature({ n, src, icon: I, t, d, cta, onClick, delay }: { n: string; src: string; icon: typeof Layers; t: string; d: string; cta: string; onClick: () => void; delay: number }) {
   return (

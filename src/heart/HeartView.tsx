@@ -86,7 +86,13 @@ export function HeartView() {
     (window as unknown as { __sim?: unknown }).__sim = { sim, engine, useApp, bus, world, xr: xrStore, vrOrigin, scene, session, proc: procRef.current, gl,
       defs: { tools: Object.fromEntries(Object.entries(TOOLS).map(([k, v]) => [k, v.name])), procNames: Object.fromEntries(Object.entries(PROCEDURES).map(([k, v]) => [k, v.name])) },
       project: (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(camera); const r = gl.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; } };
-    return () => { scene.remove(sim.world); };
+    // compile every view's shaders while the page is idle, so switching views later never stalls
+    const t = window.setTimeout(() => {
+      const body = world.body?.root; const bw = body?.visible ?? false; if (body) body.visible = true;
+      void sim.prewarm(gl, scene, camera, body ? [body] : []).finally(() => { if (body && world.body?.root === body) body.visible = bw; });
+      if (body) body.visible = bw;
+    }, 1500);
+    return () => { window.clearTimeout(t); scene.remove(sim.world); };
   }, [sim, scene, camera, gl]);
 
   // UI commands

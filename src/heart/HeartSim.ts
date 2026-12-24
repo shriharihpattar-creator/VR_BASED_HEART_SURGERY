@@ -114,6 +114,7 @@ export class HeartSim {
   private elecGroup = new THREE.Group();
   private flow!: FlowSystem;
   private labelGroup = new THREE.Group();
+  private clipKey = '';
   private labels: { s: THREE.Sprite; valve: boolean; aspect: number; base: THREE.Vector3; line?: THREE.Line; anchor: THREE.Vector3; reg: number }[] = [];
   /** How far the exploded view is open (0..1), eased towards the view setting. */
   explodeT = 0;
@@ -496,9 +497,16 @@ export class HeartSim {
     const exV = !!v.explode && !st.inside;
     this.U.uElec.value = v.elec ? 1 : 0; this.elecGroup.visible = v.elec && !exV;
     const planes = sl ? [this.slicePlane] : cut ? this.cutPlanes : null;
-    for (const m of this.clipMats()) { m.clippingPlanes = planes; m.clipIntersection = cut; m.needsUpdate = true; }
-    // the cut face: back faces seen through the cut are shaded as cut muscle in the heart shader
-    this.matHeart.side = sl || cut ? THREE.DoubleSide : THREE.FrontSide;
+    // touch the materials only when the clipping really changes: needsUpdate makes the renderer rebuild their shaders,
+    // which stalls a frame (badly on Windows), so switching X-ray, labels or the exploded view must not do it
+    const clipKey = sl ? 'slice' : cut ? 'cut' : 'none';
+    if (clipKey !== this.clipKey) {
+      this.clipKey = clipKey;
+      for (const m of this.clipMats()) { m.clippingPlanes = planes; m.clipIntersection = cut; m.needsUpdate = true; }
+      this.matFluid.clippingPlanes = planes; this.matFluid.clipIntersection = cut; this.matFluid.needsUpdate = true;
+      // the cut face: back faces seen through the cut are shaded as cut muscle in the heart shader
+      this.matHeart.side = sl || cut ? THREE.DoubleSide : THREE.FrontSide;
+    }
     this.flow.points.visible = v.flow && seeIn;
     this.labelGroup.visible = v.labels;
     for (const k of ['tricuspid', 'mitral', 'aortic', 'pulmonary']) this.valves[k].mesh.visible = seeIn;
@@ -510,7 +518,31 @@ export class HeartSim {
     const g = c === 'vsd' ? this.geoV : this.geoN; for (const m of this.meshes) m.geometry = g;
     this.vsdPatch.visible = c === 'vsd' && fixed && st.device !== 'occluder';
     this.clot.visible = c === 'af' && !fixed && !st.clotGone;
-    this.matFluid.clippingPlanes = planes; this.matFluid.clipIntersection = cut; this.matFluid.needsUpdate = true;
+  }
+
+  /**
+   * Compile every shader the views can need (X-ray shell, blood particles, electrical wave, labels, valves,
+   * the slice and cutaway variants) ahead of time, in the background, so the first switch to a view does not freeze.
+   */
+  prewarm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, extra: THREE.Object3D[] = []) {
+    const optional: THREE.Object3D[] = [this.meshShell, this.elecGroup, this.labelGroup, this.flow.points, this.chordae, this.ringGroup, this.corGroup,
+      this.plaque, this.stent, this.vsdPatch, this.clot, ...Object.values(this.valves).map((v) => v.mesh), ...extra];
+    const was = optional.map((o) => o.visible); const rootWas = this.root.visible;
+    optional.forEach((o) => { o.visible = true; }); this.root.visible = true;
+    const jobs: Promise<unknown>[] = [];
+    const compile = () => { try { jobs.push(renderer.compileAsync(scene, camera)); } catch { /* older renderers: skip */ } };
+    compile();
+    // the same materials with one slice plane and with the cutaway's planes are separate shaders too
+    const mats = this.clipMats().concat(this.matFluid);
+    const saved = mats.map((m) => [m.clippingPlanes, m.clipIntersection] as const); const side = this.matHeart.side;
+    for (const [planes, inter] of [[[this.slicePlane], false], [this.cutPlanes, true]] as const) {
+      mats.forEach((m) => { m.clippingPlanes = planes as THREE.Plane[]; m.clipIntersection = inter; m.needsUpdate = true; });
+      this.matHeart.side = THREE.DoubleSide; compile();
+    }
+    mats.forEach((m, i) => { m.clippingPlanes = saved[i][0]; m.clipIntersection = saved[i][1]; m.needsUpdate = true; });
+    this.matHeart.side = side;
+    optional.forEach((o, i) => { o.visible = was[i]; }); this.root.visible = rootWas;
+    return Promise.allSettled(jobs);
   }
 
   /** Per-frame update. dt is simulation time (0 while paused, scaled by speed). */
