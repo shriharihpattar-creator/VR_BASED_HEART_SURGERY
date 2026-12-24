@@ -28,16 +28,19 @@ function Perf() {
   const quality = useApp((s) => s.quality); const setDpr = useThree((s) => s.setDpr);
   const quest = /OculusBrowser|Quest/i.test(navigator.userAgent);
   const hi = Math.min(2, window.devicePixelRatio || 1);
+  // the landing page draws the heart behind text and panels: a lighter resolution keeps its scrolling smooth
+  const landing = useApp((s) => s.screen === 'start' && !s.xr);
+  const cap = landing ? Math.min(hi, 1.25) : hi;
   useEffect(() => {
-    if (quality === 'high') { world.detail = 'high'; setDpr(hi); }
+    if (quality === 'high') { world.detail = 'high'; setDpr(cap); }
     if (quality === 'quest') { world.detail = 'low'; setDpr(1); }
-    if (quality === 'auto') { world.detail = quest ? 'low' : 'high'; setDpr(quest ? 1 : hi); }
-  }, [quality, setDpr, hi, quest]);
+    if (quality === 'auto') { world.detail = quest ? 'low' : 'high'; setDpr(quest ? 1 : cap); }
+  }, [quality, setDpr, cap, quest]);
   if (quality !== 'auto') return null;
   // a hidden or unfocused window is throttled by the browser: that is not a slow computer, so it changes nothing
   const watched = () => document.visibilityState === 'visible' && document.hasFocus();
   const low = () => { if (!watched()) return; world.detail = 'low'; setDpr(1); };
-  return <PerformanceMonitor flipflops={Infinity} onDecline={low} onIncline={() => { if (!quest && watched()) { world.detail = 'high'; setDpr(hi); } }} />;
+  return <PerformanceMonitor flipflops={Infinity} onDecline={low} onIncline={() => { if (!quest && watched()) { world.detail = 'high'; setDpr(cap); } }} />;
 }
 
 /** Shows a clear message instead of a blank page when the browser cannot draw 3D (no WebGL). */

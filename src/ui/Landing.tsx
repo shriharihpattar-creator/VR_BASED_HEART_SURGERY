@@ -96,7 +96,7 @@ export function LandingNav() {
   const section = useApp((s) => s.landingSection);
   const vr = useVRSupport(); const go = launch();
   return (
-    <header className="lp fixed inset-x-0 top-0 z-30 h-14 border-b border-[#e9ebee]/80 bg-white/75 backdrop-blur-xl backdrop-saturate-150">
+    <header className="lp fixed inset-x-0 top-0 z-30 h-14 border-b border-[#e9ebee] bg-white/[0.94]">
       <nav className="mx-auto flex h-14 max-w-[1240px] items-center gap-2 px-5 md:px-8" aria-label="Main">
         <button onClick={() => jumpTo('top')} aria-label="CARDIOVERSE home" className="mr-4 flex items-center gap-2.5">
           <span className="lp-metal flex h-8 w-8 items-center justify-center rounded-[10px]"><HeartPulse size={16} className="text-[#15171b]" aria-hidden /></span>
@@ -207,7 +207,7 @@ export function Landing() {
         {/* ---------------------------------------------------- hero, over the live heart */}
         <section id="top" ref={hero} className="relative flex min-h-[100svh] flex-col pt-14" aria-label="Introduction">
           <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(110%_80%_at_72%_42%,rgba(255,255,255,0)_0%,rgba(255,255,255,0)_45%,rgba(244,245,247,0.9)_100%)]" />
-          <motion.div style={{ y: heroY, opacity: heroO }} className="relative mx-auto flex w-full max-w-[1240px] flex-1 flex-col justify-end px-5 pb-10 md:justify-center md:px-8 md:pb-0">
+          <motion.div style={{ y: heroY, opacity: heroO, willChange: 'transform, opacity' }} className="relative mx-auto flex w-full max-w-[1240px] flex-1 flex-col justify-end px-5 pb-10 md:justify-center md:px-8 md:pb-0">
             <div className="max-w-[600px]">
               <motion.p initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease: EASE }} className="lp-eyebrow mb-5 flex items-center gap-2.5">
                 <span className="relative inline-flex h-2 w-2" aria-hidden><span className="absolute inset-0 animate-[beat_0.83s_ease-out_infinite] rounded-full bg-[#15171b]/30" /><span className="relative h-2 w-2 rounded-full bg-[#15171b]" /></span>

@@ -41,10 +41,9 @@
 }
 
 @layer components {
+  /* panels over the live 3D view: nearly opaque instead of a backdrop blur, which the browser would redo every frame */
   .glass {
-    background: rgba(255, 255, 255, 0.72);
-    backdrop-filter: blur(20px) saturate(180%);
-    -webkit-backdrop-filter: blur(20px) saturate(180%);
+    background: rgba(255, 255, 255, 0.92);
   }
   .pill {
     display: inline-flex; align-items: center; justify-content: center; gap: 8px;
@@ -88,11 +87,12 @@
 .lp-btn:hover { transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 14px 30px -12px rgba(21,23,27,.6); }
 .lp-btn:active { transform: scale(.98); }
 .lp-btn-ghost { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 24px; border-radius: 980px;
-  font-size: 15px; font-weight: 600; color: #15171b; background: rgba(255,255,255,.75); border: 1px solid #d9dce1; backdrop-filter: blur(12px);
+  font-size: 15px; font-weight: 600; color: #15171b; background: rgba(255,255,255,.94); border: 1px solid #d9dce1;
   transition: transform .35s cubic-bezier(.22,1,.36,1), border-color .35s, background .35s; }
 .lp-btn-ghost:hover { transform: translateY(-1px); border-color: #b9bec6; background: #fff; }
 .lp-card { background: #fff; border: 1px solid #eceef1; border-radius: 28px; box-shadow: 0 1px 2px rgba(16,18,22,.04), 0 24px 48px -28px rgba(16,18,22,.18); }
 .lp-metal { background: linear-gradient(145deg, #fbfbfc 0%, #e3e6ea 55%, #cfd4da 100%); border: 1px solid #cdd2d9; box-shadow: inset 0 1px 0 #fff, 0 2px 6px -2px rgba(16,18,22,.18); }
-.lp-glass { background: rgba(255,255,255,.72); border: 1px solid rgba(255,255,255,.8); backdrop-filter: blur(18px) saturate(160%); -webkit-backdrop-filter: blur(18px) saturate(160%);
+/* no backdrop blur: these panels sit over the live 3D heart, and re-blurring it every frame makes scrolling stutter */
+.lp-glass { background: rgba(255,255,255,.93); border: 1px solid #eceef1;
   box-shadow: 0 1px 2px rgba(16,18,22,.05), 0 18px 40px -24px rgba(16,18,22,.25); }
 .lp-silver-text { background: linear-gradient(100deg, #15171b 0%, #4a4f57 45%, #9aa0a9 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
