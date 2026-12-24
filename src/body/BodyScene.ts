@@ -1,6 +1,8 @@
 // The whole body (Z-Anatomy / BodyParts3D): skin, skeleton, organs, brain, muscles, and every named artery and vein
 // with blood flowing through it. Layers can be shown or hidden; any part can be picked.
 import * as THREE from 'three';
+import { muscleBulk } from './bulk.js';
+import { fetchMaybeGz } from './bodyData';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import type { BodyIndex, LayerInfo, VesselInfo } from './bodyData';
 import { loadLayer, loadLayerLo } from './bodyData';
@@ -53,9 +55,9 @@ function anatomyMaterial(kind: string, shared: U): THREE.MeshStandardMaterial {
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, shared, local);
     const mus = kind === 'muscle';
-    sh.vertexShader = 'attribute float aPart; uniform float uSel; varying float vSel; varying vec3 vObjP;' + (mus ? ' attribute float aBulk; attribute vec3 aFib; varying float vBulk; varying vec3 vFib;' : '') + '\n' + sh.vertexShader
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSel = abs(aPart - uSel) < 0.5 ? 1.0 : 0.0; vObjP = position;' + (mus ? ' transformed += objectNormal * aBulk; vBulk = aBulk; vFib = aFib;' : ''));
-    sh.fragmentShader = 'uniform float uFade; varying float vSel; varying vec3 vObjP;' + (mus ? ' varying float vBulk; varying vec3 vFib;' : '') + '\n' + sh.fragmentShader
+    sh.vertexShader = 'attribute float aPart; uniform float uSel; varying float vSel; varying vec3 vObjP;' + (mus ? ' attribute float aBulk; attribute vec3 aFib; attribute float aAO; varying float vBulk; varying vec3 vFib; varying float vAO;' : '') + '\n' + sh.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSel = abs(aPart - uSel) < 0.5 ? 1.0 : 0.0; vObjP = position;' + (mus ? ' transformed += objectNormal * aBulk; vBulk = aBulk; vFib = aFib; vAO = aAO;' : ''));
+    sh.fragmentShader = 'uniform float uFade; varying float vSel; varying vec3 vObjP;' + (mus ? ' varying float vBulk; varying vec3 vFib; varying float vAO;' : '') + '\n' + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${kind === 'muscle' ? `{ vec3 f = normalize(vFib); vec3 q = vObjP*520.0 - f*dot(vObjP, f)*500.0;
           vec3 i = floor(q), u = fract(q); u = u*u*(3.0-2.0*u);
@@ -65,7 +67,8 @@ function anatomyMaterial(kind: string, shared: U): THREE.MeshStandardMaterial {
           float line = 1.0 - smoothstep(0.0, 0.09, abs(n - 0.5));
           diffuseColor.rgb *= (0.88 + 0.2*n) * (1.0 - 0.45*line);
           float ndv = abs(dot(normalize(vNormal), normalize(vViewPosition)));
-          diffuseColor.rgb *= mix(0.3, 1.0, smoothstep(0.05, 0.7, ndv)); }`
+          diffuseColor.rgb *= mix(0.3, 1.0, smoothstep(0.05, 0.7, ndv));
+          diffuseColor.rgb *= mix(0.22, 1.0, smoothstep(0.1, 0.75, vAO)); }`
         : `{ vec3 q = vObjP * 420.0; float g = fract(sin(dot(floor(q), vec3(12.9898, 78.233, 37.719))) * 43758.5453); diffuseColor.rgb *= 0.93 + 0.1 * g; }`}
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SEL.r.toFixed(3)}, ${SEL.g.toFixed(3)}, ${SEL.b.toFixed(3)}), vSel * 0.5);
         diffuseColor.a *= uFade;`)
@@ -358,7 +361,12 @@ export class BodyScene {
     let p = this.loading.get(name);
     if (!p) {
       const info = this.idx.layers[name];
-      p = loadLayer(this.base, name, info).then((g) => this.addLayer(name, info, g));
+      // muscles come with baked ambient occlusion (tools/bake_body_ao.mjs): dark grooves between the muscles
+      const ao = name === 'muscles' ? fetchMaybeGz(`${this.base}models/body/muscles.ao.bin`).catch(() => null) : Promise.resolve(null);
+      p = Promise.all([loadLayer(this.base, name, info), ao]).then(([g, a]) => {
+        if (a && a.byteLength === info.nv) g.setAttribute('aAO', new THREE.BufferAttribute(new Uint8Array(a), 1, true));
+        this.addLayer(name, info, g);
+      });
       this.loading.set(name, p);
     }
     return p;
@@ -369,7 +377,7 @@ export class BodyScene {
     const col = new Float32Array(info.nv * 3);
     const pc = info.partsInfo.map((p, i) => {
       if (info.kind === 'organ') return organColour(p.n);
-      if (info.kind === 'bone') return new THREE.Color(/tooth|teeth/i.test(p.n) ? 0xf4efe4 : /cartilage/i.test(p.n) ? 0xc9d6dc : 0xe6dac2).offsetHSL(0, 0, ((i * 37) % 7 - 3) * 0.004);
+      if (info.kind === 'bone') return new THREE.Color(/tooth|teeth/i.test(p.n) ? 0xf4efe4 : /cartilage/i.test(p.n) ? 0xc99a8e : 0xe6dac2).offsetHSL(0, 0, ((i * 37) % 7 - 3) * 0.004);
       if (info.kind === 'brain') return new THREE.Color(0xe0b3a8).offsetHSL(0, 0, ((i * 13) % 5 - 2) * 0.01);
       if (info.kind === 'muscle') return new THREE.Color(/tendon|aponeuros|retinacul|fascia|ligament|linea alba|iliotibial|galea|epicranial/i.test(p.n) ? 0xe6d6b8 : 0x8e231d).offsetHSL(((i * 17) % 5 - 2) * 0.006, ((i * 11) % 3 - 1) * 0.03, ((i * 29) % 7 - 3) * 0.022);
       return new THREE.Color(0xf0c8b4);
@@ -378,18 +386,7 @@ export class BodyScene {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     if (info.kind === 'muscle') {
       // an athlete's build: each muscle pushed out along its surface by how much training thickens it (metres)
-      const bulk = info.partsInfo.map((p) => { const n = p.n;
-        if (/tendon|aponeuros|retinacul|fascia|ligament|linea alba|iliotibial|galea|epicranial/i.test(n)) return 0.001;
-        if (/deltoid/i.test(n)) return 0.026;
-        if (/pectoralis major/i.test(n)) return 0.022;
-        if (/masseter/i.test(n)) return 0.016;                                   // the jawline
-        if (/biceps brachii|triceps brachii|trapezius/i.test(n)) return 0.019;
-        if (/brachialis/i.test(n)) return 0.012;
-        if (/rectus abdominis/i.test(n)) return 0.01;                            // the six-pack
-        if (/latissimus|rectus femoris|vastus|gastrocnemius|gluteus maximus|teres major|infraspinatus/i.test(n)) return 0.015;
-        if (/brachioradialis|serratus anterior|abdominal oblique|soleus|sternocleidomastoid|sartorius|adductor longus|gracilis|extensor carpi|flexor carpi|tibialis anterior/i.test(n)) return 0.008;
-        if (/temporalis|zygomaticus|buccinator/i.test(n)) return 0.003;
-        return 0.0025; });
+      const bulk = info.partsInfo.map((p) => muscleBulk(p.n));
       const fl = new Float32Array(info.nv); for (let v = 0; v < info.nv; v++) fl[v] = bulk[part.getX(v)] ?? 0.0025;
       g.setAttribute('aBulk', new THREE.BufferAttribute(fl, 1));
       // fibre direction = each muscle's long axis (principal axis of its vertices), for the striations
