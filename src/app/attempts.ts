@@ -2,6 +2,7 @@
 // Records are schemaless objects; fields added later are optional and old records are read through
 // normalizeAttempt(), so no IndexedDB upgrade is needed and nothing saved earlier is changed or lost.
 import type { Assessment } from '../assessment/types';
+import type { ActionLog } from '../replay/types';
 import { ASSESSMENT_LABEL, ASSESSMENT_VERSION } from '../assessment/types';
 export interface Attempt {
   id?: number;
@@ -28,6 +29,8 @@ export interface Attempt {
   procedure?: string;
   /** Objective procedural metrics and domain scores (training feedback, not clinically validated). */
   assessment?: Assessment;
+  /** Every input of the hands-on procedure, replayable (src/replay). */
+  replay?: ActionLog;
 }
 
 export const ATTEMPT_FORMAT = 2;
@@ -45,6 +48,7 @@ export function normalizeAttempt(raw: unknown): Attempt {
     wrongDiagnoses: num(a.wrongDiagnoses), wrongTreatments: num(a.wrongTreatments), wrongActions: num(a.wrongActions), complications: num(a.complications),
     hints: num(a.hints), secondsToDiagnosis: num(a.secondsToDiagnosis), totalSeconds: num(a.totalSeconds), solved: !!a.solved, score: num(a.score),
     v: typeof a.v === 'number' ? a.v : 1, procedure: typeof a.procedure === 'string' ? a.procedure : undefined, assessment,
+    replay: a.replay && typeof a.replay === 'object' && (a.replay as ActionLog).format === 'cardioverse-replay' ? a.replay as ActionLog : undefined,
   };
 }
 

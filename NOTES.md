@@ -52,6 +52,31 @@ Running log for the "Autonomous Engineering Execution" plan (2026-12-24). Marker
 - **Test helper:** `loadGeo`/`solve` moved from `tests/procedures.test.ts` to `tests/helpers.ts` (unchanged logic, plus an
   optional per-tick callback) so the assessment and replay tests use the same scripted student.
 
+## Phase 2: deterministic replay and scripted reference
+
+- **Files:** `src/replay/types.ts` (log format, version 1), `drive.ts` (`apply`, `applyFrame`, `ActionLogger`),
+  `reference.ts` (scripted reference), `replay.ts` (`checkLog`, `replay`); store actions, `HeartView` frame loop,
+  `clickSurface` and the Alt+wheel nudge now go through the logger; debrief comparison in `ProcUI.tsx`.
+- **Determinism (Verified):** `src/procedures/runtime.ts` has no randomness (no `Math.random`; the only random calls in
+  procedures are the X-ray noise texture in `Imaging.ts`, which does not affect the run). Live frames are driven with
+  times rounded to whole milliseconds (remainder carried, so simulated time does not drift); the rounded values are
+  what the run sees and what the log stores, so a replay applies exactly the same numbers. Unit tests replay JSON
+  round-tripped logs byte-identically (metrics JSON equal) for stent, TAVR, AVR, drain and PFA, plus a student-style
+  log with uneven frame times, a wrong tool and a hint.
+- **Effect on the live run:** frame times are rounded to 1 ms before reaching the procedure (at most 0.5 ms per frame,
+  carried forward). **Assumption:** this is below anything a student can perceive; the engine/heart simulation itself
+  is not affected (only `ProcedureRun`).
+- **Version checks:** a log carries `version` (format) and `procedureVersion` (fingerprint of the step list). Other
+  formats, versions, unknown procedures and step-list mismatches are refused with a reason, never replayed silently.
+  Missing/extra events are reported by comparing the log's recorded outcome events with the replay's.
+- **Scripted reference:** fixed 20 ms frames; follows the step rules (right tool, steer to each mark, exact holds,
+  correct answers). Labelled everywhere "Scripted reference performance — not an expert clinical benchmark." It is
+  computed in the browser when the debrief opens (deterministic, no stored dataset).
+- **Not implemented:** a visual "ghost" device replaying the reference in 3D. The comparison is numeric (time per
+  step, total time, tip travel, steps). The saved log is in the JSON export for later visual replay.
+- **Storage:** each new attempt stores its action log (`replay`) in IndexedDB. Size grows with procedure length
+  (one small array per frame while acting). **UNKNOWN:** typical size on Quest for long sessions; not measured.
+
 ## Decisions
 
 - Each phase is committed and pushed to `main` only after `npm test` and `npm run build` pass, so the live site (GitHub

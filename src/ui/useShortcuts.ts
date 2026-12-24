@@ -76,7 +76,8 @@ export function useShortcuts() {
       const run = session.run; const p = useApp.getState().proc;
       if (!e.altKey || !run || !p?.moving || p.done) return;
       e.preventDefault(); e.stopImmediatePropagation();
-      run.move(e.deltaY < 0 ? 1 : -1, Math.min(0.1, Math.abs(e.deltaY) / 4000), false);
+      const v = e.deltaY < 0 ? 1 : -1, md = Math.round(Math.min(0.1, Math.abs(e.deltaY) / 4000) * 1e5);
+      if (session.log) session.log.act({ a: 'nudge', v, md }); else run.move(v, md / 1e5, false);
     };
     const blur = () => { session.input.dir = 0; session.input.turn = 0; if (session.run?.holding) useApp.getState().holdAction(false); };
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onUp); window.addEventListener('blur', blur);

@@ -11,6 +11,8 @@ import { CONDITIONS, TREATMENT_FOR, TREATMENT_WHY, TREATMENTS, CASES, DIAGNOSES 
 import { downloadCSV, downloadJSON, listAttempts, type Attempt } from '../app/attempts';
 import type { Assessment } from '../assessment/types';
 import { METRIC_SOURCES } from '../assessment/types';
+import { scriptedReference, REFERENCE_LABEL, type Reference } from '../replay/reference';
+import type { TreatmentId } from '../engine/conditions';
 import { RECOGNISE_S, RESCUE_S } from '../procedures/surprises';
 
 const TOOL_SHORT: Partial<Record<ToolId, string>> = { needle: 'Drain needle', pacingWire: 'Pacing wire', transseptal: 'Transseptal', leadless: 'Leadless pacer', pads: 'Pads', paddles: 'Paddles', stent: 'Stent', tavr: 'TAVR valve', occluder: 'Occluder', needleHolder: 'Needle holder', prosthesis: 'Surgical valve', ring: 'Mitral ring', watchman: 'Watchman plug', pfa: 'PFA catheter' };
@@ -317,6 +319,7 @@ export function Debrief() {
             </section>
           )}
           {cs.assessment && <AssessmentPanel a={cs.assessment} />}
+          {cs.assessment && cs.treatment && <ReferenceComparison a={cs.assessment} id={cs.treatment} surprise={!!cs.surprise} />}
           <section className="mt-6">
             <h3 className="mb-2 text-[12px] font-semibold text-ink-2">Timeline</h3>
             <ol className="max-h-[260px] overflow-y-auto rounded-card border border-line">
@@ -397,6 +400,51 @@ function AssessmentPanel({ a }: { a: Assessment }) {
           </table>
         </div>
         <p className="mt-2 text-[12px] text-ink-2">Force is the simulator's wall-force model ({METRIC_SOURCES.peakForce}), not a measured force. Times, distances and counts are {METRIC_SOURCES.seconds} from your input in the virtual scene. Nothing here is {'hardware-measured or clinically validated'}.</p>
+      </details>
+    </section>
+  );
+}
+
+/** The student's run next to the scripted reference run of the same procedure (computed here, deterministic). */
+function ReferenceComparison({ a, id, surprise }: { a: Assessment; id: TreatmentId; surprise: boolean }) {
+  const [ref, setRef] = useState<Reference | null>(null);
+  useEffect(() => {
+    const geo = session.geo; if (!geo) return;
+    const h = window.setTimeout(() => { try { setRef(scriptedReference(id, geo, { surprise })); } catch { setRef(null); } }, 60);
+    return () => window.clearTimeout(h);
+  }, [id, surprise]);
+  if (!ref) return null;
+  const r = ref.metrics;
+  // match steps by id and occurrence (recovery steps inserted after a mistake have no reference counterpart)
+  const seen = new Map<string, number>(); const refSteps = new Map<string, number>();
+  for (const st of r.steps) { const k = `${st.id}#${(seen.get(st.id) ?? 0)}`; seen.set(st.id, (seen.get(st.id) ?? 0) + 1); refSteps.set(k, st.seconds); }
+  seen.clear();
+  const rows = a.steps.map((st) => { const k = `${st.id}#${(seen.get(st.id) ?? 0)}`; seen.set(st.id, (seen.get(st.id) ?? 0) + 1); return { st, ref: refSteps.get(k) }; });
+  const max = Math.max(1, ...rows.map((x) => Math.max(x.st.seconds, x.ref ?? 0)));
+  const cmp = (you: number, them: number, unit: string) => `${Math.round(you)} ${unit} vs ${Math.round(them)} ${unit}`;
+  return (
+    <section className="mt-4 rounded-card border border-line p-4" aria-label="Scripted reference comparison">
+      <h3 className="text-[16px] font-semibold">Compared with the scripted reference</h3>
+      <p className="mt-1 text-[13px] font-semibold text-[#b25000]" data-testid="reference-label">{REFERENCE_LABEL}</p>
+      <p className="mt-1 text-[12px] text-ink-2">The reference is the simulator following the steps by rule (right tool, straight to each mark, exact hold times). It shows what is possible in this simulator, not how an expert would operate.</p>
+      <dl className="mt-3 grid grid-cols-3 gap-3 text-[13px]">
+        <div className="rounded-card bg-raised p-3"><dt className="text-ink-2">Procedure time</dt><dd className="font-semibold tabular-nums">{cmp(a.totals.seconds, r.totals.seconds, 's')}</dd></div>
+        <div className="rounded-card bg-raised p-3"><dt className="text-ink-2">Tip travel</dt><dd className="font-semibold tabular-nums">{a.totals.pathMm >= 5 || r.totals.pathMm >= 5 ? cmp(a.totals.pathMm, r.totals.pathMm, 'mm') : '–'}</dd></div>
+        <div className="rounded-card bg-raised p-3"><dt className="text-ink-2">Steps</dt><dd className="font-semibold tabular-nums">{a.totals.steps} vs {r.totals.steps}</dd></div>
+      </dl>
+      <details className="mt-3">
+        <summary className="cursor-pointer text-[13px] font-semibold">Time per step: you (dark) and the reference (light)</summary>
+        <ul className="mt-2 max-h-[220px] space-y-1.5 overflow-auto text-[12px]">
+          {rows.map(({ st, ref: rs }) => (
+            <li key={`${st.index}-${st.start}`} className="grid grid-cols-[minmax(0,1fr)_140px] items-center gap-3">
+              <span className="truncate">{st.label}</span>
+              <span className="flex flex-col gap-0.5" title={`${st.seconds.toFixed(1)} s vs ${rs != null ? `${rs.toFixed(1)} s` : 'no reference step'}`}>
+                <span className="h-1.5 rounded-full bg-[#15171b]" style={{ width: `${Math.max(2, (st.seconds / max) * 100)}%` }} />
+                {rs != null ? <span className="h-1.5 rounded-full bg-[#c7cbd1]" style={{ width: `${Math.max(2, (rs / max) * 100)}%` }} /> : <span className="text-[11px] text-ink-2">extra step</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
       </details>
     </section>
   );

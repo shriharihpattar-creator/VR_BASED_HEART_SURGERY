@@ -11,6 +11,8 @@ import { ProcedureRun, type Effect, type LogItem } from '../procedures/runtime';
 import { SURPRISE_FOR } from '../procedures/surprises';
 import { session } from '../procedures/session';
 import { AssessmentRecorder } from '../assessment/recorder';
+import { ActionLogger, apply } from '../replay/drive';
+import type { Action } from '../replay/types';
 import { assess } from '../assessment/scoring';
 import type { Assessment } from '../assessment/types';
 import { saveAttempt, saveQuiz } from './attempts';
@@ -40,6 +42,8 @@ export interface CaseState {
   assessment?: Assessment;
   /** A surprise complication may happen during the procedure. */
   surprise?: boolean;
+  /** Seed the case was generated from, when it was (saved with the replay log). */
+  seed?: number;
 }
 
 /** What the UI shows of the running procedure (refreshed about 12 times a second). */
@@ -213,6 +217,11 @@ function snap(run: ProcedureRun, cs: CaseState | null): ProcSnap {
     urgent: !!s?.urgent,
   };
 }
+/** Apply an input to the running procedure through the action logger (so it can be replayed). */
+function drive(x: Exclude<Action, { a: 'frames' }>) {
+  const run = session.run; if (!run) return;
+  if (session.log) session.log.act(x); else apply(run, x);
+}
 /** Practice mode: a hint lights up the guide for the current step only. */
 let guideFor = -1;
 
@@ -227,6 +236,7 @@ function finishCase() {
   });
   const events = [...cs.events, ...(run?.log ?? []).map((l) => ({ ...l, t: l.t + session.offset }))].sort((a, b) => a.t - b.t);
   const assessment = run && session.rec ? assess(session.rec.finish(run)) : undefined;
+  const replayLog = run && session.log ? session.log.log() : undefined;
   session.rec = null;
   useApp.setState({ cs: { ...cs, stage: 'done', score, total, solved, events, assessment }, sheet: 'debrief' });
   st.setMsg(solved ? `Done. Score ${score}/100` : `Case over. Score ${score}/100`, solved ? TREATMENT_WHY[cs.treatment!] : `The patient had ${lc(CONDITIONS[cs.k].name)}. ${TREATMENT_WHY[CASES[cs.k].treat]}`);
@@ -236,7 +246,7 @@ function finishCase() {
     treatment: TREATMENTS.find(([t]) => t === cs.treatment)?.[1] ?? '', treatmentCorrect: cs.wrongT === 0 && !!cs.treatment && TREATMENT_FOR[cs.treatment] === cs.k,
     wrongDiagnoses: cs.wrongD, wrongTreatments: cs.wrongT, wrongActions: run?.wrong ?? 0, complications: run?.complications ?? 0,
     hints: cs.hints + (run?.hints ?? 0), secondsToDiagnosis: Math.round(cs.tDiag), totalSeconds: Math.round(total), solved, score,
-    procedure: run?.id, assessment,
+    procedure: run?.id, assessment, replay: replayLog,
   });
 }
 
@@ -245,6 +255,7 @@ function startProcedure(id: TreatmentId) {
   session.offset = caseSeconds(cs); guideFor = -1;
   session.run = new ProcedureRun(id, geo, onEffect, { fluid: engine.ov.fluid, surprise: cs.surprise ? SURPRISE_FOR[id] : undefined });
   session.rec = new AssessmentRecorder(session.run);
+  session.log = new ActionLogger(session.run, { seed: cs.seed ?? null, surprise: cs.surprise ? SURPRISE_FOR[id]?.kind ?? null : null, fluid: engine.ov.fluid, source: 'student' });
   useApp.setState({ cs: { ...cs, stage: 'proc', treatment: id } });
   if (st.inside) bus.emit({ type: 'outside' });
   // catheters are watched through the X-ray view; open-chest and external tools on the closed heart
@@ -342,7 +353,7 @@ export const useApp = create<AppState>((set, get) => ({
   toggleSound: () => { const on = !get().sound; if (on) heartAudio.enable(); else heartAudio.disable(); set({ sound: on }); },
   setCond: (c) => {
     engine.miLevel = 1;
-    session.run = null; session.rec = null;
+    session.run = null; session.rec = null; session.log = null;
     if (world.sim) world.sim.openPlane = null;
     set({ cond: c, treated: false, fxStent: 0, clotGone: false, stroke: false, proc: null });
     resetOverlays(c);
@@ -381,8 +392,8 @@ export const useApp = create<AppState>((set, get) => ({
     const cs = get().cs; if (!cs || cs.stage === 'done') return;
     if (cs.tm === 'exam') { get().setMsg('No hints in the exam', 'Use every view, the monitor and the body to decide.'); return; }
     if (cs.stage === 'proc' && session.run) {
-      const run = session.run; const txt = run.hint(); guideFor = run.i;
-      if (cs.tm === 'learn') run.hints--; // free in Learn
+      const run = session.run; const txt = run.step?.text ?? ''; guideFor = run.i;
+      drive({ a: 'hint', free: cs.tm === 'learn' ? 1 : 0 }); // free in Learn
       set({ cs: { ...cs } }); get().syncProc();
       get().setMsg(`Hint for step ${run.i + 1}`, `${txt} The target is lit up${cs.tm === 'practice' ? ' (this hint costs points)' : ''}.`);
       return;
@@ -427,24 +438,24 @@ export const useApp = create<AppState>((set, get) => ({
     if (!right) set({ cs: { ...cs, wrongT: cs.wrongT + 1 } });
     startProcedure(id);
   },
-  exitCase: () => { session.run = null; session.rec = null; set({ mode: 'explore', cs: null, proc: null, sheet: null }); get().setCond('normal'); },
+  exitCase: () => { session.run = null; session.rec = null; session.log = null; set({ mode: 'explore', cs: null, proc: null, sheet: null }); get().setCond('normal'); },
   // a sheet and the welcome guide never stack: opening a sheet puts the guide away (it comes back on a later visit)
   setSheet: (sheet) => set(sheet && get().guide !== null ? { sheet, guide: null } : { sheet }),
   setQuality: (quality) => { set({ quality }); try { localStorage.setItem('cv.quality', quality); } catch { /* storage blocked */ } },
 
   pickTool: (t) => {
     const run = session.run; if (!run || run.done) return;
-    run.pickTool(t);
+    drive({ a: 'pick', target: t });
     if (run.step?.tool === t && !run.wrong) get().setMsg(TOOLS[t].name, `${TOOLS[t].how} ${run.step.text}`);
     else if (run.step?.tool === t) get().setMsg(TOOLS[t].name, run.step.text);
     get().syncProc();
   },
-  clickTarget: (id) => { session.run?.clickTarget(id); get().syncProc(); },
-  putBackTool: () => { session.run?.putBack(); get().syncProc(); },
-  holdAction: (on) => { const run = session.run; if (!run) return; if (on) run.holdStart(); else run.holdEnd(); get().syncProc(); },
-  pressAction: () => { session.run?.press(); get().syncProc(); },
-  chooseOption: (id) => { session.run?.choose(id); get().syncProc(); },
-  turn: (deg) => { session.run?.rotate(deg); get().syncProc(); },
+  clickTarget: (id) => { drive({ a: 'click', target: id }); get().syncProc(); },
+  putBackTool: () => { drive({ a: 'putBack' }); get().syncProc(); },
+  holdAction: (on) => { const run = session.run; if (!run) return; drive({ a: on ? 'holdStart' : 'holdEnd' }); get().syncProc(); },
+  pressAction: () => { drive({ a: 'press' }); get().syncProc(); },
+  chooseOption: (id) => { drive({ a: 'choose', target: id }); get().syncProc(); },
+  turn: (deg) => { drive({ a: 'rotate', v: deg }); get().syncProc(); },
   startQuiz: (topic) => {
     const qs = pickQuestions(topic, 8);
     const title = topic === 'all' ? 'Mixed quiz' : `${TOPICS.find(([t]) => t === topic)![1]} quiz`;
