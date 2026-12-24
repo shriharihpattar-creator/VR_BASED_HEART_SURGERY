@@ -7,6 +7,10 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 
 > Educational simulation. Not a clinically validated training system.
 
+**CARDIOVERSE is a procedural-training and assessment platform, not a full surgical simulator.** It teaches the order of
+steps, instrument choice, catheter handling and complication recognition on a simplified heart model. Tissue mechanics,
+forces and physiology are simplified models; assessment scores are training feedback, not clinically validated.
+
 **Live app:** https://shriharihpattar-creator.github.io/VR_BASED_HEART_SURGERY/
 
 ![Procedure: mitral clip with live X-ray and ICE ultrasound](docs/screenshots/08-procedure-mitral-clip.jpg)
@@ -161,7 +165,7 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
     with its reason; *Quiz me* on any part card asks about that part. Also in VR from the Training tab.
   - **Progress:** cases, average score, patients treated, quiz results, a score chart, results by condition, CSV export and
     *Clear progress*. Everything stays in the browser (IndexedDB); nothing is sent anywhere.
-  - **Settings:** picture quality (Automatic, High, Light) and heart sounds.
+  - **Settings:** picture quality (Automatic, High, Light), heart sounds and VR comfort.
 - **Performance:** a lighter detail level (simplified body layers and heart for the body view, thinner vessel tubes, fewer
   blood particles, lower resolution, fewer X-ray and ICE updates) is used on the Quest, with the Light setting, or
   automatically when frames run slow. Measured with three.js render statistics (`tests/perf_stats.py`):
@@ -171,9 +175,28 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
   | Body | 86 / 930k | 86 / 299k | under 100 / about 250k |
   | Heart | 80 / 175k | 80 / 175k | under 100 / about 150k |
   | Inside the left ventricle | 31 / 164k | 31 / 164k | under 100 / about 150k |
-  | Procedure (mitral clip, X-ray on) | 99 / 326k | 99 / 217k | under 100 / about 150k |
+  | Procedure (mitral clip, X-ray on) | 97 / 325k | 99 / 217k | under 100 / about 150k |
 
-  Frame rates on the headset have not been measured yet: they need the Quest checklist below.
+  The X-ray and ICE images are read back from the GPU asynchronously (no frame stall); details and measurements in
+  [docs/PERF.md](docs/PERF.md). Frame rates on the headset have not been measured yet: they need the Quest test plan.
+- **Objective procedure assessment:** a read-only observer measures every hands-on attempt at 10 samples per simulated
+  second: time per step, device-tip travel, time in wall contact and the integral and peak of the simulated wall force,
+  pauses over 2 s, tool changes, wrong actions, complications, and surprise recognition and rescue times. Each metric is
+  marked as *software-derived* (from the student's input in the virtual scene) or *simulated* (from the model); none is
+  hardware-measured or clinically validated. Five OSATS-inspired 1-5 scores (procedural knowledge, instrument handling,
+  flow of operation, safety and complications, efficiency of motion) use explicit, versioned thresholds
+  (`src/assessment/scoring.ts`, `osats-inspired-1.0`). The debrief shows the domain chart, an error and complication
+  timeline, a step table and plain-language feedback with the actual percentages, labelled **Training feedback, not
+  clinically validated.** Attempts export as CSV or as JSON with every step's metrics; attempts saved before this
+  feature still load.
+- **Replay and scripted reference:** every input to a procedure is logged (action, target, time, step, procedure version,
+  seed) and saved with the attempt; replaying the log gives the same run (checked in the browser on real mouse sessions).
+  Logs from another version of a procedure's steps are refused, not misread. The debrief compares the attempt with a
+  scripted reference run of the same procedure: *Scripted reference performance — not an expert clinical benchmark.*
+- **VR comfort:** a vignette that narrows the view only during guided moves (body to heart, entering a chamber), seated
+  mode (raises the view 0.1-0.8 m), snap turn 15/30/45/60°, a performance overlay (frame times, draw calls), and an
+  optional Fast Motion Sickness rating (0-20) before and after each case, saved with the attempt; a high or rising rating
+  turns the vignette up. Settings are saved in the browser (Settings, Comfort).
 - **Surprise complications (drills):** 11 drills add an emergency that happens even when every step is right (ventricular
   fibrillation, complete heart block or tamponade, depending on the procedure). The monitor changes first; the student has
   20 s to recognise it from the monitor and 90 s to rescue the patient with the instruments, and the debrief shows both times.
@@ -185,7 +208,7 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 ```bash
 npm install
 npm run dev      # local server; shows Meta's Quest emulator when no headset is present
-npm test         # engine, vital-sign and procedure unit tests (all 14 treatments end to end, each complication)
+npm test         # engine, vital-sign, procedure, assessment, replay and comfort unit tests
 # with `npx vite preview --port 4173` running:
 python3 tests/vr_emulator.py /tmp            # enter VR, grab, resize, panel press, teleport, snap-turn (IWER, Quest 3)
 python3 tests/e2e_procedures.py /tmp         # all 14 treatments with the mouse in the browser
@@ -194,6 +217,9 @@ python3 tests/landing.py                     # landing page: live heart, preview
 python3 tests/vr_procedures.py /tmp controller   # all 14 treatments with emulated Quest controllers
 python3 tests/vr_procedures.py /tmp hand stent   # with emulated hands (pinch)
 python3 tests/offline.py                     # loads once, goes offline, reloads: body and heart still load
+python3 tests/attempt_migration.py           # attempts saved before the assessment feature still load and export
+python3 tests/comfort.py                     # comfort settings persist, performance overlay, vignette, motion-sickness ratings
+SNAP=45 SEATED=0.4 python3 tests/vr_emulator.py /tmp   # the VR core with other comfort settings
 python3 tests/perf_stats.py                  # draw calls, triangles and particles per view, High and Light
 python3 tests/readme_shots.py docs/screenshots   # the screenshots above (PNG; the README uses JPEG copies)
 npm run build    # production build in dist/
@@ -212,7 +238,9 @@ src/heart/    HeartSim (three.js scene: mesh, shaders, valves, particles, slice)
 src/body/     BodyScene (layers, picking, VesselSystem with blood flow), BodyView, loaders
 src/data/     curated anatomy notes (how it works, when it goes wrong), quiz questions
 src/ui/       landing page, simulation screen, monitor, procedure controls, quiz, progress, settings, guide, shortcuts
-src/vr/       XR store and VR entry
+src/vr/       XR store and VR entry, rig, panels, comfort (vignette, seated, snap angle), frame-time log
+src/assessment/ procedure metrics observer, OSATS-inspired scoring, procedure version fingerprint
+src/replay/   action log, replay, scripted reference
 src/app/      zustand store (case flow, modes, scoring), attempts (IndexedDB, CSV), command bus,
               Director (body ↔ heart moves), LandingCamera (landing page camera and screen framing)
 public/models heart mesh, body layers, vessel centre-lines, descriptions
@@ -230,6 +258,10 @@ node tools/make_lods.mjs
 ```
 
 ## Quest checklist (to be confirmed on the headset)
+
+The full plan, with a results table to fill in, is in [docs/QUEST_TEST_PLAN.md](docs/QUEST_TEST_PLAN.md). Performance
+measurements and what was changed are in [docs/PERF.md](docs/PERF.md). Engineering notes: [NOTES.md](NOTES.md).
+
 
 1. Enter VR from the Quest Browser; the scene is steady at 72 fps or more in the body view, the heart view and a procedure.
 2. Grab the heart with one hand, resize it with two; teleport and snap-turn work; the wrist menu appears when you look at your left wrist.

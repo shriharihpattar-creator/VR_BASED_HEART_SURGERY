@@ -141,13 +141,39 @@ All runs on 2026-12-24 in this workspace: Node 22, Chrome with SwiftShader (soft
 | 5 | `tests/perf_stats.py` | numbers in docs/PERF.md (sync 48.1 ms vs async 4.33 ms main-thread per X-ray image) |
 | 5 | `tests/e2e_procedures.py /tmp stent clip` | ALL PASS with the asynchronous X-ray read-back; both logs replayed identical |
 | 5 | `tests/offline.py` | OFFLINE PASS (69 cached entries; body and heart load with no network) |
+| 6 | `npm test` / `npm run build` | 137/137 passed / built |
+| 6 | `tests/landing.py` | ALL PASS |
+| 6 | `tests/guide_sheets.py` | ALL PASS |
+| 6 | `tests/vr_procedures.py /tmp controller stent` | ALL PASS (emulated controllers) |
+| 6 | `tests/vr_procedures.py /tmp hand stent` | ALL PASS (emulated hands) |
 
 The P3 browser tests ran on a build that also contained the Phase 5 read-back change (built together).
+
+## Phase 6: Quest test plan and scope
+
+- `docs/QUEST_TEST_PLAN.md`: setup, measurements per view, comfort checks, function checks and a results table
+  (View | Quality | Measured FPS | Comfort score | Device), every value UNKNOWN until measured on a headset.
+- README: the scope statement "CARDIOVERSE is a procedural-training and assessment platform, not a full surgical
+  simulator.", the assessment, replay and comfort features, new tests, architecture folders, links to PERF and the plan.
 
 ## Known limitations
 
 - Nothing has been run on a physical Meta Quest; all VR results are from Meta's IWER emulator (Quest 3 profile).
+  Quest frame rates, comfort and the size of the read-back gain are UNKNOWN.
+- Assessment thresholds are design choices, not derived from expert data; no expert ratings, patient data or clinical
+  validation exist. Force is a simulated proxy (0..1), not newtons.
+- The scripted reference follows the rules exactly; it is not an expert's performance.
+- Efficiency of motion is not scored for procedures without catheter or needle travel.
+- FMS ratings and the performance overlay are in the 2D page, not inside immersive VR.
+- The replay logger allocates one small array per simulated frame during a procedure.
+- Triangles at Light are over the Quest budget in every view (docs/PERF.md).
+- `tests/vr_emulator.py` teleport check is timing-sensitive (failed once in three runs, passed on rerun).
 
 ## Unfinished work
 
-(Updated per phase.)
+- Phase 4 (seeded cases, adaptive difficulty): not implemented (dropped first under the time rule).
+- 3D "ghost" replay of the reference device: not implemented (numeric comparison only).
+- Heart LOD at Light in the heart view: needs a visual check on the headset.
+- Headset measurements: `docs/QUEST_TEST_PLAN.md`.
+- Full browser suites were run on subsets in this round (see the table); the 14-procedure e2e and VR-procedure suites
+  were not re-run end to end after Phases 1-5.
