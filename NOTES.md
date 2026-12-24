@@ -77,6 +77,35 @@ Running log for the "Autonomous Engineering Execution" plan (2026-12-24). Marker
 - **Storage:** each new attempt stores its action log (`replay`) in IndexedDB. Size grows with procedure length
   (one small array per frame while acting). **UNKNOWN:** typical size on Quest for long sessions; not measured.
 
+## Phase 3: VR comfort and motion monitoring
+
+- **Files:** `src/vr/comfort.ts` (settings store, vignette rule, FMS rule), `src/vr/frameStats.ts` (frame-time log),
+  `src/vr/Comfort.tsx` (VR vignette ring, on-screen vignette, performance overlay); `VRRig.tsx` (snap angle and seated
+  height from the settings); Settings sheet (Comfort section); New case sheet and debrief (FMS ratings); attempts
+  (`comfort` field, `updateAttempt`).
+- **Vignette:** only during guided moves (`world.directing`: body-to-heart moves; plus a 1.2 s pulse when entering or
+  leaving a chamber), never for head motion. In VR it is a head-locked sphere with a radial shader, hidden (no draw call)
+  when not showing. On screen it is a CSS ring at 60% of the VR strength, only inside the simulator (the landing page
+  keeps its look). Modes Off / On (default) / Strong.
+- **Seated mode:** raises the XR origin by 0.1-0.8 m (default 0.4 m). **Verified:** nothing else in `src/` moves the XR
+  origin (only `VRRig.tsx`), so setting its height does not fight other code. Teleport keeps the height.
+- **Snap turn:** 15/30/45/60 degrees (default 30, as before).
+- **Frame times:** measured from the render loop (`requestAnimationFrame`, or the XR frame loop in VR): a 900-frame
+  ring buffer for the overlay and a 0.5 ms histogram per attempt (no allocation per frame). Not GPU time. The headset's
+  target rate is read from `XRSession.frameRate` when the browser exposes it; otherwise it is recorded as unknown.
+  **UNKNOWN:** whether the Quest Browser exposes `frameRate` (not testable here). Each attempt saves p50/p95, mean fps,
+  target rate and the share of frames over 1.5x the target frame time.
+- **Fast Motion Sickness scale (FMS, Keshavarz & Hecht 2011):** optional 0-20 rating before the case (New case sheet)
+  and after it (debrief), saved with the attempt. A rating of 10 or more, or a rise of 5 or more, turns the vignette up
+  one level and the Settings sheet says why. These thresholds are this app's design choices, not clinical cut-offs.
+- **Limitation:** the FMS ratings and the overlay are in the 2D page. In the headset they are entered before entering
+  and after leaving VR; the overlay is not visible inside immersive VR (the numbers are still recorded).
+
+## Phase 4: seeded cases and adaptive difficulty: not implemented
+
+- Dropped first, as the plan's time rule says. No code was written for it. The replay log already has a `seed` field
+  (null today) for when seeded cases exist.
+
 ## Decisions
 
 - Each phase is committed and pushed to `main` only after `npm test` and `npm run build` pass, so the live site (GitHub
@@ -84,7 +113,23 @@ Running log for the "Autonomous Engineering Execution" plan (2026-12-24). Marker
 
 ## Tests performed
 
-(Filled in per phase with the commands actually run and their results.)
+All runs on 2026-12-24 in this workspace: Node 22, Chrome with SwiftShader (software GPU), Meta IWER emulator.
+
+| Phase | Command | Result |
+| --- | --- | --- |
+| 0 | `npm test` / `npm run build` | 72/72 passed / built |
+| 0 | `tests/landing.py` | ALL PASS |
+| 1 | `npm test` | 102/102 passed |
+| 1 | `tests/attempt_migration.py` | ALL PASS (old record loads as v1, DB stays version 2) |
+| 1 | `tests/e2e_procedures.py /tmp stent vsdPatch drill:stent` | ALL PASS; assessment shown with its label each time |
+| 2 | `npm test` | 128/128 passed |
+| 2 | `tests/e2e_procedures.py /tmp stent avr drill:tavr` | ALL PASS; each saved log of the mouse-driven session replayed **identical** (81 and 23 logged actions for AVR and the TAVR drill), reference comparison shown with its label |
+| 3 | `npm test` | 137/137 passed |
+| 3 | `tests/vr_emulator.py /tmp` (30°, standing) | first run: 9/10, teleport did not move the origin within 5 frames; rerun: 10/10. Recorded as a timing-sensitive test (the same teleport passed in the seated run) |
+| 3 | `SNAP=45 SEATED=0.4 tests/vr_emulator.py /tmp` | first run: panel presses failed because the test aimed the controller as if the origin were at floor level; test fixed to aim relative to the XR origin; rerun: 10/10 (origin y 0.40 m, snap 45°) |
+| 3 | `tests/comfort.py` | run 1: the test's fake debrief used a non-existent condition id (fixed); run 2: vignette fade-out too slow at the software renderer's ~3 fps because the easing step was capped at 0.1 s per frame (cap raised to 0.5 s; test waits up to 10 s); run 3: ALL PASS (7/7) |
+
+The P3 browser tests ran on a build that also contained the Phase 5 read-back change (built together).
 
 ## Known limitations
 

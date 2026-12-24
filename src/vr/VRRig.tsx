@@ -1,4 +1,4 @@
-// VR core: room-scale origin with teleport and 30° snap-turn, comfort fades, the wrist menu,
+// VR core: room-scale origin with teleport and snap-turn (angle and seated height from the comfort settings), comfort fades, the wrist menu,
 // grabbing and two-hand resizing of the heart, and haptic heartbeats while holding it.
 import { useMemo, useRef } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
@@ -14,6 +14,7 @@ import { Button3D, Panel3D, grid } from './ui3d';
 import { VRPanel, VRMonitor, VRImaging } from './VRPanel';
 import { session } from '../procedures/session';
 import { xrStore } from './xrStore';
+import { useComfort } from './comfort';
 
 export const vrOrigin: { obj: THREE.Group | null } = { obj: null };
 
@@ -72,11 +73,15 @@ export function heartGrabHandlers() {
 /* ------------------------------------------------------------------ rig */
 export function VRRig() {
   const origin = useRef<THREE.Group>(null);
-  useXRControllerLocomotion(origin, false, { type: 'snap', degrees: 30, deadZone: 0.6 }, 'left');
+  const snapDeg = useComfort((c) => c.snapDeg);
+  const seatedY = useComfort((c) => (c.seated ? c.seatedOffset : 0));
+  useXRControllerLocomotion(origin, false, { type: 'snap', degrees: snapDeg, deadZone: 0.6 }, 'left');
   const left = useXRInputSourceState('controller', 'left');
   const buzz = useRef(0);
   useFrame((_, dt) => {
     vrOrigin.obj = origin.current;
+    // seated mode: raise the view so a seated person sees the scene at standing height
+    if (origin.current && origin.current.position.y !== seatedY) origin.current.position.y = seatedY;
     // heartbeat in the hand while holding the heart
     if (grabState.holding() && engine.out.events.includes('qrs')) for (const g of grabs.values()) pulse(g.hand, 0.3, 35);
     // during a procedure the left stick pushes (forward) or pulls (back) the catheter; wall contact buzzes the hand
@@ -90,7 +95,7 @@ export function VRRig() {
     <>
       <XROrigin ref={origin} />
       <IfInSessionMode allow="immersive-vr">
-        <TeleportTarget onTeleport={(p) => fadeThen(() => { if (origin.current) origin.current.position.set(p.x, 0, p.z); })}>
+        <TeleportTarget onTeleport={(p) => fadeThen(() => { if (origin.current) origin.current.position.set(p.x, seatedY, p.z); })}>
           <mesh rotation-x={-Math.PI / 2} position={[0, 0.002, 0]} name="teleport-floor" pointerEventsType={{ allow: 'teleport' }}>
             <circleGeometry args={[4, 48]} />
             <meshBasicMaterial transparent opacity={0} depthWrite={false} />

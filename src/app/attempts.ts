@@ -31,6 +31,15 @@ export interface Attempt {
   assessment?: Assessment;
   /** Every input of the hands-on procedure, replayable (src/replay). */
   replay?: ActionLog;
+  /** Comfort for this attempt: Fast Motion Sickness ratings (0-20) before and after, settings, frame times. */
+  comfort?: AttemptComfort;
+}
+
+export interface AttemptComfort {
+  fmsPre: number | null; fmsPost: number | null;
+  vignette: string; seated: boolean; snapDeg: number; vr: boolean;
+  /** Frame times from the render loop (browser-measured, not GPU time). */
+  frames: { p50: number; p95: number; fps: number; targetHz: number | null; slowShare: number | null } | null;
 }
 
 export const ATTEMPT_FORMAT = 2;
@@ -48,6 +57,7 @@ export function normalizeAttempt(raw: unknown): Attempt {
     wrongDiagnoses: num(a.wrongDiagnoses), wrongTreatments: num(a.wrongTreatments), wrongActions: num(a.wrongActions), complications: num(a.complications),
     hints: num(a.hints), secondsToDiagnosis: num(a.secondsToDiagnosis), totalSeconds: num(a.totalSeconds), solved: !!a.solved, score: num(a.score),
     v: typeof a.v === 'number' ? a.v : 1, procedure: typeof a.procedure === 'string' ? a.procedure : undefined, assessment,
+    comfort: a.comfort && typeof a.comfort === 'object' ? a.comfort as AttemptComfort : undefined,
     replay: a.replay && typeof a.replay === 'object' && (a.replay as ActionLog).format === 'cardioverse-replay' ? a.replay as ActionLog : undefined,
   };
 }
@@ -75,14 +85,26 @@ function open(): Promise<IDBDatabase | null> {
   });
 }
 
-export async function saveAttempt(a: Attempt): Promise<void> {
+/** Saves an attempt; resolves to its key (null when it could only be kept in memory). */
+export async function saveAttempt(a: Attempt): Promise<number | null> {
   const db = await open();
   a = { ...a, v: ATTEMPT_FORMAT };
   if (a.id == null) delete a.id; // an explicit undefined key is rejected by IndexedDB's auto-increment store
-  if (!db) { mem.push({ ...a, id: mem.length + 1 }); return; }
-  await new Promise<void>((res) => {
-    const tx = db.transaction(STORE, 'readwrite'); tx.objectStore(STORE).add(a);
-    tx.oncomplete = () => res(); tx.onerror = () => { mem.push(a); res(); };
+  if (!db) { mem.push({ ...a, id: mem.length + 1 }); return null; }
+  return new Promise<number | null>((res) => {
+    const tx = db.transaction(STORE, 'readwrite'); const r = tx.objectStore(STORE).add(a); let key: number | null = null;
+    r.onsuccess = () => { key = typeof r.result === 'number' ? r.result : null; };
+    tx.oncomplete = () => res(key); tx.onerror = () => { mem.push(a); res(null); };
+  });
+}
+
+/** Adds fields to a saved attempt (e.g. the motion-sickness rating given after the debrief). Other fields are kept. */
+export async function updateAttempt(id: number, patch: Partial<Attempt>): Promise<boolean> {
+  const db = await open(); if (!db) return false;
+  return new Promise<boolean>((res) => {
+    const tx = db.transaction(STORE, 'readwrite'); const st = tx.objectStore(STORE); const g = st.get(id);
+    g.onsuccess = () => { if (g.result) st.put({ ...g.result, ...patch, id }); };
+    tx.oncomplete = () => res(!!g.result); tx.onerror = () => res(false);
   });
 }
 

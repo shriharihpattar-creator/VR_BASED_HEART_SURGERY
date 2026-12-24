@@ -1,4 +1,5 @@
 // Learning tools: topic quizzes (and "Quiz me" on a part), the progress screen, settings and the 3-step guide.
+import { useComfort, SNAP_ANGLES, SEATED_RANGE, type VignetteMode } from '../vr/comfort';
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, X, Download, Trash2, ArrowRight, MousePointerClick, ZoomIn, Stethoscope } from 'lucide-react';
@@ -176,6 +177,7 @@ export function SettingsSheet() {
               </button>
             ))}
           </div>
+          <ComfortSettingsSection />
           <div className="mt-6 flex flex-wrap gap-3">
             <button className="pill pill-quiet" aria-pressed={sound} onClick={a.toggleSound}>{sound ? 'Heart sounds on' : 'Heart sounds off'}</button>
             <button className="pill pill-quiet" onClick={() => { a.setSheet(null); a.go('sim'); a.setGuide(0); }}>Show the 3-step guide</button>
@@ -222,5 +224,37 @@ export function Guide() {
         <div className="mt-4 flex gap-1.5" aria-hidden>{STEPS.map((_, i) => <span key={i} className={`h-1.5 flex-1 rounded-pill ${i <= step ? 'bg-accent' : 'bg-line'}`} />)}</div>
       </motion.div>
     </motion.div>
+  );
+}
+
+/** VR comfort: vignette, seated height, snap-turn angle and the performance overlay (saved in this browser). */
+function ComfortSettingsSection() {
+  const c = useComfort();
+  const chip = (on: boolean) => `rounded-full px-3 py-1.5 text-[13px] font-semibold transition-colors ${on ? 'bg-[#15171b] text-white' : 'bg-raised hover:bg-line'}`;
+  return (
+    <section className="mt-6" aria-label="Comfort">
+      <h3 className="text-[12px] font-semibold text-ink-2">Comfort (VR)</h3>
+      {c.autoReason && <p className="mt-2 rounded-card bg-[#fff6e5] p-3 text-[13px] text-ink-strong">{c.autoReason}</p>}
+      <div className="mt-2 grid grid-cols-[120px_1fr] items-center gap-x-3 gap-y-3 text-[14px]">
+        <span>Vignette</span>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Vignette">
+          {(['off', 'on', 'strong'] as VignetteMode[]).map((m) => <button key={m} aria-pressed={c.vignette === m} className={chip(c.vignette === m)} onClick={() => c.set({ vignette: m, autoReason: null })}>{m === 'off' ? 'Off' : m === 'on' ? 'On' : 'Strong'}</button>)}
+        </div>
+        <span>Snap turn</span>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Snap turn angle">
+          {SNAP_ANGLES.map((d) => <button key={d} aria-pressed={c.snapDeg === d} className={chip(c.snapDeg === d)} onClick={() => c.set({ snapDeg: d })}>{d}°</button>)}
+        </div>
+        <span>Seated</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <button aria-pressed={c.seated} className={chip(c.seated)} onClick={() => c.set({ seated: !c.seated })}>{c.seated ? 'Seated' : 'Standing'}</button>
+          {c.seated && <label className="flex items-center gap-2 text-[13px] text-ink-2">Raise view
+            <input type="range" min={SEATED_RANGE[0]} max={SEATED_RANGE[1]} step={0.05} value={c.seatedOffset} aria-label="Seated height offset (m)" onChange={(e) => c.set({ seatedOffset: Number(e.target.value) })} />
+            <span className="w-12 tabular-nums">{c.seatedOffset.toFixed(2)} m</span></label>}
+        </div>
+        <span>Performance</span>
+        <div><button aria-pressed={c.perfOverlay} className={chip(c.perfOverlay)} onClick={() => c.set({ perfOverlay: !c.perfOverlay })}>{c.perfOverlay ? 'Overlay on' : 'Overlay off'}</button></div>
+      </div>
+      <p className="mt-2 text-[12px] text-ink-2">The vignette darkens the edges of view only during guided moves (body to heart, entering a chamber), not when you move your head.</p>
+    </section>
   );
 }

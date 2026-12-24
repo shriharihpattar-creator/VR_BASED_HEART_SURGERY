@@ -1,4 +1,5 @@
 import { Component, Suspense, useEffect, type ReactNode } from 'react';
+import { ComfortRig, ComfortDOM } from './vr/Comfort';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, PerformanceMonitor } from '@react-three/drei';
 import { XR, IfInSessionMode } from '@react-three/xr';
@@ -88,10 +89,12 @@ export default function App() {
             <Director />
             <LandingCamera />
             <VRRig />
+            <ComfortRig />
           </XR>
         </Canvas>}</GLBoundary>
       </div>
       <GlobalBar />
+      <ComfortDOM />
       <AnimatePresence>{screen === 'start' && <Landing key="landing" />}</AnimatePresence>
       {screen !== 'start' && <SimScreen />}
       <Sheets />

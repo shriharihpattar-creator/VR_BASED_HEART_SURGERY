@@ -10,6 +10,8 @@ import { imaging } from '../procedures/Imaging';
 import { CONDITIONS, TREATMENT_FOR, TREATMENT_WHY, TREATMENTS, CASES, DIAGNOSES } from '../engine/conditions';
 import { downloadCSV, downloadJSON, listAttempts, type Attempt } from '../app/attempts';
 import type { Assessment } from '../assessment/types';
+import { updateAttempt } from '../app/attempts';
+import { useComfort, fmsAdjust, clampFms, FMS_MAX } from '../vr/comfort';
 import { METRIC_SOURCES } from '../assessment/types';
 import { scriptedReference, REFERENCE_LABEL, type Reference } from '../replay/reference';
 import type { TreatmentId } from '../engine/conditions';
@@ -243,6 +245,7 @@ function AlarmCard({ a }: { a: { secs: number; recognised: boolean; name: string
 
 export function NewCaseSheet() {
   const sheet = useApp((s) => s.sheet);
+  const [fms, setFms] = useState<number | null>(null);
   return (
     <AnimatePresence>
       {sheet === 'newcase' && (
@@ -250,12 +253,13 @@ export function NewCaseSheet() {
           <p className="mb-5 text-[15px] text-ink-strong">A patient arrives. Explore the heart, diagnose the problem, then treat it with the instruments.</p>
           <div className="flex flex-col gap-3">
             {MODES.map(([m, t, d]) => (
-              <button key={m} className="rounded-card bg-raised p-4 text-left transition-colors hover:bg-line" onClick={() => useApp.getState().startCase(m)}>
+              <button key={m} className="rounded-card bg-raised p-4 text-left transition-colors hover:bg-line" onClick={() => { useApp.getState().startCase(m); const c = useApp.getState().cs; if (c) useApp.setState({ cs: { ...c, fmsPre: fms } }); }}>
                 <span className="block text-[17px] font-semibold">{t}</span><span className="text-[14px] text-ink-2">{d}</span>
               </button>
             ))}
           </div>
           <SurpriseSwitch />
+          <FmsInput label="Before you start: how do you feel?" value={fms} onChange={setFms} />
         </Sheet>
       )}
     </AnimatePresence>
@@ -319,6 +323,7 @@ export function Debrief() {
             </section>
           )}
           {cs.assessment && <AssessmentPanel a={cs.assessment} />}
+          <FmsPost />
           {cs.assessment && cs.treatment && <ReferenceComparison a={cs.assessment} id={cs.treatment} surprise={!!cs.surprise} />}
           <section className="mt-6">
             <h3 className="mb-2 text-[12px] font-semibold text-ink-2">Timeline</h3>
@@ -450,3 +455,44 @@ function ReferenceComparison({ a, id, surprise }: { a: Assessment; id: Treatment
   );
 }
 
+/** Fast Motion Sickness scale (Keshavarz & Hecht, 2011): 0 = no sickness at all, 20 = frank sickness. Optional. */
+function FmsInput({ label, value, onChange }: { label: string; value: number | null; onChange: (v: number | null) => void }) {
+  return (
+    <div className="mt-4 rounded-card border border-line p-4" aria-label="Motion sickness rating">
+      <p className="text-[15px] font-semibold">{label}</p>
+      <p className="text-[13px] text-ink-2">Motion sickness, 0 = none at all, 20 = severe (Fast Motion Sickness scale). Optional; saved with this attempt.</p>
+      <div className="mt-3 flex items-center gap-3">
+        <input type="range" min={0} max={FMS_MAX} step={1} value={value ?? 0} aria-label="Motion sickness 0 to 20" className="flex-1"
+          onChange={(e) => onChange(clampFms(Number(e.target.value)))} />
+        <span className="w-14 text-right text-[15px] font-semibold tabular-nums" data-testid="fms-value">{value == null ? '–' : `${value}/20`}</span>
+        {value != null && <button className="text-[13px] text-ink-2 underline" onClick={() => onChange(null)}>Clear</button>}
+      </div>
+    </div>
+  );
+}
+
+/** After the case: the second rating, saved onto the attempt; a high or rising score turns the vignette up. */
+function FmsPost() {
+  const cs = useApp((s) => s.cs);
+  const [v, setV] = useState<number | null>(null); const [msg, setMsg] = useState<string | null>(null);
+  if (!cs || cs.stage !== 'done') return null;
+  const save = async () => {
+    const c = useApp.getState().cs; if (!c) return;
+    const adj = fmsAdjust(useComfort.getState().vignette, c.fmsPre ?? null, v);
+    if (adj) useComfort.getState().set({ vignette: adj.mode, autoReason: adj.reason });
+    const comfort = c.comfort ? { ...c.comfort, fmsPost: v } : undefined;
+    const ok = c.attemptId != null && comfort ? await updateAttempt(c.attemptId, { comfort }) : false;
+    useApp.setState({ cs: { ...c, comfort } });
+    setMsg(`${ok ? 'Saved with this attempt.' : 'Noted for this visit (the attempt could not be updated in this browser).'}${adj ? ` ${adj.reason}` : ''}`);
+  };
+  return (
+    <div className="mt-4">
+      <FmsInput label="After the case: how do you feel now?" value={v} onChange={(x) => { setV(x); setMsg(null); }} />
+      <div className="mt-2 flex items-center gap-3">
+        <button className="pill pill-quiet" disabled={v == null} onClick={() => void save()}>Save rating</button>
+        {cs.fmsPre != null && <span className="text-[13px] text-ink-2">Before: {cs.fmsPre}/20</span>}
+        {msg && <span className="text-[13px] text-ink-strong" role="status">{msg}</span>}
+      </div>
+    </div>
+  );
+}

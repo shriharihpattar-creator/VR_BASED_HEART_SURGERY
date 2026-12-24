@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { listAttempts, saveAttempt, toCSV } from '../app/attempts';
 import { replay } from '../replay/replay';
+import { frameStats } from '../vr/frameStats';
 import { scriptedReference } from '../replay/reference';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -20,7 +21,7 @@ import type { ThreeEvent } from '@react-three/fiber';
 import { buildGeometry } from '../procedures/geometry';
 import { session } from '../procedures/session';
 import { ProcScene } from '../procedures/ProcScene';
-import { Imager } from '../procedures/Imaging';
+import { Imager, imaging } from '../procedures/Imaging';
 import { vrLog as vrLogT } from '../vr/ui3d';
 import { PROCEDURES, TOOLS } from '../procedures/defs';
 
@@ -86,7 +87,7 @@ export function HeartView() {
     if (!sim) return;
     scene.add(sim.world);
     (window as unknown as { __RC?: unknown }).__RC = THREE.Raycaster;
-    (window as unknown as { __sim?: unknown }).__sim = { sim, engine, useApp, bus, world, xr: xrStore, vrOrigin, scene, session, proc: procRef.current, gl, attempts: { listAttempts, saveAttempt, toCSV }, replay: { replay, scriptedReference },
+    (window as unknown as { __sim?: unknown }).__sim = { sim, engine, useApp, bus, world, xr: xrStore, vrOrigin, scene, session, proc: procRef.current, gl, attempts: { listAttempts, saveAttempt, toCSV }, replay: { replay, scriptedReference }, imaging, frameStats,
       defs: { tools: Object.fromEntries(Object.entries(TOOLS).map(([k, v]) => [k, v.name])), procNames: Object.fromEntries(Object.entries(PROCEDURES).map(([k, v]) => [k, v.name])) },
       project: (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(camera); const r = gl.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; } };
     // compile every view's shaders while the page is idle, so switching views later never stalls

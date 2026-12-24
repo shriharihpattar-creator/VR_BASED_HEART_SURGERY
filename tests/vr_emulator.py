@@ -1,6 +1,8 @@
 # Drives Meta's WebXR emulator (IWER, Quest 3 profile) through the VR core: enter VR, grab, press, teleport, snap-turn.
 # Emulator results are not headset results: frame rate, comfort, hand tracking and haptics need the real Quest.
-import asyncio, sys, json
+import asyncio, sys, json, os, math
+# Comfort settings under test (defaults: 30° snap, standing): SNAP=45 SEATED=0.4 python3 tests/vr_emulator.py
+SNAP = int(os.environ.get('SNAP', '30')); SEATED = float(os.environ.get('SEATED', '0'))
 from playwright.async_api import async_playwright
 URL = 'http://localhost:4173/?emulate'
 OUT = sys.argv[1] if len(sys.argv) > 1 else '/tmp'
@@ -19,6 +21,7 @@ async def main():
         errs = []
         pg.on('pageerror', lambda e: errs.append(str(e)))
         pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
+        await pg.add_init_script(f"try {{ localStorage.setItem('cv.comfort', JSON.stringify({{ vignette: 'on', seated: {'true' if SEATED else 'false'}, seatedOffset: {SEATED or 0.4}, snapDeg: {SNAP}, perfOverlay: false }})); }} catch (e) {{}}")
         await pg.goto(URL)
         await pg.wait_for_function('window.__sim && window.__sim.world.body && window.__iwer', timeout=240000)
         await frames(pg, 5)
@@ -39,7 +42,15 @@ async def main():
         await pg.screenshot(path=f'{OUT}/vr_body.png')
         # heart space
         await pg.evaluate("window.__sim.useApp.getState().setSpace('heart')")
-        await pg.wait_for_function('window.__sim.world.transition > 0.99', timeout=300000)
+        vmax = 0.0
+        for _ in range(3000):
+            lv, tr = await pg.evaluate('[(window.__comfort || {}).level || 0, window.__sim.world.transition]')
+            vmax = max(vmax, lv)
+            if tr > 0.99: break
+            await pg.wait_for_timeout(30)
+        check('comfort vignette during the guided move', vmax > 0.3, f'peak level {vmax:.2f}')
+        oy = await pg.evaluate("window.__sim.vrOrigin.obj.position.y")
+        check('seated height' if SEATED else 'standing height', abs(oy - SEATED) < 1e-6, f'origin y {oy:.2f} m')
         await frames(pg, 3)
         await pg.screenshot(path=f'{OUT}/vr_heart.png')
         # --- grab: put the right controller inside the heart, squeeze, move, release
@@ -73,8 +84,8 @@ async def main():
         x0 = await pg.evaluate("window.__sim.useApp.getState().view.xray")
         aim = """(name) => { const sc = window.__sim.scene; let o = null; sc.traverse((c) => { if (c.name === name && c.visible) o = c; });
             if (!o) return null; const T = o.position.constructor; const w = new T(); o.getWorldPosition(w);
-            const cp = new T(0.15, 1.35, -0.15);
-            const d = new T(w.x - cp.x, w.y - cp.y, w.z - cp.z).normalize();
+            const cp = new T(0.15, 1.35, -0.15); const og = window.__sim.vrOrigin.obj.position;  // the pose is relative to the XR origin (raised when seated)
+            const d = new T(w.x - cp.x - og.x, w.y - cp.y - og.y, w.z - cp.z - og.z).normalize();
             const Q = window.__sim.sim.root.quaternion.constructor; const q = new Q().setFromUnitVectors(new T(0,0,-1), d);
             window.__vr.pose('controller-right', [cp.x, cp.y, cp.z], [q.x, q.y, q.z, q.w]); return [w.x, w.y, w.z]; }"""
         where = await pg.evaluate(f"({aim})('vr-button:X-ray')")
@@ -114,15 +125,14 @@ async def main():
         print('vrlog', await pg.evaluate("(window.__vrLog || []).slice(-6)"))
         moved = ((o1[0]-o0[0])**2 + (o1[2]-o0[2])**2) ** 0.5
         check('teleport', moved > 0.3, f'origin moved {moved:.2f} m to {[round(v,2) for v in o1]}')
-        # --- snap turn 30 degrees
+        # --- snap turn (comfort setting)
         r0 = await pg.evaluate("window.__sim.vrOrigin.obj.rotation.y")
         await pg.evaluate("window.__vr.stick('controller-right', 1, 0)")
         await frames(pg, 4)
         await pg.evaluate("window.__vr.stick('controller-right', 0, 0)")
         await frames(pg, 3)
         r1 = await pg.evaluate("window.__sim.vrOrigin.obj.rotation.y")
-        import math
-        check('snap turn 30°', abs(abs(r1 - r0) - math.radians(30)) < 0.05, f'{math.degrees(r1 - r0):.1f}°')
+        check(f'snap turn {SNAP}°', abs(abs(r1 - r0) - math.radians(SNAP)) < 0.05, f'{math.degrees(r1 - r0):.1f}°')
         await pg.screenshot(path=f'{OUT}/vr_after.png')
         check('no page errors', not [e for e in errs if 'favicon' not in e], '; '.join(errs[:3]))
         await b.close()

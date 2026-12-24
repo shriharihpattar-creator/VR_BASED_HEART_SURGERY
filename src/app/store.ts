@@ -15,7 +15,9 @@ import { ActionLogger, apply } from '../replay/drive';
 import type { Action } from '../replay/types';
 import { assess } from '../assessment/scoring';
 import type { Assessment } from '../assessment/types';
-import { saveAttempt, saveQuiz } from './attempts';
+import { saveAttempt, saveQuiz, type AttemptComfort } from './attempts';
+import { useComfort } from '../vr/comfort';
+import { frameStats } from '../vr/frameStats';
 import { world } from './world';
 import { pickQuestions, questionsForPart, TOPICS, type Question, type QuizTopic } from '../data/quiz';
 
@@ -44,6 +46,11 @@ export interface CaseState {
   surprise?: boolean;
   /** Seed the case was generated from, when it was (saved with the replay log). */
   seed?: number;
+  /** Fast Motion Sickness rating (0-20) given before the case, if any. */
+  fmsPre?: number | null;
+  /** Key of the saved attempt (to add the after-case rating). */
+  attemptId?: number | null;
+  comfort?: AttemptComfort;
 }
 
 /** What the UI shows of the running procedure (refreshed about 12 times a second). */
@@ -240,14 +247,17 @@ function finishCase() {
   session.rec = null;
   useApp.setState({ cs: { ...cs, stage: 'done', score, total, solved, events, assessment }, sheet: 'debrief' });
   st.setMsg(solved ? `Done. Score ${score}/100` : `Case over. Score ${score}/100`, solved ? TREATMENT_WHY[cs.treatment!] : `The patient had ${lc(CONDITIONS[cs.k].name)}. ${TREATMENT_WHY[CASES[cs.k].treat]}`);
+  const cf = useComfort.getState(); const fr = frameStats.attemptSummary();
+  const comfort: AttemptComfort = { fmsPre: cs.fmsPre ?? null, fmsPost: null, vignette: cf.vignette, seated: cf.seated, snapDeg: cf.snapDeg, vr: st.xr,
+    frames: fr ? { p50: fr.p50, p95: fr.p95, fps: fr.fps, targetHz: fr.targetHz, slowShare: fr.slowShare } : null };
   void saveAttempt({
     date: new Date().toISOString(), mode: cs.tm, condition: cs.k, conditionName: CONDITIONS[cs.k].name,
     diagnosis: cs.direct ? '' : (DIAGNOSES.find(([d]) => d === cs.firstDiag)?.[1] ?? ''), diagnosisCorrect: cs.direct || cs.firstDiag === cs.k,
     treatment: TREATMENTS.find(([t]) => t === cs.treatment)?.[1] ?? '', treatmentCorrect: cs.wrongT === 0 && !!cs.treatment && TREATMENT_FOR[cs.treatment] === cs.k,
     wrongDiagnoses: cs.wrongD, wrongTreatments: cs.wrongT, wrongActions: run?.wrong ?? 0, complications: run?.complications ?? 0,
     hints: cs.hints + (run?.hints ?? 0), secondsToDiagnosis: Math.round(cs.tDiag), totalSeconds: Math.round(total), solved, score,
-    procedure: run?.id, assessment, replay: replayLog,
-  });
+    procedure: run?.id, assessment, replay: replayLog, comfort,
+  }).then((id) => { const c = useApp.getState().cs; if (c && c.stage === 'done') useApp.setState({ cs: { ...c, attemptId: id, comfort } }); });
 }
 
 function startProcedure(id: TreatmentId) {
@@ -255,6 +265,7 @@ function startProcedure(id: TreatmentId) {
   session.offset = caseSeconds(cs); guideFor = -1;
   session.run = new ProcedureRun(id, geo, onEffect, { fluid: engine.ov.fluid, surprise: cs.surprise ? SURPRISE_FOR[id] : undefined });
   session.rec = new AssessmentRecorder(session.run);
+  frameStats.resetAttempt();
   session.log = new ActionLogger(session.run, { seed: cs.seed ?? null, surprise: cs.surprise ? SURPRISE_FOR[id]?.kind ?? null : null, fluid: engine.ov.fluid, source: 'student' });
   useApp.setState({ cs: { ...cs, stage: 'proc', treatment: id } });
   if (st.inside) bus.emit({ type: 'outside' });
