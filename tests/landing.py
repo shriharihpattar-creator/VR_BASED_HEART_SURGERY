@@ -53,7 +53,7 @@ async def main():
 
         # procedure library filter
         await L.get_by_role('tab', name='Open-heart surgery', exact=False).click(); await pg.wait_for_timeout(900)
-        res['library_filter'] = await L.locator('#procedures').get_by_role('button', name='Practice', exact=False).count() == 3
+        res['library_filter'] = await L.locator('#procedures').get_by_role('link', name='Practice', exact=False).count() == 3
 
         # copy the address; Enter on a focused button does not jump into the simulator
         await btn('Copy').click(); await pg.wait_for_timeout(400)
@@ -76,7 +76,7 @@ async def main():
             (lambda: btn('Enter the Simulation', scope=pg.get_by_role('navigation', name='Main')), f"{ST}.screen === 'sim' && {ST}.space === 'heart' && window.__sim.world.transition > 0.99", 'enter_simulation'),
             (lambda: btn('Explore Anatomy: Explore the anatomy'), f"{ST}.space === 'heart' && {ST}.view.labels", 'explore_anatomy'),
             (lambda: btn('Surgical Interaction: Try a guided procedure'), f"{ST}.proc && /TAVR/.test({ST}.proc.name)", 'guided_procedure'),
-            (lambda: btn('Practice Aortic valve replacement'), f"{ST}.proc && {ST}.proc.name === 'Aortic valve replacement'", 'library_practise'),
+            (lambda: L.get_by_role('link', name='Practice Aortic valve replacement', exact=True).first, f"{ST}.proc && {ST}.proc.name === 'Aortic valve replacement'", 'library_practise'),
             (lambda: btn('Take the blood tour'), f"{ST}.inside === 'RA'", 'blood_tour'),
             (lambda: btn('Start a patient case'), f"{ST}.sheet === 'newcase'", 'patient_case'),
         ]
