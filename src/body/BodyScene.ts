@@ -107,15 +107,19 @@ function skinMaterial(shared: U): THREE.ShaderMaterial {
         if (p.y < 1.47 || p.z < 0.0) return 0.0;
         float ax = abs(p.x), f = smoothstep(0.02, 0.06, p.z);
         float d = 0.0;
-        d += 0.0032 * g2(vec2(ax - 0.030, p.y - 1.6075), vec2(0.026, 0.0065));   // brow ridge
-        d -= 0.0045 * g2(vec2(ax - 0.037, p.y - 1.5955), vec2(0.019, 0.0115));   // deep-set eyes
-        d += 0.0016 * g2(vec2(ax - 0.037, p.y - 1.5805), vec2(0.013, 0.0042));   // under-eye bags
-        d += 0.0034 * g2(vec2(ax - 0.052, p.y - 1.5735), vec2(0.017, 0.0095));   // cheekbones
-        d -= 0.0042 * g2(vec2(ax - 0.047, p.y - 1.5435), vec2(0.018, 0.0150));   // hollow cheeks
-        d -= 0.0022 * g2(vec2(ax - 0.066, p.y - 1.6050), vec2(0.010, 0.0160));   // temples
-        d += 0.0024 * g2(vec2(ax - 0.058, p.y - 1.5060), vec2(0.014, 0.0100));   // angle of the jaw
-        d += 0.0022 * g2(vec2(p.x, p.y - 1.4985), vec2(0.016, 0.0070));         // chin
-        d -= 0.0012 * g2(vec2(ax - 0.024, p.y - 1.5360), vec2(0.004, 0.0120));   // folds beside the mouth
+        d += 0.0045 * g2(vec2(ax - 0.030, p.y - 1.6075), vec2(0.026, 0.0065));   // brow ridge
+        d -= 0.0068 * g2(vec2(ax - 0.037, p.y - 1.5955), vec2(0.019, 0.0120));   // deep-set eyes
+        d += 0.0024 * g2(vec2(ax - 0.037, p.y - 1.5800), vec2(0.013, 0.0045));   // under-eye bags
+        d -= 0.0016 * g2(vec2(ax - 0.037, p.y - 1.5745), vec2(0.014, 0.0022));   // the crease under them
+        d += 0.0050 * g2(vec2(ax - 0.053, p.y - 1.5740), vec2(0.016, 0.0085));   // sharp cheekbones
+        d -= 0.0062 * g2(vec2(ax - 0.047, p.y - 1.5430), vec2(0.018, 0.0150));   // hollow cheeks
+        d -= 0.0034 * g2(vec2(ax - 0.066, p.y - 1.6050), vec2(0.010, 0.0160));   // temples
+        d += 0.0026 * g2(vec2(ax - 0.058, p.y - 1.5060), vec2(0.014, 0.0100));   // angle of the jaw
+        d += 0.0030 * g2(vec2(ax - 0.040, p.y - 1.5050), vec2(0.012, 0.0080));   // jowls
+        d += 0.0024 * g2(vec2(p.x, p.y - 1.4985), vec2(0.016, 0.0070));         // chin
+        d -= 0.0026 * g2(vec2(ax - 0.022 - 0.35 * (1.551 - p.y), p.y - 1.5350), vec2(0.0035, 0.0170));   // deep folds from nose to mouth
+        d -= 0.0014 * g2(vec2(ax - 0.026, p.y - 1.5110), vec2(0.0035, 0.0080));  // lines from the mouth corners
+        d -= 0.0008 * g2(vec2(p.x, p.y - 1.5320), vec2(0.004, 0.0040));         // the groove above the lip
         return d * f;
       }
       void main(){
@@ -151,12 +155,13 @@ function skinMaterial(shared: U): THREE.ShaderMaterial {
         skin = mix(skin, vec3(0.30, 0.22, 0.18), 0.6 * brow * smoothstep(0.05, 0.07, vP.z));
         // fine lines: forehead, between the brows, the folds from nose to mouth, beside the eyes
         float lines = 0.0;
-        for (int i = 0; i < 3; i++) lines = max(lines, smoothstep(0.0012, 0.0, abs(vP.y - (1.622 + 0.009 * float(i)) - 0.4 * vP.x * vP.x)) * smoothstep(0.05, 0.035, ax));
+        for (int i = 0; i < 4; i++) lines = max(lines, smoothstep(0.0016, 0.0, abs(vP.y - (1.619 + 0.0085 * float(i)) - 0.4 * vP.x * vP.x + 0.0015 * sin(vP.x * 140.0 + float(i)))) * smoothstep(0.055, 0.035, ax));
+        lines = max(lines, smoothstep(0.0013, 0.0, abs(ax - 0.006)) * step(1.604, vP.y) * step(vP.y, 1.618));   // frown lines between the brows
         float t = clamp((1.551 - vP.y) / 0.03, 0.0, 1.0);
         lines = max(lines, smoothstep(0.0016, 0.0, abs(ax - (0.019 + 0.013 * t))) * step(1.519, vP.y) * step(vP.y, 1.553));
-        lines = max(lines, smoothstep(0.0012, 0.0, abs(vP.y - 1.590 + 0.5 * (ax - 0.058))) * smoothstep(0.054, 0.058, ax) * smoothstep(0.068, 0.062, ax));
-        skin *= 1.0 - 0.22 * lines * front;
-        skin *= 1.0 - 0.22 * blob(vec2(ax - 0.036, vP.y - 1.597), vec2(0.026, 0.017)) * front;          // eye sockets
+        for (int i = 0; i < 3; i++) lines = max(lines, smoothstep(0.0012, 0.0, abs(vP.y - 1.5905 - 0.004 * float(i - 1) + (0.4 + 0.25 * float(i - 1)) * (ax - 0.058))) * smoothstep(0.054, 0.058, ax) * smoothstep(0.07, 0.063, ax));   // crow's feet
+        skin *= 1.0 - 0.34 * lines * front;
+        skin *= 1.0 - 0.28 * blob(vec2(ax - 0.036, vP.y - 1.597), vec2(0.026, 0.017)) * front;          // eye sockets
         skin *= 1.0 - 0.18 * smoothstep(0.0, -0.7, n.y);                                                  // under the nose, chin and jaw
         vec3 face = skin * (0.22 + 0.92 * w) + vec3(0.30, 0.06, 0.04) * (1.0 - w) * w * 0.9;   // warm light scattered at the shadow edge
         face += vec3(0.16) * pow(max(dot(n, H), 0.0), 28.0) + vec3(0.10, 0.07, 0.06) * fr;      // soft sheen, rim
@@ -196,7 +201,7 @@ function eyeball(x: number, shared: U): THREE.Mesh {
         #include <colorspace_fragment>
       }`,
   }));
-  m.position.set(x, 1.5938, 0.0748 - r * 0.92 - 0.0018); m.rotation.y = -x * 2.2;   // a slight inward turn so both look at the viewer
+  m.position.set(x, 1.5938, 0.0748 - r * 0.92 - 0.0028); m.rotation.y = -x * 2.2;   // a slight inward turn so both look at the viewer
   m.raycast = () => {}; m.renderOrder = 11;
   return m;
 }
