@@ -85,7 +85,7 @@ function anatomyMaterial(kind: string, shared: U): THREE.MeshStandardMaterial {
         : `{ vec3 q = vObjP * 420.0; float g = fract(sin(dot(floor(q), vec3(12.9898, 78.233, 37.719))) * 43758.5453); diffuseColor.rgb *= 0.93 + 0.1 * g; }`}
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SEL.r.toFixed(3)}, ${SEL.g.toFixed(3)}, ${SEL.b.toFixed(3)}), vSel * 0.5);
         diffuseColor.a *= uFade;
-        ${kind === 'brain' ? '' : 'if (uSee > 0.5 && vObjP.y > uCapY) discard;   // the top of the head is opened to show the brain\n        if (uFace > 0.5 && vObjP.y > uHeadY + ' + (kind === 'bone' ? '-0.016' : '0.004') + ' && vObjP.y < uCapY + (uSee > 0.5 ? 0.0 : 1.0)) discard;   // inside the face: hidden by the skin (and would show through the nostrils and lips)'}`)
+        ${kind === 'brain' ? '' : 'if (uHeadOnly > 0.5 && abs(vObjP.x) > 0.205 && vObjP.y < 0.829 && vObjP.y > 0.6) discard;   // inside the hands: covered by their muscle layer\n        if (uSee > 0.5 && vObjP.y > uCapY) discard;   // the top of the head is opened to show the brain\n        if (uFace > 0.5 && vObjP.y > uHeadY + ' + (kind === 'bone' ? '-0.016' : '0.004') + ' && vObjP.y < uCapY + (uSee > 0.5 ? 0.0 : 1.0)) discard;   // inside the face: hidden by the skin (and would show through the nostrils and lips)'}`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vSel * vec3(0.0, 0.10, 0.25);')
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + (mus ? `
         { vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition); float hx = dFdx(fibH), hy = dFdy(fibH);
@@ -126,7 +126,7 @@ function skinMaterial(shared: U): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { ...shared, uSel: { value: -1 } } as THREE.ShaderMaterial['uniforms'],
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: `attribute float aPart; uniform float uSel; varying vec3 vN, vV, vP; varying float vSel; varying float vDepth;
+    vertexShader: `attribute float aPart; attribute vec3 aSN; uniform float uSel, uHeadOnly; varying vec3 vN, vV, vP, vON; varying float vSel; varying float vDepth; varying float vHand;
       // a sculpted, deeper face: offsets along the surface around the model's own landmarks (metres)
       float g2(vec2 d, vec2 r){ vec2 q = d / r; return exp(-dot(q, q)); }
       float faceDepth(vec3 p){
@@ -161,17 +161,20 @@ function skinMaterial(shared: U): THREE.ShaderMaterial {
         // the surface turns with the new shape: tilt the normal by the offset's slope
         vec3 g = vec3(faceDepth(position + vec3(0.0005, 0.0, 0.0)), faceDepth(position + vec3(0.0, 0.0005, 0.0)), faceDepth(position + vec3(0.0, 0.0, 0.0005))) - faceDepth(position);
         g /= 0.0005; vec3 nn = normalize(normal - (g - dot(g, normal) * normal));
+        // muscle figure: the hands get a layer of muscle over the finger bones (a little fuller than the bare skin)
+        vHand = uHeadOnly * step(0.205, abs(position.x)) * smoothstep(0.884, 0.872, position.y) * step(0.6, position.y);
+        pos += aSN * 0.0017 * vHand; vON = normal;   // along the welded normal: the model's seams stay closed
         vec4 mv = modelViewMatrix * vec4(pos, 1.0); vN = normalize(normalMatrix * nn); vV = -mv.xyz; vP = position;
         vSel = abs(aPart - uSel) < 0.5 ? 1.0 : 0.0; gl_Position = projectionMatrix * mv; }`,
     // the body: a see-through shell. The head: real, opaque skin (a face, not a skull), with soft studio light,
     // a light blush, lips and brows placed from the model's own landmarks (nose tip y 1.559 m, mouth 1.525 m).
-    fragmentShader: `uniform float uFade, uSee, uCapY, uHeadOnly, uHeadY; varying vec3 vN, vV, vP; varying float vSel; varying float vDepth;
+    fragmentShader: `uniform float uFade, uSee, uCapY, uHeadOnly, uHeadY; varying vec3 vN, vV, vP, vON; varying float vSel; varying float vDepth; varying float vHand;
       float blob(vec2 d, vec2 r){ vec2 q = d / r; return exp(-dot(q, q)); }${FACE_ALBEDO}
       void main(){ if (uSee > 0.5 && vP.y > uCapY) discard;
         if (vP.z > 0.05 && length(vec2((abs(vP.x) - 0.0322) / 0.0125, (vP.y - 1.5900) / 0.0078)) < 1.0) discard;   // the model's eye openings: the eyes replace them
         float head = uHeadOnly > 0.5 ? smoothstep(uHeadY, uHeadY + 0.008, vP.y) : smoothstep(1.465, 1.50, vP.y);
         if (!gl_FrontFacing && head < 0.5) discard;   // inside faces only for the head (nostrils, lips)
-        if (uHeadOnly > 0.5 && head < 0.02) discard;     // muscle figure: skin on the head only, the neck shows its muscles
+        if (uHeadOnly > 0.5 && head < 0.02 && vHand < 0.02) discard;     // muscle figure: skin on the head (and muscle over the hands) only
         vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0), v = normalize(vV); float ndv = abs(dot(n, v));
         float fr = pow(1.0 - ndv, 2.4);
         float lit = 0.55 + 0.45 * max(dot(n, normalize(vec3(-0.3, 0.8, 0.6))), 0.0);
@@ -193,6 +196,14 @@ function skinMaterial(shared: U): THREE.ShaderMaterial {
         if (!gl_FrontFacing) face = vP.y > 1.565 ? skin * (0.10 + 0.8 * w) : (ax < 0.012 && vP.y > 1.536 && vP.y < 1.549) ? skin * vec3(0.66, 0.58, 0.56) * (0.2 + 0.5 * w)   // under the nose: in shadow
           : (ax < 0.025 && vP.y > 1.524 && vP.y < 1.540) ? skin * (0.35 + 0.45 * w)                                           // the lips' inner edge
           : skin * vec3(0.30, 0.13, 0.12) * (0.4 + 0.6 * w) * (vP.y < 1.515 ? 0.55 : 1.0);
+        if (vHand > 0.01) {   // the hands: red muscle with soft fibres, the grooves between the fingers shaded
+          vec3 on = normalize(vON);
+          vec3 fl = vec3(0.56, 0.14, 0.12) * (0.95 + 0.06 * fract(sin(dot(floor(vP * 1800.0), vec3(12.99, 78.23, 37.72))) * 43758.55));
+          float finger = smoothstep(0.778, 0.766, vP.y);
+          fl *= 1.0 - 0.25 * smoothstep(0.45, 0.0, abs(on.x)) * (1.0 - smoothstep(0.6, 0.9, abs(on.z))) * finger;   // the grooves between the fingers
+          vec3 hf = fl * (0.20 + 0.95 * w) + vec3(0.22, 0.18, 0.17) * pow(max(dot(n, H), 0.0), 40.0) + vec3(0.10, 0.04, 0.03) * fr;   // wet sheen
+          face = mix(face, hf, vHand); head = max(head, vHand);
+        }
         vec3 col = mix(shell, face, head);
         col = mix(col, vec3(0.04, 0.52, 1.0), vSel * 0.55);
         float a = mix((0.10 + 0.6 * fr + vSel * 0.25) * (uSee > 0.5 ? 0.3 : 1.0), 1.0, head) * uFade;
@@ -392,6 +403,7 @@ export class VesselSystem {
           vD = aD; vP = aP; vSel = abs(aV - uSelV) < 0.5 ? 1.0 : 0.0; gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `uniform float uWave, uFade, uFaceCut, uCapY, uHeadY; varying vec3 vN, vV, vC, vPos; varying float vD, vSel, vP, vY;
         void main(){ if (uFaceCut > 0.5 && vY > uHeadY && vY < uCapY) discard;
+          if (uFaceCut > 0.5 && uHeadY > 1.48 && abs(vPos.x) > 0.205 && vY < 0.829 && vY > 0.6) discard;   // inside the hands
           vec3 n = normalize(vN), v = normalize(vV); float ndv = abs(dot(n, v)); float fr = pow(1.0 - ndv, 2.0);
           float lit = 0.5 + 0.5 * max(dot(n, normalize(vec3(-0.3, 0.8, 0.6))), 0.0);
           float spec = pow(max(dot(reflect(-normalize(vec3(-0.3, 0.8, 0.6)), n), v), 0.0), 24.0);
@@ -558,6 +570,14 @@ export class BodyScene {
 
   private addLayer(name: string, info: LayerInfo, g: THREE.BufferGeometry) {
     const part = g.getAttribute('aPart');
+    if (info.kind === 'skin') {   // one normal for vertices at the same spot (the model's pieces are split there), so pushing out opens no cracks
+      const P = g.getAttribute('position'), N = g.getAttribute('normal'), sum = new Map<string, number[]>(), keys: string[] = [];
+      for (let v = 0; v < info.nv; v++) { const k = Math.round(P.getX(v) * 2e4) + ',' + Math.round(P.getY(v) * 2e4) + ',' + Math.round(P.getZ(v) * 2e4); keys.push(k);
+        const a = sum.get(k); if (a) { a[0] += N.getX(v); a[1] += N.getY(v); a[2] += N.getZ(v); } else sum.set(k, [N.getX(v), N.getY(v), N.getZ(v)]); }
+      const sn = new Float32Array(info.nv * 3);
+      for (let v = 0; v < info.nv; v++) { const a = sum.get(keys[v])!, l = Math.hypot(a[0], a[1], a[2]) || 1; sn[v * 3] = a[0] / l; sn[v * 3 + 1] = a[1] / l; sn[v * 3 + 2] = a[2] / l; }
+      g.setAttribute('aSN', new THREE.BufferAttribute(sn, 3));
+    }
     if (info.kind === 'skin') {   // close the thin cracks between the face's pieces along the brows
       stitchPieces(g.getAttribute('position').array as Float32Array, g.getIndex()!.array, (x, y, z) => y > 1.598 && y < 1.632 && z > 0.04, 0.009);
       g.getAttribute('position').needsUpdate = true;
