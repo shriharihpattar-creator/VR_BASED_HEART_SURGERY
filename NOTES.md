@@ -106,6 +106,15 @@ Running log for the "Autonomous Engineering Execution" plan (2026-12-24). Marker
 - Dropped first, as the plan's time rule says. No code was written for it. The replay log already has a `seed` field
   (null today) for when seeded cases exist.
 
+## Phase 5: Quest performance
+
+- **Measured** (`tests/perf_stats.py`, see `docs/PERF.md`): draw calls and triangles per view unchanged by Phases 1-3
+  (within 2 calls). Triangles at Light are over the budget in every view (Verified); not changed (see PERF.md).
+- **Changed:** X-ray/ICE read-back from synchronous `readRenderTargetPixels` to `readRenderTargetPixelsAsync`
+  (Verified present in three 0.187). Main-thread time per image on the software GPU: 48.1 ms before, 4.33 ms after
+  (Verified, relative only). Gain on the Quest: UNKNOWN.
+- **Known per-frame allocation:** the replay logger's frame entry (see PERF.md).
+
 ## Decisions
 
 - Each phase is committed and pushed to `main` only after `npm test` and `npm run build` pass, so the live site (GitHub
@@ -128,6 +137,10 @@ All runs on 2026-12-24 in this workspace: Node 22, Chrome with SwiftShader (soft
 | 3 | `tests/vr_emulator.py /tmp` (30°, standing) | first run: 9/10, teleport did not move the origin within 5 frames; rerun: 10/10. Recorded as a timing-sensitive test (the same teleport passed in the seated run) |
 | 3 | `SNAP=45 SEATED=0.4 tests/vr_emulator.py /tmp` | first run: panel presses failed because the test aimed the controller as if the origin were at floor level; test fixed to aim relative to the XR origin; rerun: 10/10 (origin y 0.40 m, snap 45°) |
 | 3 | `tests/comfort.py` | run 1: the test's fake debrief used a non-existent condition id (fixed); run 2: vignette fade-out too slow at the software renderer's ~3 fps because the easing step was capped at 0.1 s per frame (cap raised to 0.5 s; test waits up to 10 s); run 3: ALL PASS (7/7) |
+| 5 | `npm test` / `npm run build` | 137/137 passed / built |
+| 5 | `tests/perf_stats.py` | numbers in docs/PERF.md (sync 48.1 ms vs async 4.33 ms main-thread per X-ray image) |
+| 5 | `tests/e2e_procedures.py /tmp stent clip` | ALL PASS with the asynchronous X-ray read-back; both logs replayed identical |
+| 5 | `tests/offline.py` | OFFLINE PASS (69 cached entries; body and heart load with no network) |
 
 The P3 browser tests ran on a build that also contained the Phase 5 read-back change (built together).
 

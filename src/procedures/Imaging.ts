@@ -12,7 +12,11 @@ import { world } from '../app/world';
 const S = 224;
 function canvas() { const c = document.createElement('canvas'); c.width = S; c.height = S; return c; }
 /** The two image canvases, read by the page cards and the VR panel. */
-export const imaging = { fluoro: canvas(), ice: canvas(), iceOn: false, frames: 0 };
+export const imaging = { fluoro: canvas(), ice: canvas(), iceOn: false, frames: 0,
+  /** Read the image back without stalling the frame (WebGL2 pixel buffer + fence). false = the old synchronous read. */
+  async: true,
+  /** Main-thread time spent in update() (ms, summed) and the number of images, for docs/PERF.md measurements. */
+  cpuMs: 0, renders: 0 };
 
 export class Imager {
   private rt = new THREE.WebGLRenderTarget(S, S, { depthBuffer: true });
@@ -33,7 +37,7 @@ export class Imager {
         gl_FragColor = gl_FrontFacing ? vec4(0.02,0.02,0.02,1.) : vec4(0.78,0.78,0.76,1.); }` });
   private deviceU = new THREE.MeshBasicMaterial({ color: 0xd8d8d8, transparent: true, opacity: 0.9, depthTest: false, side: THREE.DoubleSide });
   private noise: HTMLCanvasElement;
-  private acc = 0; private turn = 0;
+  private acc = 0; private turn = 0; private pending = false;
 
   constructor() {
     this.noise = document.createElement('canvas'); this.noise.width = S; this.noise.height = S;
@@ -47,7 +51,8 @@ export class Imager {
   update(gl: THREE.WebGLRenderer, scene: THREE.Scene, sim: HeartSim, ps: ProcScene, run: ProcedureRun | null, dt: number) {
     if (!run || OPEN_SURGERY.has(run.id)) return;
     this.acc += dt; const every = world.detail === 'low' ? 1 / 6 : gl.xr.isPresenting ? 1 / 10 : 1 / 16;
-    if (this.acc < every) return; this.acc = 0;
+    if (this.acc < every || this.pending) return; this.acc = 0;
+    const t0 = performance.now();
     const ice = ps.iceView(run); imaging.iceOn = !!ice;
     this.turn = ice ? 1 - this.turn : 0;
     const save = { xr: gl.xr.enabled, rt: gl.getRenderTarget(), bg: scene.background, ov: scene.overrideMaterial, planes: gl.clippingPlanes, clear: gl.getClearColor(new THREE.Color()), alpha: gl.getClearAlpha(), auto: gl.autoClear };
@@ -56,15 +61,28 @@ export class Imager {
     try {
       gl.setRenderTarget(this.rt);
       if (this.turn === 0) this.fluoro(gl, scene, sim, run); else this.ultrasound(gl, scene, sim, ice!);
-      gl.readRenderTargetPixels(this.rt, 0, 0, S, S, this.buf);
+      if (imaging.async) {
+        // the GPU copies into a pixel buffer; the image is finished when it is ready (no pipeline stall).
+        // No new image is rendered until then, so the target is never overwritten mid-read.
+        const turn = this.turn; this.pending = true;
+        gl.readRenderTargetPixelsAsync(this.rt, 0, 0, S, S, this.buf)
+          .then(() => { const t = performance.now(); this.finish(turn); imaging.cpuMs += performance.now() - t; })
+          .catch(() => { imaging.async = false; })
+          .finally(() => { this.pending = false; });
+      } else gl.readRenderTargetPixels(this.rt, 0, 0, S, S, this.buf);
     } finally {
       scene.overrideMaterial = save.ov; scene.background = save.bg; gl.clippingPlanes = save.planes;
       gl.setRenderTarget(save.rt); gl.setClearColor(save.clear, save.alpha); gl.autoClear = save.auto; gl.xr.enabled = save.xr;
     }
-    // copy (flipped) into the 2D canvas and finish the look there
+    if (!this.pending) this.finish(this.turn);
+    imaging.cpuMs += performance.now() - t0; imaging.renders++;
+  }
+
+  /** Copy the read pixels (flipped) into the 2D canvas and finish the look there. */
+  private finish(turn: number) {
     const d = this.img.data;
     for (let y = 0; y < S; y++) d.set(this.buf.subarray((S - 1 - y) * S * 4, (S - y) * S * 4), y * S * 4);
-    if (this.turn === 0) this.finishFluoro(); else this.finishIce();
+    if (turn === 0) this.finishFluoro(); else this.finishIce();
     imaging.frames++;
   }
 
