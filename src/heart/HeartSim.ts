@@ -115,6 +115,7 @@ export class HeartSim {
   private flow!: FlowSystem;
   private labelGroup = new THREE.Group();
   private clipKey = '';
+  private elecTarget = 0;
   private labels: { s: THREE.Sprite; valve: boolean; aspect: number; base: THREE.Vector3; line?: THREE.Line; anchor: THREE.Vector3; reg: number }[] = [];
   /** How far the exploded view is open (0..1), eased towards the view setting. */
   explodeT = 0;
@@ -495,7 +496,7 @@ export class HeartSim {
     const v = st.view, sl = v.slice && !st.inside, cut = !!v.cut && !sl && !st.inside, seeIn = v.xray || sl || cut || !!st.inside || (!!v.explode && !st.inside);
     this.U.uXray.value = v.xray ? 1 : 0; this.passInner.uPass.value = v.xray ? 1 : 0; this.meshShell.visible = v.xray;
     const exV = !!v.explode && !st.inside;
-    this.U.uElec.value = v.elec ? 1 : 0; this.elecGroup.visible = v.elec && !exV;
+    this.elecTarget = v.elec ? 1 : 0; this.elecGroup.visible = v.elec && !exV;
     const planes = sl ? [this.slicePlane] : cut ? this.cutPlanes : null;
     // touch the materials only when the clipping really changes: needsUpdate makes the renderer rebuild their shaders,
     // which stalls a frame (badly on Windows), so switching X-ray, labels or the exploded view must not do it
@@ -549,6 +550,7 @@ export class HeartSim {
   update(dt: number, o: BeatOutputs, st: SimInputs, camera: THREE.Camera, pixelScale: number) {
     this.apply(st);
     const U = this.U;
+    const el = U.uElec.value as number; if (el !== this.elecTarget) { const n = el + (this.elecTarget - el) * (1 - Math.exp(-Math.max(dt, 1 / 60) * 6)); U.uElec.value = Math.abs(n - this.elecTarget) < 0.01 ? this.elecTarget : n; }
     U.uTime.value = (U.uTime.value as number) + dt;
     U.uTc.value = o.tc; U.uCv.value = o.cv; U.uCa.value = o.ca; U.uQv.value = o.qv; U.uQa.value = o.qa;
     U.uAfib.value = o.afib; U.uVfib.value = o.vfib;
