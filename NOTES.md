@@ -187,6 +187,20 @@ The P3 browser tests ran on a build that also contained the Phase 5 read-back ch
   errors across landing, body, heart and a deep-linked procedure; copy, plural, marquee, spelling, coach checks).
 - **Not done:** Meta Quest hardware notes stay "not yet verified on a real Quest 3" (no headset here).
 
+## Training case view fixes (2026-12-24)
+
+- Sidebar tiles no longer cut labels ("Blood flow", "Right ventricle"): labels wrap, tighter padding, key chip pinned right.
+- **HR 43 vs "72 BPM SET": intentional, not a sync bug (Verified in `src/engine/hemo.ts` and `engine.ts`).** In the
+  complete heart block case the ventricles beat at an escape rate of 38 + 6 x (sympathetic drive), clamped 30-48/min,
+  while the atria keep the sinus rate the control sets (`atrialRate = s.hr`). The monitor's HR is the measured
+  ventricular rate. The control is now labeled "sinus rate" with a tooltip that explains the difference.
+- Heart framing: the heart's home position moved down 12 cm (centre 1.16 m) so its apex sits just above the pedestal
+  rim; the heart-view camera looks slightly down at it. Procedure geometry is in heart coordinates, so it follows.
+- Labels: in screen space, a label that would overlap a higher-priority one (chambers, great vessels, valves, apex,
+  septum, in that order) is hidden with its leader line, every frame, without allocations.
+- Double slash: `public/404.html` sends `…/VR_BASED_HEART_SURGERY//` (or any unknown path) to the single-slash address,
+  in case GitHub Pages answers 404 before the page's own slash fix can run.
+
 ## Known limitations
 
 - Nothing has been run on a physical Meta Quest; all VR results are from Meta's IWER emulator (Quest 3 profile).

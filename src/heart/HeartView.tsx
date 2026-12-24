@@ -1,3 +1,4 @@
+import { HEART_CAM, HEART_TGT } from '../app/Director';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { listAttempts, saveAttempt, toCSV } from '../app/attempts';
 import { replay } from '../replay/replay';
@@ -195,7 +196,7 @@ export function HeartView() {
           if (st.inside) { leave(); break; }
           if (st.space === 'body') break;
           poseTo.current = null; scaleTo.current = null; sim.setHome();
-          if (!gl.xr.isPresenting && controls) { camera.position.set(0.24, 1.44, 0.3); controls.target.set(0, 1.3, -0.7); controls.update(); }
+          if (!gl.xr.isPresenting && controls) { camera.position.copy(HEART_CAM); controls.target.copy(HEART_TGT); controls.update(); }
           break;
         case 'homePose': poseTo.current = null; scaleTo.current = null; sim.root.quaternion.copy(sim.HOME.q); break;
         case 'turn': if (!st.inside && st.space === 'heart') sim.root.rotateOnWorldAxis(new THREE.Vector3(0, 1, 0), c.angle); break;

@@ -8,7 +8,8 @@ import { bus } from './bus';
 import { world } from './world';
 import { BODY_POS } from '../body/BodyScene';
 
-const HEART_CAM = new THREE.Vector3(0.24, 1.44, 0.3), HEART_TGT = new THREE.Vector3(0, 1.3, -0.7);
+// the heart sits just above the pedestal (apex about 4 cm over its rim); the camera looks slightly down at it
+const HEART_CAM = new THREE.Vector3(0.24, 1.42, 0.32), HEART_TGT = new THREE.Vector3(0, 1.12, -0.7);
 export const BODY_TGT = new THREE.Vector3(0, 0.98, BODY_POS.z), BODY_CAM = new THREE.Vector3(0.3, 1.12, BODY_POS.z + 2.35);
 const anchor = new THREE.Object3D(); anchor.position.copy(BODY_POS); anchor.updateMatrixWorld();
 const DUR = 1.8;

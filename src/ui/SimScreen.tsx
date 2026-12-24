@@ -31,11 +31,12 @@ const Key = ({ k }: { k: string }) =>
 function Tile({ icon: I, label, k, on, onClick, wide, dot }: { icon?: Icon; label: string; k?: string; on?: boolean; onClick: () => void; wide?: boolean; dot?: string }) {
   return (
     <button aria-pressed={on === undefined ? undefined : !!on} onClick={onClick}
-      className={`flex h-10 min-w-0 items-center gap-2 rounded-[11px] border px-2.5 text-left text-[13px] font-medium transition-colors duration-200 ${wide ? 'col-span-2' : ''}
+      className={`flex min-h-10 min-w-0 items-center gap-1.5 rounded-[11px] border px-2 py-1 text-left text-[13px] font-medium leading-[1.15] transition-colors duration-200 ${wide ? 'col-span-2' : ''}
         ${on ? 'border-[#111111] bg-white font-semibold text-[#111111] shadow-[0_1px_2px_rgba(16,18,22,.08)]' : 'border-[#eceef1] bg-[#fafafb] text-[#5d626b] hover:border-[#d5d9de] hover:bg-white hover:text-[#111111]'}`}>
       {dot ? <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full transition-opacity ${on ? '' : 'opacity-40'}`} style={{ background: dot }} /> : I && <I size={15} strokeWidth={on ? 2.2 : 1.8} aria-hidden className={`shrink-0 ${on ? 'text-[#111111]' : 'text-[#6b7079]'}`} />}
-      <span className="truncate">{label}</span>
-      {k && <Key k={k} />}
+      {/* labels wrap instead of being cut off ("Right ventricle" on a narrow sidebar) */}
+      <span className="min-w-0 flex-1 break-words">{label}</span>
+      {k && <span className="ml-auto shrink-0"><Key k={k} /></span>}
     </button>
   );
 }
@@ -200,9 +201,9 @@ function PlaybackBar() {
       <div className="flex rounded-[10px] bg-[#f1f2f4] p-1" role="group" aria-label="Speed">{seg(0.25, '0.25×')}{seg(1, '1×')}{seg(2, '2×')}</div>
       {sep}
       <button className={icon} onClick={() => s.setHr(-6)} aria-label="Lower the base heart rate"><Minus size={17} /></button>
-      <span className="w-[76px] text-center leading-tight" title="Base (sinus) heart rate you set. The monitor shows the measured rate, which a disease can change.">
+      <span className="w-[84px] text-center leading-tight" title="Sinus (SA node) rate you set, in beats per minute. The monitor's HR is the measured ventricular rate: in complete heart block the ventricles beat slowly on their own (about 40/min) while the atria keep this rate; atrial fibrillation and other rhythms also change it.">
         <span className="block text-[15px] font-semibold tabular-nums text-[#111111]">{s.hr}</span>
-        <span className="block text-[10.5px] font-medium uppercase tracking-[0.1em] text-[#6b7079]">bpm set</span>
+        <span className="block text-[10.5px] font-medium uppercase tracking-[0.1em] text-[#5f636b]">sinus rate</span>
       </span>
       <button className={icon} onClick={() => s.setHr(6)} aria-label="Raise the base heart rate"><Plus size={17} /></button>
       {sep}

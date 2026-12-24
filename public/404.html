@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>CARDIOVERSE</title>
+<script>
+  // GitHub Pages serves this for unknown paths. An address with repeated slashes (…/VR_BASED_HEART_SURGERY//) goes to
+  // the same address with single slashes; anything else that does not exist goes to the app's start page.
+  (function () {
+    var base = '/VR_BASED_HEART_SURGERY/', p = location.pathname, q = p.replace(/\/{2,}/g, '/');
+    location.replace((q !== p && q.indexOf(base) === 0 ? q : base) + location.search + location.hash);
+  })();
+</script>
+</head>
+<body><p>Opening <a href="/VR_BASED_HEART_SURGERY/">CARDIOVERSE</a>…</p></body>
+</html>

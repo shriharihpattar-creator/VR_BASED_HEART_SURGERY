@@ -12,6 +12,10 @@ import type { CoronaryInfo, HeartData, MeshInfo } from './types';
 
 const V3 = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
 
+/** Which labels win when two would overlap on screen. */
+const LABEL_PRIORITY = [/^left ventricle/i, /^right ventricle/i, /^left atrium/i, /^right atrium/i, /^aorta/i, /^pulmonary (artery|trunk)/i,
+  /vena cava/i, /valve/i, /apex/i, /septum/i];
+
 export interface SimView { xray: boolean; slice: boolean; elec: boolean; flow: boolean; labels: boolean; cut?: boolean; explode?: boolean }
 
 /** Slice views: free (from the camera) or the standard echo views. */
@@ -78,7 +82,7 @@ export class HeartSim {
   readonly world = new THREE.Group();
   readonly heart = new THREE.Group();
   readonly C0: THREE.Vector3;
-  readonly HOME = { p: new THREE.Vector3(0, 1.28, -0.7), q: new THREE.Quaternion(), s: 0.3 };
+  readonly HOME = { p: new THREE.Vector3(0, 1.16, -0.7), q: new THREE.Quaternion(), s: 0.3 };
   readonly D: HeartData;
 
   readonly U: Uniforms;
@@ -594,11 +598,50 @@ export class HeartSim {
     this.flow.material.uniforms.uSize.value = (st.inside ? 0.003 : 0.013) * this.root.scale.x;
     this.flow.material.uniforms.uNear.value = st.inside ? 1.0 : 0;
     this.flow.material.uniforms.uScale.value = pixelScale;
-    if (st.view.labels) for (const L of this.labels) {
-      const h = (st.inside ? 0.09 : 0.022) / this.root.scale.x; L.s.scale.set(h * L.aspect, h, 1);
-      L.s.visible = !L.valve || st.view.xray || st.view.slice || !!st.inside;
+    if (st.view.labels) {
+      for (const L of this.labels) {
+        const h = (st.inside ? 0.09 : 0.022) / this.root.scale.x; L.s.scale.set(h * L.aspect, h, 1);
+        L.s.visible = !L.valve || st.view.xray || st.view.slice || !!st.inside;
+      }
+      this.declutterLabels(camera);
     }
-    void camera;
+  }
+
+  /**
+   * Labels must not sit on top of each other: in screen space, a label that overlaps one placed before it (in the
+   * priority order below) is hidden with its leader line. Clicking a part still names it. No allocation per frame.
+   */
+  private declutterLabels(camera: THREE.Camera) {
+    const cam = camera as THREE.PerspectiveCamera; const asp = cam.aspect || 1;
+    const placed = this.lblRects; let n = 0;
+    for (const L of this.labelOrder()) {
+      if (L.line) L.line.visible = L.s.visible;
+      if (!L.s.visible) continue;
+      L.s.getWorldPosition(this.lblP); this.lblP.project(cam);
+      if (this.lblP.z > 1) continue;
+      L.s.getWorldScale(this.lblS); cam.getWorldDirection(this.lblU);
+      // half height in NDC from the label's world height at its distance
+      const d = L.s.getWorldPosition(this.lblQ).distanceTo(cam.getWorldPosition(this.lblU));
+      const hh = (this.lblS.y / (2 * d * Math.tan(THREE.MathUtils.degToRad(cam.fov || 45) / 2))) * 1.15;
+      const hw = (hh * L.aspect) / asp;
+      let hit = false;
+      for (let k = 0; k < n; k++) { const r = placed[k]; if (Math.abs(r[0] - this.lblP.x) < r[2] + hw && Math.abs(r[1] - this.lblP.y) < r[3] + hh) { hit = true; break; } }
+      if (hit) { L.s.visible = false; if (L.line) L.line.visible = false; continue; }
+      if (n === placed.length) placed.push([0, 0, 0, 0]);
+      const r = placed[n++]; r[0] = this.lblP.x; r[1] = this.lblP.y; r[2] = hw; r[3] = hh;
+    }
+  }
+  private lblRects: [number, number, number, number][] = [];
+  private lblP = new THREE.Vector3(); private lblQ = new THREE.Vector3(); private lblS = new THREE.Vector3(); private lblU = new THREE.Vector3();
+  private lblSorted: typeof this.labels | null = null;
+  /** Chambers and great vessels first, then everything else (stable order, computed once). */
+  private labelOrder() {
+    if (!this.lblSorted) {
+      const rank = (name: string) => { const i = LABEL_PRIORITY.findIndex((r) => r.test(name)); return i < 0 ? LABEL_PRIORITY.length : i; };
+      const named = this.labels.map((L, i) => ({ L, r: rank(Object.keys(this.D.labels)[i] ?? '') }));
+      this.lblSorted = named.sort((a, b) => a.r - b.r).map((x) => x.L);
+    }
+    return this.lblSorted;
   }
 
   /* ----------------------------------------------------------------- slice */
