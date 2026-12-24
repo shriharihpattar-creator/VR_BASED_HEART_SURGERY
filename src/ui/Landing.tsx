@@ -382,7 +382,7 @@ function Preview({ sref, openView }: { sref: RefObject<HTMLElement | null>; open
     if (i === pv.step) return;
     pv.step = i; setStep(i);
     if (!pv.visible || useApp.getState().screen !== 'start') return;
-    const apply = () => { if (pv.step === i && useApp.getState().screen === 'start') useApp.setState({ view: { ...CLEAN, ...STEPS[i].view } }); };
+    const apply = () => { if (pv.step === i && pv.visible && useApp.getState().screen === 'start') useApp.setState({ view: { ...CLEAN, ...STEPS[i].view } }); };
     const cv = document.querySelector<HTMLElement>('[aria-label="3D heart view"]');
     if (reduce || !cv?.animate) { apply(); return; }
     // dip the picture, switch the view at the bottom of the dip, bring it back (opacity only: no extra 3D work)
