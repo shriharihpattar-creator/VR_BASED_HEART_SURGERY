@@ -29,7 +29,7 @@ writeFileSync(dir + 'body.json', JSON.stringify(idx));
 // the heart muscle seen small inside the body: about a quarter of its triangles
 {
   const D = JSON.parse(readFileSync('public/models/heart_data.json', 'utf8'));
-  let raw = readFileSync('public/models/heart_mesh.bin'); if (raw[0] === 0x1f && raw[1] === 0x8b) raw = gunzipSync(raw);
+  let raw = readFileSync('tools/data/heart_mesh.bin'); if (raw[0] === 0x1f && raw[1] === 0x8b) raw = gunzipSync(raw);
   const buf = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
   const info = D.mesh.normal; const [pv, , , pf] = info.parts;
   const pos = new Float32Array(buf, pv[0], info.nv * 3);

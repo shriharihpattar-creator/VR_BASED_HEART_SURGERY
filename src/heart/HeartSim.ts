@@ -2,6 +2,7 @@
 // conduction system, blood particles, labels, X-ray shell and stencil-capped slicing.
 // Ported from the single-file prototype; driven every frame by the engine outputs.
 import * as THREE from 'three';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { acceleratedRaycast } from 'three-mesh-bvh';
 import { fetchMaybeGz } from '../body/bodyData';
 import type { BeatOutputs } from '../engine/physiology';
@@ -171,7 +172,7 @@ export class HeartSim {
     this.buildLabels();
     this.buildJets();
     // imaging layers: 3 = tissue for the X-ray and ICE insets
-    this.mainMesh.layers.enable(3); this.corGroup.traverse((o) => o.layers.enable(3));
+    this.mainMesh.layers.enable(3); this.corGroup.traverse((o) => { o.layers.enable(3); o.layers.enable(6); });   // 6: contrast dye on the X-ray
     for (const v of Object.values(this.valves)) v.mesh.layers.enable(3);
   }
 
@@ -980,21 +981,36 @@ class FlowSystem {
 export async function loadHeart(base: string, onProgress?: (p: number | null) => void): Promise<{ D: HeartData; buf: ArrayBuffer }> {
   // one arrayBuffer() call, not a chunked read: with the preload the bytes are usually already here, and reading
   // chunk by chunk waits for a free main-thread turn per chunk while the page is busy drawing (seconds on slow GPUs)
-  const mesh = async () => {
-    onProgress?.(null);
-    const r = await fetch(base + 'models/heart_mesh.bin', { priority: 'high' } as RequestInit);
-    if (!r.ok) throw new Error('heart mesh ' + r.status);
-    return r.arrayBuffer();
-  };
-  const [D, raw] = await Promise.all([
-    fetch(base + 'models/heart_data.json', { priority: 'high' } as RequestInit).then((r) => { if (!r.ok) throw new Error('heart data ' + r.status); return r.json(); }),
-    mesh(),
+  const get = (name: string) => fetch(base + 'models/' + name, { priority: 'high' } as RequestInit).then((r) => { if (!r.ok) throw new Error(name + ' ' + r.status); return r; });
+  onProgress?.(null);
+  const [D, packed] = await Promise.all([
+    get('heart_data.json').then((r) => r.json() as Promise<HeartData>),
+    get('heart_mesh.mo.bin').then((r) => r.arrayBuffer()),
+    MeshoptDecoder.ready,
   ]);
   performance.mark('cv:heart-downloaded');
-  const head = new Uint8Array(raw, 0, 2);
-  let buf = raw;
-  if (head[0] === 0x1f && head[1] === 0x8b) {
-    buf = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-  }
-  return { D, buf };
+  return { D, buf: await unpackHeart(D, packed) };
+}
+
+/** heart_mesh.mo.bin (tools/pack_heart.mjs: meshoptimizer codecs + gzip) back into the byte layout heart_data.json describes. */
+export async function unpackHeart(D: HeartData, packed: ArrayBuffer): Promise<ArrayBuffer> {
+  let raw = packed; const h = new Uint8Array(raw, 0, 2);
+  if (h[0] === 0x1f && h[1] === 0x8b) raw = await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  if (new TextDecoder().decode(new Uint8Array(raw, 0, 4)) !== 'CVMO') throw new Error('heart mesh: unknown format');
+  const hl = new Uint32Array(raw, 4, 1)[0];
+  const meta = JSON.parse(new TextDecoder().decode(new Uint8Array(raw, 8, hl))) as { nv: number; lo: number[]; hi: number[]; size: number; blocks: { name: string; off: number; len: number; count: number; size: number }[] };
+  const body = 8 + hl, blk = (n: string) => { const b = meta.blocks.find((x) => x.name === n)!; return { b, src: new Uint8Array(raw, body + b.off, b.len) }; };
+  const N = D.mesh.normal, V = D.mesh.vsd, nv = meta.nv, out = new ArrayBuffer(meta.size);
+  const [pv, pn, pa, pfN, pao] = N.parts;
+  { const { b, src } = blk('P'); const q = new Uint16Array(nv * 4); MeshoptDecoder.decodeVertexBuffer(new Uint8Array(q.buffer), b.count, b.size, src);
+    const pos = new Float32Array(out, pv[0], nv * 3), sp = meta.hi.map((x, k) => (x - meta.lo[k]) / 65535);
+    for (let i = 0; i < nv; i++) for (let k = 0; k < 3; k++) pos[i * 3 + k] = meta.lo[k] + q[i * 4 + k] * sp[k]; }
+  { const { b, src } = blk('A'); const a = new Uint8Array(nv * 8); MeshoptDecoder.decodeVertexBuffer(a, b.count, b.size, src);
+    const n = new Uint8Array(out, pn[0], nv * 3), at = new Uint8Array(out, pa[0], nv * 4), ao = new Uint8Array(out, pao[0], nv);
+    for (let i = 0; i < nv; i++) { n[i * 3] = a[i * 8]; n[i * 3 + 1] = a[i * 8 + 1]; n[i * 3 + 2] = a[i * 8 + 2]; ao[i] = a[i * 8 + 3]; at.set(a.subarray(i * 8 + 4, i * 8 + 8), i * 4); } }
+  const fn = new Uint32Array(out, pfN[0], N.nf * 3);
+  { const { b, src } = blk('F'); MeshoptDecoder.decodeIndexBuffer(new Uint8Array(fn.buffer, fn.byteOffset, fn.byteLength), b.count, b.size, src); }
+  { const { b, src } = blk('R'); const rm = new Set(new Uint32Array(src.slice().buffer, 0, b.count)); const fv = new Uint32Array(out, V.parts[3][0], V.nf * 3);
+    let o = 0; for (let t = 0; t < N.nf; t++) if (!rm.has(t)) { fv[o++] = fn[t * 3]; fv[o++] = fn[t * 3 + 1]; fv[o++] = fn[t * 3 + 2]; } }
+  return out;
 }

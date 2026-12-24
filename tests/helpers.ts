@@ -6,7 +6,7 @@ import type { ProcedureRun } from '../src/procedures/runtime';
 
 export function loadGeo(): ProcGeometry {
   const D = JSON.parse(readFileSync('public/models/heart_data.json', 'utf8'));
-  let raw = readFileSync('public/models/heart_mesh.bin');
+  let raw = readFileSync('tools/data/heart_mesh.bin');
   if (raw[0] === 0x1f && raw[1] === 0x8b) raw = gunzipSync(raw);
   const buf = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
   const info = D.mesh.normal; const [pv, pn, pa] = info.parts;

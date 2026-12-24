@@ -14,7 +14,7 @@ async def main():
         await pg.evaluate('navigator.serviceWorker.ready.then(() => true)')
         # wait until the precache holds the heart and body models
         await pg.wait_for_function('''(async () => { const ks = await caches.keys(); for (const k of ks) { const c = await caches.open(k); const r = await c.keys();
-          if (r.some(q => q.url.includes('heart_mesh.bin')) && r.some(q => q.url.includes('skin.bin'))) return true; } return false; })()''', timeout=120000, polling=1000)
+          if (r.some(q => q.url.includes('heart_mesh.mo.bin')) && r.some(q => q.url.includes('skin.bin'))) return true; } return false; })()''', timeout=120000, polling=1000)
         n = await pg.evaluate('(async () => { let n = 0; for (const k of await caches.keys()) n += (await (await caches.open(k)).keys()).length; return n; })()')
         print('cached entries:', n, flush=True)
         await ctx.set_offline(True)

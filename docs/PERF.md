@@ -59,7 +59,7 @@ Marks: `performance.getEntriesByType('mark')`, names starting `cv:`.
 | Service-worker precache download (27 MB) | from the window load event, during the first load | after the heart is on screen + 1.5 s, at idle |
 
 What changed:
-- `index.html` preloads `heart_mesh.bin` and `heart_data.json` (high priority); the page's own `fetch` reuses the
+- `index.html` preloads the heart mesh and `heart_data.json` (high priority); the page's own `fetch` reuses the
   preloaded response (Verified: one page request per file).
 - The body (about 5 MB) waits for the heart (at most 6 s), instead of sharing the bandwidth with it.
 - Procedure geometry, instrument scene and X-ray/ICE imaging are built when the page is idle (or at once when a
@@ -68,6 +68,17 @@ What changed:
 - The service worker registers after the heart is on screen; meshes and pictures are precached without Workbox's
   cache-busting query so they can come from the browser's HTTP cache instead of a second download.
   **Assumption:** on GitHub Pages (Cache-Control max-age=600) the precache reuses the cached copy; not testable here.
+
+Measured on the live site from the user's laptop (RTX 4050, Chrome on Windows), 24 Dec: with the files cached the heart
+drew 578 ms after navigation; with an empty cache the page script alone (578 KB compressed) took about 3 s to arrive,
+so on that connection the 2.2 MB heart mesh was the main wait on a first visit. Two follow-up changes:
+- The heart mesh is packed with meshoptimizer's codecs (`tools/pack_heart.mjs` → `heart_mesh.mo.bin`): **2.27 MB → 0.62 MB**
+  (vertices and triangles reordered for the GPU cache, positions in 16-bit steps of about 0.02 mm, the VSD variant
+  stored as the 188 triangles it removes). The page decodes it with three.js's bundled meshopt decoder (no new
+  dependency) back into the same byte layout; `tests/heart_pack.test.ts` checks the round trip.
+- The landing page shows the live heart as soon as it draws two frames (it used to keep the still picture up for a
+  1.5 s frame-rate check), the white veil fades in 0.5 s (was 1.6 s after a 0.25 s delay), and the heart's rise
+  starts when it is ready, from part-way up. A device drawing under 12 fps still falls back to the picture afterwards.
 - A deployed update no longer reloads the page under the user (it showed the heart disappearing and coming back);
   the new version opens on the next visit.
 - After 400 ms without the heart, a quiet "Loading the 3D heart…" note shows inside the heart frame; if the download
