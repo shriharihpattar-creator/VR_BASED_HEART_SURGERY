@@ -32,6 +32,8 @@ export interface Attempt {
   assessment?: Assessment;
   /** Every input of the hands-on procedure, replayable (src/replay). */
   replay?: ActionLog;
+  /** Seeded case: seed, level 1-3, and whether the time limit ended it. */
+  seed?: number; level?: number; timedOut?: boolean;
   /** Comfort for this attempt: Fast Motion Sickness ratings (0-20) before and after, settings, frame times. */
   comfort?: AttemptComfort;
 }
@@ -142,7 +144,7 @@ export async function clearProgress(): Promise<void> {
   await new Promise<void>((res) => { const tx = db.transaction([STORE, QUIZ], 'readwrite'); tx.objectStore(STORE).clear(); tx.objectStore(QUIZ).clear(); tx.oncomplete = () => res(); tx.onerror = () => res(); });
 }
 
-const COLS: (keyof Attempt)[] = ['date', 'mode', 'procedure', 'conditionName', 'diagnosis', 'diagnosisCorrect', 'treatment', 'treatmentCorrect', 'wrongDiagnoses',
+const COLS: (keyof Attempt)[] = ['date', 'mode', 'seed', 'level', 'timedOut', 'procedure', 'conditionName', 'diagnosis', 'diagnosisCorrect', 'treatment', 'treatmentCorrect', 'wrongDiagnoses',
   'wrongTreatments', 'wrongActions', 'complications', 'hints', 'secondsToDiagnosis', 'totalSeconds', 'solved', 'score'];
 /** Assessment columns (empty for attempts saved before assessments existed). */
 const ACOLS: [string, (x: Assessment) => unknown][] = [

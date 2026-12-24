@@ -130,7 +130,7 @@ function Rail() {
   const groups = ['Catheter', 'Open-heart surgery', 'Rhythm and emergency'];
   return (
     <aside className={PANEL} aria-label="Controls">
-      <PanelHead title={explore ? 'The heart' : 'Training case'} sub={explore ? 'Live, beating · click any part' : s.cs ? (s.cs.tm === 'learn' ? 'Learn mode' : s.cs.tm === 'practice' ? 'Practice mode' : 'Exam mode') : ''}
+      <PanelHead title={explore ? 'The heart' : 'Training case'} sub={explore ? 'Live, beating · click any part' : s.cs ? `${s.cs.tm === 'learn' ? 'Learn mode' : s.cs.tm === 'practice' ? 'Practice mode' : 'Exam mode'}${s.cs.level ? ` · level ${s.cs.level}` : ''}${s.cs.timeLimit ? ` · ${Math.round(s.cs.timeLimit / 60)} min limit` : ''}${s.cs.seed != null ? ` · seed ${s.cs.seed}` : ''}` : ''}
         back={{ label: 'Back to the body', onClick: () => s.setSpace('body') }} />
       <div className="flex-1 overflow-y-auto px-4 pb-4 pt-3">
         {explore && <div className="mb-3"><SearchBox /></div>}

@@ -56,6 +56,16 @@ async def main():
         res['coach'] = await pg.get_by_test_id('coach-answer').inner_text() if await pg.get_by_test_id('coach-answer').count() else None
         res['coach_source'] = await pg.get_by_test_id('coach-source').inner_text() if await pg.get_by_test_id('coach-source').count() else None
         await pg.screenshot(path=f'{OUT}/audit_coach.jpg', type='jpeg', quality=85)
+        # adaptive, seeded case: same seed → same case; the time limit and seed show in the case
+        await pg.keyboard.press('h'); await pg.evaluate("window.__sim.useApp.getState().exitCase(); window.__sim.useApp.getState().setSheet('newcase')"); await pg.wait_for_timeout(1200)
+        res['adaptive_reason'] = await pg.get_by_test_id('adaptive-reason').inner_text()
+        await pg.get_by_role('textbox', name='Case seed').fill('424242'); await pg.get_by_role('button', name='Open seeded case').click(); await pg.wait_for_timeout(1500)
+        a = await pg.evaluate("(() => { const c = window.__sim.useApp.getState().cs; return { seed: c.seed, k: c.k, hr: window.__sim.useApp.getState().hr, limit: c.timeLimit, story: c.story }; })()")
+        await pg.evaluate("window.__sim.useApp.getState().exitCase(); window.__sim.useApp.getState().setSheet('newcase')"); await pg.wait_for_timeout(1200)
+        await pg.get_by_role('textbox', name='Case seed').fill('424242'); await pg.get_by_role('button', name='Open seeded case').click(); await pg.wait_for_timeout(1500)
+        b2 = await pg.evaluate("(() => { const c = window.__sim.useApp.getState().cs; return { seed: c.seed, k: c.k, hr: window.__sim.useApp.getState().hr, limit: c.timeLimit, story: c.story }; })()")
+        res['seeded_same'] = a == b2 and a['seed'] == 424242 and a['limit'] is not None
+        res['seeded'] = a
         # double slash address collapses
         await pg.goto(URL.rstrip('/') + '//'); await pg.wait_for_timeout(1500)
         res['double_slash'] = pg.url
@@ -65,7 +75,7 @@ async def main():
     print(json.dumps(res, indent=1))
     ok = (res['afib'] == 'af' and 'Showing 14 of 14' in res['count_all'] and res['library_heading'].startswith('14') and res['no_1_instruments'] and res['hrefs'] == 14
           and res['marquee_hidden_copy'] and res['copy_url'].endswith('VR_BASED_HEART_SURGERY/') is not None and not res['spelling'] and res['deep_link'] == 'occluder'
-          and res['coach'] and not res['bad_requests'] and not res['console_errors'] and not res['double_slash'].endswith('//'))
+          and res['coach'] and res['seeded_same'] and res['adaptive_reason'] and not res['bad_requests'] and not res['console_errors'] and not res['double_slash'].endswith('//'))
     print('ALL PASS' if ok else 'FAILURES')
 
 asyncio.run(main())

@@ -54,9 +54,8 @@ WebGL read-back works, not measured.
   settings; small next to the triangle cost, left as is.
 - **Overdraw:** not measurable with renderer statistics, and a software GPU says nothing about fill rate on the Quest's
   tiled GPU. Left for the headset test (OVR Metrics Tool GPU utilisation).
-- **Per-frame allocations:** the assessment observer, frame log and vignette allocate nothing per frame. The action
-  logger allocates one small array per simulated frame while a procedure runs (the replay log entry, 1 or 5 numbers).
-  This is small but it is a per-frame allocation; next step: store frames in a flat growing number buffer.
+- **Per-frame allocations:** the assessment observer, frame log, vignette and action logger allocate nothing per frame
+  (the logger writes frames into one growing Float64Array and builds the JSON log once, at the end of the case).
 
 ## How to reproduce
 

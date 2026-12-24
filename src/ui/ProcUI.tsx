@@ -11,6 +11,7 @@ import { CONDITIONS, TREATMENT_FOR, TREATMENT_WHY, TREATMENTS, CASES, DIAGNOSES 
 import { downloadCSV, downloadJSON, listAttempts, type Attempt } from '../app/attempts';
 import type { Assessment } from '../assessment/types';
 import { updateAttempt } from '../app/attempts';
+import { adaptiveCase, generateCase, newSeed, type SeededCase } from '../training/cases';
 import { useComfort, fmsAdjust, clampFms, FMS_MAX } from '../vr/comfort';
 import { METRIC_SOURCES } from '../assessment/types';
 import { scriptedReference, REFERENCE_LABEL, type Reference } from '../replay/reference';
@@ -64,7 +65,10 @@ export function ProcRail() {
     <aside className="glass pointer-events-auto absolute bottom-24 left-4 top-16 z-20 w-[300px] overflow-y-auto rounded-card p-5 shadow-card" aria-label="Procedure">
       <div className="flex items-center justify-between">
         <p className="text-[12px] font-semibold text-accent">{cs.tm === 'learn' ? 'Learn' : cs.tm === 'practice' ? 'Practice' : 'Exam'} · {p.name}</p>
-        {cs.tm === 'exam' && <span className="inline-flex items-center gap-1 text-[12px] font-semibold tabular-nums text-ink-2"><Timer size={13} aria-hidden />{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>}
+        {cs.timeLimit ? (() => { const left = Math.max(0, cs.timeLimit - secs); return (
+          <span className={`inline-flex items-center gap-1 text-[12px] font-semibold tabular-nums ${left < 60 ? 'text-[#c4161c]' : 'text-ink-2'}`} aria-label={`Time left ${Math.floor(left / 60)} minutes ${left % 60} seconds`} data-testid="time-left">
+            <Timer size={13} aria-hidden />{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} left</span>); })()
+          : cs.tm === 'exam' && <span className="inline-flex items-center gap-1 text-[12px] font-semibold tabular-nums text-ink-2"><Timer size={13} aria-hidden />{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>}
       </div>
       <div className="mt-3 flex gap-1" aria-label={`Step ${p.i + 1} of ${p.n}`}>
         {Array.from({ length: p.n }, (_, i) => <span key={i} className={`h-1.5 flex-1 rounded-pill ${i < p.i || p.done ? 'bg-[#30d158]' : i === p.i ? 'bg-accent' : 'bg-line'}`} />)}
@@ -252,6 +256,7 @@ export function NewCaseSheet() {
       {sheet === 'newcase' && (
         <Sheet label="New case" onClose={() => useApp.getState().setSheet(null)}>
           <p className="mb-5 text-[15px] text-ink-strong">A patient arrives. Explore the heart, diagnose the problem, then treat it with the instruments.</p>
+          <AdaptiveCase fms={fms} />
           <div className="flex flex-col gap-3">
             {MODES.map(([m, t, d]) => (
               <button key={m} className="rounded-card bg-raised p-4 text-left transition-colors hover:bg-line" onClick={() => { useApp.getState().startCase(m); const c = useApp.getState().cs; if (c) useApp.setState({ cs: { ...c, fmsPre: fms } }); }}>
@@ -494,6 +499,40 @@ function FmsPost() {
         {cs.fmsPre != null && <span className="text-[13px] text-ink-2">Before: {cs.fmsPre}/20</span>}
         {msg && <span className="text-[13px] text-ink-strong" role="status">{msg}</span>}
       </div>
+    </div>
+  );
+}
+
+/** The next case chosen from this browser's results (level and condition), or any case by its seed. */
+function AdaptiveCase({ fms }: { fms: number | null }) {
+  const [next, setNext] = useState<SeededCase | null>(null);
+  const [seedText, setSeedText] = useState('');
+  useEffect(() => {
+    void listAttempts().then((l) => setNext(adaptiveCase(l.map((a) => ({
+      condition: a.condition, solved: a.solved, score: a.score, overall: a.assessment?.overall ?? null, complications: a.complications, level: a.level ?? null, date: a.date,
+      weakest: a.assessment ? [...a.assessment.domains].filter((d) => d.score != null).sort((x, y) => x.score! - y.score!)[0]?.name ?? null : null,
+    })), newSeed())));
+  }, []);
+  const start = (c: SeededCase) => {
+    const tm: TrainMode = c.level === 1 ? 'learn' : c.level === 3 ? 'exam' : 'practice';
+    useApp.getState().startCase(tm, undefined, c);
+    const cs = useApp.getState().cs; if (cs) useApp.setState({ cs: { ...cs, fmsPre: fms } });
+  };
+  const seed = Number(seedText.trim());
+  const seedOk = /^\d{1,10}$/.test(seedText.trim()) && seed > 0 && seed <= 0xffffffff;
+  return (
+    <div className="mb-4 rounded-card border border-line p-4" aria-label="Adaptive case">
+      <p className="text-[15px] font-semibold">Next case for you</p>
+      {next ? <>
+        <p className="mt-1 text-[13px] text-ink-2" data-testid="adaptive-reason">{next.reason}</p>
+        <p className="mt-1 text-[13px] text-ink-2">Level {next.level} of 3 ({next.level === 1 ? 'Learn' : next.level === 3 ? 'Exam' : 'Practice'}){next.timeLimit ? ` · ${Math.round(next.timeLimit / 60)} min limit` : ''}{next.surprise ? ' · a surprise complication may happen' : ''} · case seed {next.seed}</p>
+        <button className="pill pill-primary mt-3" onClick={() => start(next)}>Start this case</button>
+      </> : <p className="mt-1 text-[13px] text-ink-2">Reading your results…</p>}
+      <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">
+        <input className="h-9 w-40 rounded-[10px] border border-line px-3 text-[14px]" inputMode="numeric" placeholder="Case seed" aria-label="Case seed" value={seedText} onChange={(e) => setSeedText(e.target.value)} />
+        <button className="pill pill-quiet" disabled={!seedOk} onClick={() => start(generateCase(seed, { level: 2 }))}>Open seeded case</button>
+      </div>
+      <p className="mt-1 text-[12px] text-ink-2">The same seed gives the same patient, rate and time limit on any device (share it with a classmate).</p>
     </div>
   );
 }

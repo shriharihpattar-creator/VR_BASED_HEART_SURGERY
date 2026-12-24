@@ -34,9 +34,15 @@ export function applyFrame(run: ProcedureRun, f: Frame) {
   run.update(dt);
 }
 
+/** Frames are kept in one growing number buffer while a case runs (no array per frame); log() builds the JSON. */
+const FW = 6; // full flag, ms, dir, slow, move (1/100 ms), rotation (1/100 degree)
+
+type Entry = LoggedAction | { a: 'frames'; t: number; step: number; stepId: string; from: number; to: number };
+
 export class ActionLogger {
-  readonly actions: LoggedAction[] = [];
-  private open: (LoggedAction & { a: 'frames' }) | null = null;
+  private entries: Entry[] = [];
+  private open: { a: 'frames'; t: number; step: number; stepId: string; from: number; to: number } | null = null;
+  private buf = new Float64Array(FW * 4096); private n = 0;
   private carry = 0;
   constructor(private run: ProcedureRun, private meta: { seed: number | null; surprise: SurpriseKind | null; fluid: number; source: ActionLog['source'] }) {}
 
@@ -48,7 +54,7 @@ export class ActionLogger {
   /** Log and apply a discrete action. */
   act(x: Exclude<Action, { a: 'frames' }>) {
     this.open = null;
-    this.actions.push({ ...x, ...this.stamp() } as LoggedAction);
+    this.entries.push({ ...x, ...this.stamp() } as LoggedAction);
     apply(this.run, x);
   }
 
@@ -60,11 +66,25 @@ export class ActionLogger {
   frame(dt: number, dir: number, slow: boolean, moveDt: number, turnDeg: number) {
     const c = dt + this.carry; const ms = Math.round(c * 1000); this.carry = c - ms / 1000;
     if (ms <= 0) return;
-    const d = dir > 0 ? 1 : dir < 0 ? -1 : 0;
-    const f: Frame = d || turnDeg ? [ms, d, slow ? 1 : 0, d ? Math.round(moveDt * 1e5) : 0, Math.round(turnDeg * 100)] : [ms];
-    if (!this.open) { this.open = { a: 'frames', f: [], ...this.stamp() }; this.actions.push(this.open); }
-    this.open.f.push(f);
-    applyFrame(this.run, f);
+    const d = dir > 0 ? 1 : dir < 0 ? -1 : 0; const full = d || turnDeg ? 1 : 0;
+    const md = full && d ? Math.round(moveDt * 1e5) : 0, rd = full ? Math.round(turnDeg * 100) : 0, sl = full && slow ? 1 : 0;
+    if (!this.open) { this.open = { a: 'frames', from: this.n, to: this.n, ...this.stamp() }; this.entries.push(this.open); }
+    if ((this.n + 1) * FW > this.buf.length) { const b = new Float64Array(this.buf.length * 2); b.set(this.buf); this.buf = b; }
+    const o = this.n * FW; this.buf[o] = full; this.buf[o + 1] = ms; this.buf[o + 2] = d; this.buf[o + 3] = sl; this.buf[o + 4] = md; this.buf[o + 5] = rd;
+    this.n++; this.open.to = this.n;
+    // same effect as applyFrame on the stored frame
+    if (full) { if (d) this.run.move(d, md / 1e5, sl === 1); if (rd) this.run.rotate(rd / 100); }
+    this.run.update(ms / 1000);
+  }
+
+  /** The actions as logged (frames materialised from the buffer). */
+  get actions(): LoggedAction[] {
+    return this.entries.map((e) => {
+      if (!('from' in e)) return e;
+      const f: Frame[] = [];
+      for (let k = e.from; k < e.to; k++) { const o = k * FW; f.push(this.buf[o] ? [this.buf[o + 1], this.buf[o + 2], this.buf[o + 3], this.buf[o + 4], this.buf[o + 5]] : [this.buf[o + 1]]); }
+      return { a: 'frames', f, t: e.t, step: e.step, stepId: e.stepId } as LoggedAction;
+    });
   }
 
   log(): ActionLog {

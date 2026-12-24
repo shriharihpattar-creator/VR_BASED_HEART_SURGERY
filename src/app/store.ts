@@ -17,6 +17,7 @@ import { assess } from '../assessment/scoring';
 import type { Assessment } from '../assessment/types';
 import { saveAttempt, saveQuiz, type AttemptComfort } from './attempts';
 import { useComfort } from '../vr/comfort';
+import { storyFor, type SeededCase } from '../training/cases';
 import { frameStats } from '../vr/frameStats';
 import { world } from './world';
 import { pickQuestions, questionsForPart, TOPICS, type Question, type QuizTopic } from '../data/quiz';
@@ -46,6 +47,8 @@ export interface CaseState {
   surprise?: boolean;
   /** Seed the case was generated from, when it was (saved with the replay log). */
   seed?: number;
+  /** Seeded cases: level 1-3, time limit (s), this patient's story, and why the adaptive picker chose it. */
+  level?: number; timeLimit?: number | null; story?: string; reason?: string; timedOut?: boolean;
   /** Fast Motion Sickness rating (0-20) given before the case, if any. */
   fmsPre?: number | null;
   /** Key of the saved attempt (to add the after-case rating). */
@@ -125,7 +128,7 @@ interface AppState {
   restart(): void;
   toggleSound(): void;
   setCond(c: ConditionId): void;
-  startCase(tm?: TrainMode, k?: DiagnosisId): void;
+  startCase(tm?: TrainMode, k?: DiagnosisId, seeded?: SeededCase): void;
   practise(id: TreatmentId, opts?: { surprise?: boolean }): void;
   /** Practice and exam cases may include a surprise complication (remembered in this browser). */
   surprises: boolean; setSurprises(on: boolean): void;
@@ -229,6 +232,21 @@ function snap(run: ProcedureRun, cs: CaseState | null): ProcSnap {
     urgent: !!s?.urgent,
   };
 }
+/** Seeded cases with a time limit: the case ends (not solved) when time runs out. */
+let caseTimer = 0;
+function stopCaseTimer() { if (caseTimer) { clearInterval(caseTimer); caseTimer = 0; } }
+function startCaseTimer() {
+  stopCaseTimer();
+  caseTimer = window.setInterval(() => {
+    const cs = useApp.getState().cs;
+    if (!cs || cs.stage === 'done' || !cs.timeLimit) { stopCaseTimer(); return; }
+    if (caseSeconds(cs) < cs.timeLimit) return;
+    stopCaseTimer();
+    useApp.setState({ cs: { ...cs, timedOut: true } }); logCase(useApp.getState().cs!, 'complication', `Time limit reached (${Math.round(cs.timeLimit / 60)} min): the case ends.`);
+    finishCase();
+  }, 1000);
+}
+
 /** Apply an input to the running procedure through the action logger (so it can be replayed). */
 function drive(x: Exclude<Action, { a: 'frames' }>) {
   const run = session.run; if (!run) return;
@@ -240,7 +258,8 @@ let guideFor = -1;
 function finishCase() {
   const st = useApp.getState(); const cs = st.cs; const run = session.run; if (!cs) return;
   const total = caseSeconds(cs);
-  const solved = !!run?.solved && !!cs.treatment && TREATMENT_FOR[cs.treatment] === cs.k;
+  const solved = !cs.timedOut && !!run?.solved && !!cs.treatment && TREATMENT_FOR[cs.treatment] === cs.k;
+  stopCaseTimer();
   const learn = cs.tm === 'learn';
   const score = scoreCase({
     wrongDiagnoses: cs.wrongD, wrongTreatments: cs.wrongT, hints: learn ? 0 : cs.hints + (run?.hints ?? 0),
@@ -261,7 +280,7 @@ function finishCase() {
     treatment: TREATMENTS.find(([t]) => t === cs.treatment)?.[1] ?? '', treatmentCorrect: cs.wrongT === 0 && !!cs.treatment && TREATMENT_FOR[cs.treatment] === cs.k,
     wrongDiagnoses: cs.wrongD, wrongTreatments: cs.wrongT, wrongActions: run?.wrong ?? 0, complications: run?.complications ?? 0,
     hints: cs.hints + (run?.hints ?? 0), secondsToDiagnosis: Math.round(cs.tDiag), totalSeconds: Math.round(total), solved, score,
-    procedure: run?.id, assessment, replay: replayLog, comfort,
+    procedure: run?.id, assessment, replay: replayLog, comfort, seed: cs.seed, level: cs.level, timedOut: !!cs.timedOut,
   }).then((id) => { const c = useApp.getState().cs; if (c && c.stage === 'done') useApp.setState({ cs: { ...c, attemptId: id, comfort } }); });
 }
 
@@ -377,14 +396,18 @@ export const useApp = create<AppState>((set, get) => ({
     engine.reset(heartState());
     if (get().mode === 'explore') get().setMsg(CONDITIONS[c].name, CONDITIONS[c].info);
   },
-  startCase: (tm, k0) => {
+  startCase: (tm, k0, sc) => {
     set({ scene: null });
     const mode = tm ?? get().cs?.tm ?? 'practice';
     const keys = Object.keys(CASES) as DiagnosisId[];
-    let k = k0 ?? keys[Math.floor(Math.random() * keys.length)];
+    let k = sc ? sc.condition : k0 ?? keys[Math.floor(Math.random() * keys.length)];
     const prev = get().cs?.k;
-    if (!k0 && prev) while (k === prev) k = keys[Math.floor(Math.random() * keys.length)];
-    set({ mode: 'case', sheet: null, cs: { k, tm: mode, direct: false, stage: 'explore', t0: performance.now(), hints: 0, wrongD: 0, wrongT: 0, tDiag: 0, firstDiag: null, treatment: null, events: [], surprise: mode !== 'learn' && get().surprises } });
+    if (!k0 && !sc && prev) while (k === prev) k = keys[Math.floor(Math.random() * keys.length)];
+    if (sc) set({ hr: sc.sinusRate });
+    set({ mode: 'case', sheet: null, cs: { k, tm: mode, direct: false, stage: 'explore', t0: performance.now(), hints: 0, wrongD: 0, wrongT: 0, tDiag: 0, firstDiag: null, treatment: null, events: [],
+      surprise: mode !== 'learn' && (sc ? sc.surprise : get().surprises),
+      ...(sc ? { seed: sc.seed, level: sc.level, timeLimit: mode === 'learn' ? null : sc.timeLimit, story: storyFor(sc), reason: sc.reason } : {}) } });
+    startCaseTimer();
     get().setCond(k);
     set({ view: { ...get().view, xray: false, slice: false, cut: false, explode: false, labels: mode === 'learn' } });
     if (get().inside) bus.emit({ type: 'outside' });
@@ -392,7 +415,8 @@ export const useApp = create<AppState>((set, get) => ({
     if (get().space !== 'heart') get().setSpace('heart');
     const cs = get().cs!; logCase(cs, 'info', `Case started (${mode}).`);
     const how = mode === 'exam' ? 'Exam: no hints, and the condition is revealed only at the end.' : mode === 'learn' ? 'Learn: hints are free and every step is guided.' : 'Practice: hints are on request and each costs points.';
-    get().setMsg('New case', `${CASES[k].story} Explore the heart, then press Diagnose. ${how}`);
+    const lim = cs.timeLimit ? ` Time limit: ${Math.round(cs.timeLimit / 60)} min.` : '';
+    get().setMsg('New case', `${cs.story ?? CASES[k].story} Explore the heart, then press Diagnose. ${how}${lim}`);
   },
   surprises: (() => { try { return localStorage.getItem('cv.surprises') !== '0'; } catch { return true; } })(),
   setSurprises: (on) => { set({ surprises: on }); try { localStorage.setItem('cv.surprises', on ? '1' : '0'); } catch { /* storage blocked */ } },
@@ -455,7 +479,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (!right) set({ cs: { ...cs, wrongT: cs.wrongT + 1 } });
     startProcedure(id);
   },
-  exitCase: () => { session.run = null; session.rec = null; session.log = null; set({ mode: 'explore', cs: null, proc: null, sheet: null }); get().setCond('normal'); },
+  exitCase: () => { stopCaseTimer(); if (get().cs?.seed != null) set({ hr: 72 }); session.run = null; session.rec = null; session.log = null; set({ mode: 'explore', cs: null, proc: null, sheet: null }); get().setCond('normal'); },
   // a sheet and the welcome guide never stack: opening a sheet puts the guide away (it comes back on a later visit)
   setSheet: (sheet) => set(sheet && get().guide !== null ? { sheet, guide: null } : { sheet }),
   setQuality: (quality) => { set({ quality }); try { localStorage.setItem('cv.quality', quality); } catch { /* storage blocked */ } },

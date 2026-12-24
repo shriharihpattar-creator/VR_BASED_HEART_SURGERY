@@ -101,10 +101,24 @@ Running log for the "Autonomous Engineering Execution" plan (2026-12-24). Marker
 - **Limitation:** the FMS ratings and the overlay are in the 2D page. In the headset they are entered before entering
   and after leaving VR; the overlay is not visible inside immersive VR (the numbers are still recorded).
 
-## Phase 4: seeded cases and adaptive difficulty: not implemented
+## Phase 4: seeded cases and adaptive difficulty (built later the same day)
 
-- Dropped first, as the plan's time rule says. No code was written for it. The replay log already has a `seed` field
-  (null today) for when seeded cases exist.
+- `src/training/cases.ts` (`cases-1.0`): a seed (mulberry32) fixes the condition, the patient's resting sinus rate
+  (per-condition ranges), age and sex in the story, whether a surprise drill may happen, and the time limit. The
+  physiology of each condition is unchanged. Level 1 = Learn, no limit, no surprise; level 2 = Practice, about 8 min;
+  level 3 = Exam, about 5 min; every limit is clamped to 180-600 s. When time runs out the case ends as not solved.
+- Adaptive picker: mean of the last three results (assessment overall, or case score / 20) ≥ 4.3 with no
+  complications → up one level; < 3 or two unsolved in a row → down one; else same. Condition: one never tried, else
+  the lowest best score; ties broken by the seed. The reason is shown before the case starts. These rules are design
+  choices, not validated.
+- The seed, level and time-out are saved with the attempt, in the CSV, and in the replay log (`seed`).
+- Tests: `tests/cases.test.ts` (determinism, bounds over 1,500 cases, story, adaptive rules); `tests/audit.py` opens the
+  same seed twice in the browser and gets the same case.
+
+## Replay logger: no allocation per frame
+
+- Frames are written into one growing Float64Array while the case runs; the JSON log is built once at the end. Same
+  log format (version 1); all replay tests unchanged and passing.
 
 ## Phase 5: Quest performance
 
@@ -210,13 +224,11 @@ The P3 browser tests ran on a build that also contained the Phase 5 read-back ch
 - The scripted reference follows the rules exactly; it is not an expert's performance.
 - Efficiency of motion is not scored for procedures without catheter or needle travel.
 - FMS ratings and the performance overlay are in the 2D page, not inside immersive VR.
-- The replay logger allocates one small array per simulated frame during a procedure.
 - Triangles at Light are over the Quest budget in every view (docs/PERF.md).
 - `tests/vr_emulator.py` teleport check is timing-sensitive (failed once in three runs, passed on rerun).
 
 ## Unfinished work
 
-- Phase 4 (seeded cases, adaptive difficulty): not implemented (dropped first under the time rule).
 - 3D "ghost" replay of the reference device: not implemented (numeric comparison only).
 - Heart LOD at Light in the heart view: needs a visual check on the headset.
 - Headset measurements: `docs/QUEST_TEST_PLAN.md`.

@@ -203,6 +203,9 @@ forces and physiology are simplified models; assessment scores are training feed
   by default; an optional endpoint can be set in Settings, and its reply is shown only if it stays within that state.
 - **Landing page library:** search, a "Complication drills only" switch, and links that open one procedure directly:
   `…/#practice/stent`, `…/#drill/tavr`. The hero previews Sinus, AFib, VFib and complete heart block on the live heart.
+- **Seeded and adaptive cases:** the New case sheet suggests the next case from your results (level 1-3 and a
+  condition you have not tried or scored lowest on, with the reason shown). A case seed reproduces the same patient,
+  rate, surprise and time limit on any device; seeds are saved with each attempt.
 - **Surprise complications (drills):** 11 drills add an emergency that happens even when every step is right (ventricular
   fibrillation, complete heart block or tamponade, depending on the procedure). The monitor changes first; the student has
   20 s to recognise it from the monitor and 90 s to rescue the patient with the instruments, and the debrief shows both times.
