@@ -30,7 +30,7 @@ function Perf() {
   const hi = Math.min(2, window.devicePixelRatio || 1);
   // the landing page draws the heart behind text and panels: a lighter resolution keeps its scrolling smooth
   const landing = useApp((s) => s.screen === 'start' && !s.xr);
-  const cap = landing ? Math.min(hi, 1.25) : hi;
+  const cap = landing ? 1 : hi;
   useEffect(() => {
     if (quality === 'high') { world.detail = 'high'; setDpr(cap); }
     if (quality === 'quest') { world.detail = 'low'; setDpr(1); }
