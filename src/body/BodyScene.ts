@@ -101,7 +101,29 @@ function skinMaterial(shared: U): THREE.ShaderMaterial {
     uniforms: { ...shared, uSel: { value: -1 } } as THREE.ShaderMaterial['uniforms'],
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
     vertexShader: `attribute float aPart; uniform float uSel; varying vec3 vN, vV, vP; varying float vSel;
-      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; vP = position;
+      // a sculpted, deeper face: offsets along the surface around the model's own landmarks (metres)
+      float g2(vec2 d, vec2 r){ vec2 q = d / r; return exp(-dot(q, q)); }
+      float faceDepth(vec3 p){
+        if (p.y < 1.47 || p.z < 0.0) return 0.0;
+        float ax = abs(p.x), f = smoothstep(0.02, 0.06, p.z);
+        float d = 0.0;
+        d += 0.0032 * g2(vec2(ax - 0.030, p.y - 1.6075), vec2(0.026, 0.0065));   // brow ridge
+        d -= 0.0045 * g2(vec2(ax - 0.037, p.y - 1.5955), vec2(0.019, 0.0115));   // deep-set eyes
+        d += 0.0016 * g2(vec2(ax - 0.037, p.y - 1.5805), vec2(0.013, 0.0042));   // under-eye bags
+        d += 0.0034 * g2(vec2(ax - 0.052, p.y - 1.5735), vec2(0.017, 0.0095));   // cheekbones
+        d -= 0.0042 * g2(vec2(ax - 0.047, p.y - 1.5435), vec2(0.018, 0.0150));   // hollow cheeks
+        d -= 0.0022 * g2(vec2(ax - 0.066, p.y - 1.6050), vec2(0.010, 0.0160));   // temples
+        d += 0.0024 * g2(vec2(ax - 0.058, p.y - 1.5060), vec2(0.014, 0.0100));   // angle of the jaw
+        d += 0.0022 * g2(vec2(p.x, p.y - 1.4985), vec2(0.016, 0.0070));         // chin
+        d -= 0.0012 * g2(vec2(ax - 0.024, p.y - 1.5360), vec2(0.004, 0.0120));   // folds beside the mouth
+        return d * f;
+      }
+      void main(){
+        vec3 pos = position + normal * faceDepth(position);
+        // the surface turns with the new shape: tilt the normal by the offset's slope
+        vec3 g = vec3(faceDepth(position + vec3(0.0005, 0.0, 0.0)), faceDepth(position + vec3(0.0, 0.0005, 0.0)), faceDepth(position + vec3(0.0, 0.0, 0.0005))) - faceDepth(position);
+        g /= 0.0005; vec3 nn = normalize(normal - (g - dot(g, normal) * normal));
+        vec4 mv = modelViewMatrix * vec4(pos, 1.0); vN = normalize(normalMatrix * nn); vV = -mv.xyz; vP = position;
         vSel = abs(aPart - uSel) < 0.5 ? 1.0 : 0.0; gl_Position = projectionMatrix * mv; }`,
     // the body: a see-through shell. The head: real, opaque skin (a face, not a skull), with soft studio light,
     // a light blush, lips and brows placed from the model's own landmarks (nose tip y 1.559 m, mouth 1.525 m).
@@ -168,13 +190,13 @@ function eyeball(x: number, shared: U): THREE.Mesh {
         col = mix(col, ic, iris); col = mix(col, vec3(0.02), pupil);
         vec3 n = normalize(vN), v = normalize(vV), L = normalize(vec3(-0.35, 0.55, 0.75));
         col *= 0.45 + 0.6 * max(dot(n, L), 0.0);
-        col *= mix(1.0, 0.45, smoothstep(0.05, 0.55, vL.y));   // shadow of the upper lid
+        col *= mix(1.0, 0.62, smoothstep(0.1, 0.6, vL.y));   // shadow of the upper lid
         col += vec3(1.0) * pow(max(dot(n, normalize(L + v)), 0.0), 220.0) * 1.4;                            // catch-light
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }`,
   }));
-  m.position.set(x, 1.5938, 0.0748 - r * 0.92); m.rotation.y = -x * 2.2;   // a slight inward turn so both look at the viewer
+  m.position.set(x, 1.5938, 0.0748 - r * 0.92 - 0.0018); m.rotation.y = -x * 2.2;   // a slight inward turn so both look at the viewer
   m.raycast = () => {}; m.renderOrder = 11;
   return m;
 }
