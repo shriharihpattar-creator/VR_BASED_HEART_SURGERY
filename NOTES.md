@@ -235,6 +235,14 @@ The P3 browser tests ran on a build that also contained the Phase 5 read-back ch
   heart's size). Toggling fog recompiles materials once, during the entry fade.
 - Fixed: cell edges wrote alpha < 1 into an opaque material; the see-through canvas showed white speckles on rims.
 
+## More realistic heart surface (2026-12-24)
+
+- Muscle: deeper red-brown, mottled, with fine capillary speckle (was a saturated tomato red).
+- Epicardial fat: lobulated, warmer yellow, irregular margins where muscle shows through thin fat, bumpy surface
+  (was flat pale stripes with hard edges).
+- Aorta and pulmonary trunk: pale pinkish-cream adventitia with fat patches, matte (less clearcoat, rougher, no grainy
+  sparkle; was grey and plastic-looking). Shader-only change: no new textures or assets, no extra draw calls.
+
 ## Known limitations
 
 - Nothing has been run on a physical Meta Quest; all VR results are from Meta's IWER emulator (Quest 3 profile).

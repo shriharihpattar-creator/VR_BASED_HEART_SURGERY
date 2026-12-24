@@ -195,17 +195,23 @@ export class HeartSim {
           bool right = reg < 0.5 || abs(reg-2.)<0.5 || abs(reg-5.)<0.5 || abs(reg-6.)<0.5 || abs(reg-7.)<0.5;
           float n1 = fbm(vObj*14.0), n2 = vnoise(vObj*60.0), n3 = uDetail > 0.5 ? vnoise(vObj*190.0) : 0.5;
           // epicardium: dark red-brown muscle under a wet surface, yellow fat along the vessels and grooves
-          vec3 myo = vec3(0.17,0.022,0.019)*(0.78+0.45*n1);
-          myo = mix(myo, vec3(0.26,0.035,0.03), 0.35*smoothstep(0.45,0.8,n2));
-          float fm = smoothstep(0.30, 0.70, fat + 0.5*(n1-0.5) + 0.2*(n2-0.5));
-          vec3 cout = mix(myo, vec3(0.62,0.40,0.11)*(0.78+0.34*n3), fm);
+          // muscle: deep red-brown, mottled, with fine darker capillary speckle (less saturated than raw red)
+          vec3 myo = mix(vec3(0.088,0.016,0.015), vec3(0.165,0.040,0.030), n1) * (0.82+0.3*n2);
+          myo *= 1.0 - 0.18*smoothstep(0.62, 0.9, n3);
+          // fat: lobulated, creamy yellow, irregular margins that thin out over the muscle
+          float lob = vnoise(vObj*48.0); float lob2 = vnoise(vObj*110.0);
+          float fm = smoothstep(0.26, 0.74, fat + 0.75*(n1-0.5) + 0.3*(lob-0.5));
+          vec3 fatC = mix(vec3(0.40,0.25,0.075), vec3(0.68,0.48,0.19), smoothstep(0.25, 0.8, lob*0.7 + lob2*0.3));
+          vec3 cout = mix(myo, fatC, fm);
+          cout = mix(cout, myo*1.15, fm*(1.0-fm)*1.6*smoothstep(0.4, 0.7, n2)); // muscle showing through thin fat at the margins
           // endocardium with trabeculae (ridges running along the long axis of the ventricles)
           vec3 tq = vObj - uB; float al = dot(tq, uD); vec3 tp = tq - al*uD;
           float trv = vnoise(vec3(al*9.0, tp.x*70.0 + 3.0*n1, tp.z*70.0 + tp.y*55.0));
           float trab = reg < 1.5 ? smoothstep(0.32, 0.78, trv) : 0.55 + 0.45*n2;
           vec3 cin = vec3(0.26,0.032,0.03)*(0.75+0.35*n1) * mix(0.5, 1.05, trab);
           if (isV) {
-            if (reg < 5.5) { cout = vec3(0.70,0.46,0.38)*(0.88+0.2*n1); cin = vec3(0.66,0.40,0.36)*(0.9+0.15*n2); }
+            // aorta and pulmonary trunk: pale pinkish-cream adventitia with patches of fat, matte
+            if (reg < 5.5) { cout = mix(vec3(0.60,0.40,0.33), vec3(0.70,0.54,0.34), smoothstep(0.55, 0.8, n1))*(0.9+0.14*n2); cin = vec3(0.66,0.40,0.36)*(0.9+0.15*n2); }
             else if (reg < 7.5) { cout = vec3(0.12,0.04,0.09)*(0.85+0.3*n1); cin = vec3(0.22,0.06,0.09); }
             else { cout = vec3(0.19,0.025,0.03)*(0.85+0.3*n1); cin = vec3(0.26,0.04,0.045); }
           }
@@ -222,15 +228,15 @@ export class HeartSim {
             reflectedLight.indirectDiffuse *= ambientOcclusion;
             reflectedLight.indirectSpecular *= mix(0.3, 1.0, aoF); }`)
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-          material.clearcoat *= isV ? 0.25 : (gl_FrontFacing ? mix(0.4, 1.0, aoF) : 0.0);`)
+          material.clearcoat *= isV ? 0.12 : (gl_FrontFacing ? mix(0.4, 1.0, aoF) : 0.0);`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-          roughnessFactor = isV ? 0.40 : mix(mix(0.34, 0.28, fm), 0.24, innerS);
+          roughnessFactor = isV ? 0.62 : mix(mix(0.34, 0.26, fm), 0.24, innerS);
           if (!gl_FrontFacing) roughnessFactor = 0.62;`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           if (gl_FrontFacing) {
-            float h = 0.55*n2 + 0.30*n3 + fm*0.8*vnoise(vObj*95.0);
+            float h = 0.55*n2 + 0.22*n3 + fm*(0.9*vnoise(vObj*48.0) + 0.5*vnoise(vObj*110.0));
             if (inner > 0.5 && reg < 1.5) h += 2.2*trab;
-            if (isV) h = 0.35*n3 + 0.2*n2;
+            if (isV) h = 0.10*n3 + 0.28*n2;
             normal = surfBump(-vViewPosition, normal, h, inner > 0.5 ? 0.003 : 0.0016);
           }`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
