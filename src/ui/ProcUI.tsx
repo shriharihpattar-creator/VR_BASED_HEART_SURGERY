@@ -9,6 +9,7 @@ import { OPEN_SURGERY, TOOLS, lower, TRAY, type ToolId } from '../procedures/def
 import { imaging } from '../procedures/Imaging';
 import { CONDITIONS, TREATMENT_FOR, TREATMENT_WHY, TREATMENTS, CASES, DIAGNOSES } from '../engine/conditions';
 import { downloadCSV, listAttempts, type Attempt } from '../app/attempts';
+import { RECOGNISE_S, RESCUE_S } from '../procedures/surprises';
 
 const TOOL_SHORT: Partial<Record<ToolId, string>> = { needle: 'Drain needle', pacingWire: 'Pacing wire', transseptal: 'Transseptal', leadless: 'Leadless pacer', pads: 'Pads', paddles: 'Paddles', stent: 'Stent', tavr: 'TAVR valve', occluder: 'Occluder', needleHolder: 'Needle holder', prosthesis: 'Surgical valve', ring: 'Mitral ring', watchman: 'Watchman plug', pfa: 'PFA catheter' };
 
@@ -62,6 +63,7 @@ export function ProcRail() {
       <div className="mt-3 flex gap-1" aria-label={`Step ${p.i + 1} of ${p.n}`}>
         {Array.from({ length: p.n }, (_, i) => <span key={i} className={`h-1.5 flex-1 rounded-pill ${i < p.i || p.done ? 'bg-[#30d158]' : i === p.i ? 'bg-accent' : 'bg-line'}`} />)}
       </div>
+      {p.alarm && <AlarmCard a={p.alarm} />}
       <p className="mt-3 text-[12px] font-semibold text-ink-2">Step {p.i + 1} of {p.n}</p>
       <h2 className="mt-1 text-[17px] font-semibold leading-snug" aria-live="polite">{p.done ? 'Finished' : p.text}</h2>
       {needTool && <p className="mt-2 rounded-xl bg-[#fff4d6] px-3 py-2 text-[13px] text-[#6b4e00]">Take the <b>{lower(TOOLS[p.tool!].name)}</b> from the tray below.</p>}
@@ -113,8 +115,12 @@ export function ProcRail() {
 
       {!p.done && p.kind === 'choice' && (
         <section className="mt-4">
-          <p className="mb-2 text-[14px] font-semibold">{p.question}</p>
-          <div className="flex flex-col gap-2">{p.options.map((o) => <button key={o.id} className="pill pill-quiet text-left" onClick={() => chooseOption(o.id)}>{o.label}</button>)}</div>
+          <p className={`mb-2 text-[14px] font-semibold ${p.urgent ? 'text-[#c4161c]' : ''}`}>{p.question}</p>
+          <div className="flex flex-col gap-2">{p.options.map((o, i) => (
+            <button key={o.id} className={`pill text-left ${p.urgent ? '!justify-start border border-[#f1d0cd] bg-white hover:bg-[#fff6f5]' : 'pill-quiet'}`} onClick={() => chooseOption(o.id)}>
+              {p.urgent && <span className="kbd mr-1" aria-hidden>{i + 1}</span>}{o.label}
+            </button>
+          ))}</div>
         </section>
       )}
 
@@ -213,6 +219,24 @@ const MODES: [TrainMode, string, string][] = [
   ['exam', 'Exam', 'No hints, a timer, and the condition is revealed only at the end.'],
 ];
 
+/** The emergency card: a pulsing alarm, the time since it went off, and how much of the time to act is used. */
+function AlarmCard({ a }: { a: { secs: number; recognised: boolean; name: string; why: string } }) {
+  const limit = a.recognised ? RESCUE_S : RECOGNISE_S; const used = Math.min(1, a.secs / limit); const late = a.secs > limit;
+  return (
+    <div className="mt-3 rounded-[14px] border border-[#ffd0cc] bg-[#fff2f1] p-3" role="alert">
+      <p className="flex items-center gap-2 text-[12.5px] font-semibold text-[#c4161c]">
+        <span className="relative flex h-2.5 w-2.5" aria-hidden><span className="absolute inset-0 animate-ping rounded-full bg-[#ff3b30]/60" /><span className="relative h-2.5 w-2.5 rounded-full bg-[#ff3b30]" /></span>
+        Emergency <span className="ml-auto tabular-nums">{a.secs} s</span>
+      </p>
+      <p className="mt-1.5 text-[13px] leading-snug text-[#5b1d1a]">{a.recognised ? <><b>{a.name}.</b> {a.why}</> : 'The patient’s condition has suddenly changed. Read the monitor, then answer below.'}</p>
+      <div className="mt-2 h-1 overflow-hidden rounded-full bg-[#ffd9d5]" aria-hidden>
+        <div className={`h-full rounded-full transition-[width] duration-500 ${late ? 'bg-[#c4161c]' : 'bg-[#ff3b30]'}`} style={{ width: `${used * 100}%` }} />
+      </div>
+      <p className="mt-1 text-[11px] text-[#8a3a35]">{a.recognised ? `Rescue within ${RESCUE_S} s` : `Recognise it within ${RECOGNISE_S} s`}{late ? ': too late, it now counts as a complication.' : ''}</p>
+    </div>
+  );
+}
+
 export function NewCaseSheet() {
   const sheet = useApp((s) => s.sheet);
   return (
@@ -227,9 +251,25 @@ export function NewCaseSheet() {
               </button>
             ))}
           </div>
+          <SurpriseSwitch />
         </Sheet>
       )}
     </AnimatePresence>
+  );
+}
+
+/** Practice and exam cases: may an emergency happen during the procedure? */
+function SurpriseSwitch() {
+  const on = useApp((s) => s.surprises);
+  return (
+    <button role="switch" aria-checked={on} onClick={() => useApp.getState().setSurprises(!on)}
+      className="mt-4 flex w-full items-center gap-4 rounded-card border border-line p-4 text-left transition-colors hover:bg-raised/60">
+      <span className="flex-1"><span className="block text-[15px] font-semibold">Surprise complications</span>
+        <span className="text-[13px] text-ink-2">In Practice and Exam, an emergency can happen during the procedure even when every step is right. Recognise it from the monitor, then rescue the patient.</span></span>
+      <span aria-hidden className={`relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors duration-300 ${on ? 'bg-ink' : 'bg-line'}`}>
+        <span className={`absolute top-[3px] h-5 w-5 rounded-full bg-white shadow transition-[left] duration-300 ${on ? 'left-[21px]' : 'left-[3px]'}`} />
+      </span>
+    </button>
   );
 }
 
@@ -262,6 +302,18 @@ export function Debrief() {
             <div className="rounded-card bg-raised p-4"><p className="text-[12px] font-semibold text-ink-2">During the procedure</p><p className="mt-1">Wrong actions: <b>{run?.wrong ?? 0}</b> · Complications: <b>{run?.complications ?? 0}</b></p><p className="text-ink-2">Hints: {cs.hints + (run?.hints ?? 0)}{cs.tm === 'learn' ? ' (free in Learn)' : ''}</p></div>
             <div className="rounded-card bg-raised p-4"><p className="text-[12px] font-semibold text-ink-2">Why this treatment</p><p className="mt-1">{TREATMENT_WHY[cs.treatment && TREATMENT_FOR[cs.treatment] === cs.k ? cs.treatment : CASES[cs.k].treat]}</p></div>
           </section>
+          {run?.sx && run.surprise && (
+            <section className="mt-4 rounded-card border border-[#ffd0cc] bg-[#fff6f5] p-4 text-[14px]">
+              <p className="text-[12px] font-semibold text-[#c4161c]">Surprise complication</p>
+              <p className="mt-1 text-[16px] font-semibold">{run.surprise.name}</p>
+              <p className="mt-1 text-ink-strong">{run.surprise.why}</p>
+              <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-ink-2">
+                <span>Recognised: <b className="text-ink">{run.sx.recognised != null ? `${Math.round(run.sx.recognised - run.sx.t0)} s` : 'no'}</b>{run.sx.lateRecognise ? ' (late)' : ''}</span>
+                <span>Rescued: <b className="text-ink">{run.sx.rescued != null ? `${Math.round(run.sx.rescued - run.sx.t0)} s` : 'no'}</b>{run.sx.lateRescue ? ' (late)' : ''}</span>
+                <span>Target: recognise in {RECOGNISE_S} s, rescue in {RESCUE_S} s</span>
+              </p>
+            </section>
+          )}
           <section className="mt-6">
             <h3 className="mb-2 text-[12px] font-semibold text-ink-2">Timeline</h3>
             <ol className="max-h-[260px] overflow-y-auto rounded-card border border-line">
@@ -277,7 +329,7 @@ export function Debrief() {
           <p className="mt-4 text-[13px] text-ink-2">Score: 100 minus 15 per wrong diagnosis, 10 per wrong treatment, 8 per hint, 4 per wrong action, 10 per complication and up to 30 for a slow diagnosis; at most 40 if the patient is not treated. Attempts saved in this browser: {hist.length}.</p>
           <div className="mt-6 flex flex-wrap gap-3">
             <button className="pill pill-primary" onClick={() => useApp.getState().startCase(cs.tm)}>Next case</button>
-            {cs.direct ? <button className="pill pill-quiet" onClick={() => useApp.getState().practise(cs.treatment ?? CASES[cs.k].treat)}>Try again</button>
+            {cs.direct ? <button className="pill pill-quiet" onClick={() => useApp.getState().practise(cs.treatment ?? CASES[cs.k].treat, { surprise: cs.surprise })}>Try again</button>
               : <button className="pill pill-quiet" onClick={() => useApp.getState().startCase(cs.tm, cs.k)}>Same case again</button>}
             <button className="pill pill-quiet inline-flex items-center gap-2" onClick={() => void downloadCSV()}><Download size={16} aria-hidden /> Export attempts (CSV)</button>
             <button className="pill pill-quiet" onClick={() => useApp.getState().exitCase()}>Exit training</button>

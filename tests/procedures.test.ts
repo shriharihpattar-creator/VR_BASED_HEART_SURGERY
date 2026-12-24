@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { buildGeometry, type ProcGeometry } from '../src/procedures/geometry';
 import { PROCEDURES } from '../src/procedures/defs';
 import { ProcedureRun, type Effect } from '../src/procedures/runtime';
+import { SURPRISES, SURPRISE_FOR } from '../src/procedures/surprises';
 import { CASES, TREATMENTS, type TreatmentId } from '../src/engine/conditions';
 
 function loadGeo(): ProcGeometry {
@@ -293,5 +294,53 @@ describe('two-chamber pacing, the probe and putting tools back', () => {
     run.pickTool('probe'); expect(run.wrong).toBe(0); expect(run.tool).toBe('probe');
     run.pickTool('sheath'); expect(run.tool).toBe('sheath');
     run.putBack(); expect(run.tool).toBe(null); expect(run.wrong).toBe(0);
+  });
+});
+
+describe('surprise complications', () => {
+  for (const sp of SURPRISES) {
+    it(`${PROCEDURES[sp.proc].name}: ${sp.name.toLowerCase()} is recognised and rescued`, () => {
+      const fx: Effect[] = [];
+      const run = new ProcedureRun(sp.proc, geo, (e) => fx.push(e), { surprise: sp });
+      solve(run);
+      expect(run.done).toBe(true);
+      expect(run.sx?.fired).toBe(true);
+      expect(run.sx?.recognised).not.toBeNull();
+      expect(run.sx?.rescued).not.toBeNull();
+      expect(run.wrong).toBe(0); expect(run.complications).toBe(0);
+      expect(fx.some((e) => e.type === 'alarm')).toBe(true);
+      if (sp.kind === 'vf') expect(fx.some((e) => e.type === 'cond' && e.cond === 'vf')).toBe(true);
+      if (sp.kind === 'block') expect(fx.some((e) => e.type === 'overlay' && e.key === 'paced' && e.value)).toBe(true);
+      if (sp.kind === 'tamp') expect(run.flags.has('drained')).toBe(true);
+    });
+  }
+  it('a wrong answer counts as a wrong action, and waiting too long counts as a complication', () => {
+    const sp = SURPRISE_FOR.stent!;
+    const run = new ProcedureRun('stent', geo, () => {}, { surprise: sp });
+    let n = 0;
+    while (!(run.step?.kind === 'choice' && run.step.urgent) && n++ < 40000) {
+      const s = run.step!;
+      if (s.tool && run.tool !== s.tool) run.pickTool(s.tool);
+      if (s.kind === 'target') { run.clickTarget(s.target); continue; }
+      if (s.kind === 'reach') { run.move(1, dt); run.update(dt); continue; }
+      const ti = run.ctx(s) ? run.tipInfo() : null;
+      if (ti && ti.offMm != null && Math.abs(ti.offMm) > 0.8) { run.move(-Math.sign(ti.offMm), dt, Math.abs(ti.offMm) < 4); run.update(dt); continue; }
+      if (s.kind === 'place') { run.update(dt); continue; }
+      if (s.kind === 'press') { run.press(); continue; }
+      if (s.kind === 'hold') { if (!run.holding) run.holdStart(); for (let k = 0; k < 110 && run.step === s; k++) run.update(dt); if (run.step === s) run.holdEnd(); }
+    }
+    expect(run.step?.kind).toBe('choice');
+    run.choose('sx-block');
+    expect(run.wrong).toBe(1);
+    for (let k = 0; k < 25 / dt; k++) run.update(dt);
+    expect(run.complications).toBe(1);
+    run.choose('sx-vf');
+    expect(run.sx?.recognised).not.toBeNull();
+    solve(run);
+    expect(run.done).toBe(true);
+  });
+  it('without a planned surprise nothing happens', () => {
+    const run = newRun('tavr'); solve(run);
+    expect(run.sx).toBeNull(); expect(run.complications).toBe(0);
   });
 });

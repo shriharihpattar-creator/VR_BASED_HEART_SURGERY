@@ -157,7 +157,7 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 - **Learning (phase 7):**
   - **Zoom journey both ways:** scroll onto the chest to lift the heart out, onto any wall to enter the chamber behind it,
     scroll forward and back inside it, and scroll out to leave.
-  - **Quizzes:** 42 questions on anatomy, blood flow, the electrical system, the 8 conditions and the treatments, each answer
+  - **Quizzes:** 43 questions on anatomy, blood flow, the electrical system, the 8 conditions and the treatments, each answer
     with its reason; *Quiz me* on any part card asks about that part. Also in VR from the Training tab.
   - **Progress:** cases, average score, patients treated, quiz results, a score chart, results by condition, CSV export and
     *Clear progress*. Everything stays in the browser (IndexedDB); nothing is sent anywhere.
@@ -174,9 +174,11 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
   | Procedure (mitral clip, X-ray on) | 99 / 326k | 99 / 217k | under 100 / about 150k |
 
   Frame rates on the headset have not been measured yet: they need the Quest checklist below.
-- Not built yet from the device list: the Watchman plug and pulsed field ablation catheter as hands-on procedures, and the
-  open-surgery repairs (patch, valve suturing) with forceps, scissors and needle holder; those tools are in the tray and
-  explain themselves, but no case needs them yet.
+- **Surprise complications (drills):** 11 drills add an emergency that happens even when every step is right (ventricular
+  fibrillation, complete heart block or tamponade, depending on the procedure). The monitor changes first; the student has
+  20 s to recognise it from the monitor and 90 s to rescue the patient with the instruments, and the debrief shows both times.
+  Practice and Exam cases can include one (switch in the New case sheet); the drills are also listed in the side panel and on
+  the landing page. Simplified for teaching, not a clinical protocol.
 
 ## Develop
 

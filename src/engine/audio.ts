@@ -44,6 +44,9 @@ export class HeartAudio {
     o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.1);
   }
 
+  /** The monitor alarm: three quick high beeps (only with sound on). */
+  alarm() { if (!this.enabled || !this.ctx) return; [0, 180, 360].forEach((d) => setTimeout(() => { if (this.ctx) this.beep(); }, d)); }
+
   /** Play the sounds for this frame's beat events. */
   play(events: string[], cond: string, beatSeconds: number) {
     if (!this.enabled || !this.ctx) return;

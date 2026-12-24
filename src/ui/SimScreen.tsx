@@ -1,5 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Pause, Play, RotateCcw, Minus, Plus, Volume2, VolumeX, LocateFixed, HeartPulse, ChevronLeft, ChevronRight, X, ScanLine, Slice, SquareDashed, Boxes, Zap, Droplets, Tags, Route, User, BicepsFlexed, Bone, Activity, Brain, CircleDot, Heart, Stethoscope, BookOpenCheck, ChartLine, Waypoints, ClipboardCheck, Syringe, Lightbulb, FileText, LogOut, Scissors, Cable, ArrowLeft } from 'lucide-react';
+import { Pause, Play, RotateCcw, Minus, Plus, Volume2, VolumeX, LocateFixed, HeartPulse, ChevronLeft, ChevronRight, X, ScanLine, Slice, SquareDashed, Boxes, Zap, Droplets, Tags, Route, User, BicepsFlexed, Bone, Activity, Brain, CircleDot, Heart, Stethoscope, BookOpenCheck, ChartLine, Waypoints, ClipboardCheck, Syringe, Lightbulb, FileText, LogOut, Scissors, Cable, ArrowLeft, TriangleAlert } from 'lucide-react';
+import { SURPRISES } from '../procedures/surprises';
 import { SCENES } from '../data/scenes';
 import { SearchBox } from './SearchBox';
 import { LAYER_LABELS } from '../body/BodyScene';
@@ -18,6 +19,7 @@ const VIEWS: [ViewKey, string, string, Icon][] = [['xray', 'X-ray', 'X', ScanLin
 const SLICES: [SliceId, string][] = [['free', 'Free'], ['a4c', 'Four-chamber'], ['plax', 'Long axis'], ['saxMid', 'Short axis'], ['saxAv', 'Valve level']];
 const STOPS: [string, string, string, string][] = [['RA', 'Right atrium', 'RA', '1'], ['RV', 'Right ventricle', 'RV', '2'], ['LA', 'Left atrium', 'LA', '3'], ['LV', 'Left ventricle', 'LV', '4']];
 const LAYER_ICONS: Partial<Record<string, Icon>> = { skin: User, muscles: BicepsFlexed, skeleton: Bone, organs: Activity, brain: Brain, arteries: CircleDot, veins: CircleDot, flow: Droplets, heart: Heart };
+const KIND_NAME = { vf: 'VF', block: 'heart block', tamp: 'tamponade' } as const;
 const GROUP_OF = (id: string) => (OPEN_SURGERY.has(id) ? 'Open-heart surgery' : ['cardioversion', 'defib', 'drain'].includes(id) ? 'Rhythm and emergency' : 'Catheter');
 
 /** A small keyboard hint. */
@@ -165,6 +167,9 @@ function Rail() {
               <Tile wide icon={Stethoscope} label="Start a patient case" k="N" onClick={() => s.setSheet('newcase')} />
               <Tile icon={BookOpenCheck} label="Quiz" k="K" onClick={() => { useApp.setState({ quiz: null }); s.setSheet('quiz'); }} />
               <Tile icon={ChartLine} label="Progress" k="P" onClick={() => s.setSheet('progress')} />
+            </Section>
+            <Section title="Complication drills" grid={false} aside={<span className="text-[11.5px] text-[#c4161c]">emergency</span>}>
+              {SURPRISES.map((x) => <Row key={x.proc} icon={TriangleAlert} label={`${PROCEDURES[x.proc].name} · ${KIND_NAME[x.kind]}`} hint={x.name} onClick={() => s.practise(x.proc, { surprise: true })} />)}
             </Section>
             {groups.map((g) => (
               <Section key={g} title={g === 'Catheter' ? 'Practise · catheter' : g === 'Open-heart surgery' ? 'Practise · open-heart' : 'Practise · rhythm and emergency'} grid={false}>

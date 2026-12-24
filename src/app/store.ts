@@ -8,6 +8,7 @@ import { SCENES } from '../data/scenes';
 import { DEFAULT_LAYERS, type LayerKey } from '../body/BodyScene';
 import { OPEN_SURGERY, PROCEDURES, TOOLS, type ToolId } from '../procedures/defs';
 import { ProcedureRun, type Effect, type LogItem } from '../procedures/runtime';
+import { SURPRISE_FOR } from '../procedures/surprises';
 import { session } from '../procedures/session';
 import { saveAttempt, saveQuiz } from './attempts';
 import { world } from './world';
@@ -32,6 +33,8 @@ export interface CaseState {
   treatment: TreatmentId | null;
   events: LogItem[];
   score?: number; total?: number; solved?: boolean;
+  /** A surprise complication may happen during the procedure. */
+  surprise?: boolean;
 }
 
 /** What the UI shows of the running procedure (refreshed about 12 times a second). */
@@ -42,6 +45,8 @@ export interface ProcSnap {
   holding: boolean; gauge: { label: string; value: number } | null; force: number;
   offMm: number | null; tol: number | null; angle: number | null; moving: boolean;
   target: string | null; targets: string[]; showGuide: boolean; wrong: number; complications: number;
+  /** A surprise emergency in progress: seconds since the alarm, whether it has been recognised (then its name). */
+  alarm: { secs: number; recognised: boolean; name: string; why: string } | null; urgent: boolean;
   /** Marks of the current cut/stitch step that light up as a guide; risky alternates (shown orange in Learn). */
   guidePts: string[]; riskyPts: string[]; ptsLeft: number; act: 'cut' | 'stitch' | 'remove' | null;
 }
@@ -100,7 +105,9 @@ interface AppState {
   toggleSound(): void;
   setCond(c: ConditionId): void;
   startCase(tm?: TrainMode, k?: DiagnosisId): void;
-  practise(id: TreatmentId): void;
+  practise(id: TreatmentId, opts?: { surprise?: boolean }): void;
+  /** Practice and exam cases may include a surprise complication (remembered in this browser). */
+  surprises: boolean; setSurprises(on: boolean): void;
   hint(): void;
   openDiagnosis(): void;
   diagnose(id: DiagnosisId): void;
@@ -171,6 +178,7 @@ function onEffect(e: Effect) {
       break;
     }
     case 'say': st.setMsg(e.title, e.body); break;
+    case 'alarm': heartAudio.alarm(); bus.emit({ type: 'flash', color: '#ff3b30' }); break;
   }
 }
 
@@ -196,6 +204,8 @@ function snap(run: ProcedureRun, cs: CaseState | null): ProcSnap {
     ptsLeft: s?.kind === 'points' ? s.pts.filter((p) => !run.d.open.marks[p]).length : 0, act: s?.kind === 'points' ? s.act : null,
     showGuide: !cs || cs.tm === 'learn' || (cs.tm === 'practice' && guideFor === run.i),
     wrong: run.wrong, complications: run.complications,
+    alarm: run.sx && run.sx.rescued == null && run.surprise ? { secs: Math.max(0, Math.floor(run.t - run.sx.t0)), recognised: run.sx.recognised != null, name: run.surprise.name, why: run.surprise.why } : null,
+    urgent: !!s?.urgent,
   };
 }
 /** Practice mode: a hint lights up the guide for the current step only. */
@@ -225,7 +235,7 @@ function finishCase() {
 function startProcedure(id: TreatmentId) {
   const st = useApp.getState(); const cs = st.cs; const geo = session.geo; if (!cs || !geo) return;
   session.offset = caseSeconds(cs); guideFor = -1;
-  session.run = new ProcedureRun(id, geo, onEffect, { fluid: engine.ov.fluid });
+  session.run = new ProcedureRun(id, geo, onEffect, { fluid: engine.ov.fluid, surprise: cs.surprise ? SURPRISE_FOR[id] : undefined });
   useApp.setState({ cs: { ...cs, stage: 'proc', treatment: id } });
   if (st.inside) bus.emit({ type: 'outside' });
   // catheters are watched through the X-ray view; open-chest and external tools on the closed heart
@@ -337,7 +347,7 @@ export const useApp = create<AppState>((set, get) => ({
     let k = k0 ?? keys[Math.floor(Math.random() * keys.length)];
     const prev = get().cs?.k;
     if (!k0 && prev) while (k === prev) k = keys[Math.floor(Math.random() * keys.length)];
-    set({ mode: 'case', sheet: null, cs: { k, tm: mode, direct: false, stage: 'explore', t0: performance.now(), hints: 0, wrongD: 0, wrongT: 0, tDiag: 0, firstDiag: null, treatment: null, events: [] } });
+    set({ mode: 'case', sheet: null, cs: { k, tm: mode, direct: false, stage: 'explore', t0: performance.now(), hints: 0, wrongD: 0, wrongT: 0, tDiag: 0, firstDiag: null, treatment: null, events: [], surprise: mode !== 'learn' && get().surprises } });
     get().setCond(k);
     set({ view: { ...get().view, xray: false, slice: false, cut: false, explode: false, labels: mode === 'learn' } });
     if (get().inside) bus.emit({ type: 'outside' });
@@ -347,10 +357,12 @@ export const useApp = create<AppState>((set, get) => ({
     const how = mode === 'exam' ? 'Exam: no hints, and the condition is revealed only at the end.' : mode === 'learn' ? 'Learn: hints are free and every step is guided.' : 'Practice: hints are on request and each costs points.';
     get().setMsg('New case', `${CASES[k].story} Explore the heart, then press Diagnose. ${how}`);
   },
-  practise: (id) => {
+  surprises: (() => { try { return localStorage.getItem('cv.surprises') !== '0'; } catch { return true; } })(),
+  setSurprises: (on) => { set({ surprises: on }); try { localStorage.setItem('cv.surprises', on ? '1' : '0'); } catch { /* storage blocked */ } },
+  practise: (id, opts) => {
     const k = TREATMENT_FOR[id];
     set({ scene: null });
-    set({ mode: 'case', sheet: null, cs: { k, tm: 'learn', direct: true, stage: 'explore', t0: performance.now(), hints: 0, wrongD: 0, wrongT: 0, tDiag: 0, firstDiag: k, treatment: null, events: [] } });
+    set({ mode: 'case', sheet: null, cs: { k, tm: 'learn', direct: true, stage: 'explore', t0: performance.now(), hints: 0, wrongD: 0, wrongT: 0, tDiag: 0, firstDiag: k, treatment: null, events: [], surprise: !!opts?.surprise && !!SURPRISE_FOR[id] } });
     get().setCond(k);
     if (get().space !== 'heart') get().setSpace('heart');
     logCase(get().cs!, 'info', `Practising: ${lc(PROCEDURES[id].name)} for ${lc(CONDITIONS[k].name)}.`);

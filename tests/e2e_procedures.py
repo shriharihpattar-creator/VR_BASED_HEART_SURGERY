@@ -33,8 +33,13 @@ async def hold(pg, name, until, limit=90):
     finally:
         await pg.mouse.up()
 
+DRILL = {'stent': 'VF', 'tavr': 'heart block', 'occluder': 'heart block', 'clip': 'tamponade', 'watchman': 'tamponade', 'pfa': 'tamponade',
+         'pacemaker': 'tamponade', 'pacemaker2': 'tamponade', 'avr': 'heart block', 'mvRepair': 'VF', 'vsdPatch': 'VF'}
+
 async def run_proc(pg, proc, outdir, log):
+    drill = proc.startswith('drill:'); proc = proc[6:] if drill else proc
     name = await pg.evaluate(f'window.__procNames["{proc}"]')
+    if drill: name = f'{name} · {DRILL[proc]}'   # the Complication drills row: same procedure plus a surprise emergency
     await pg.get_by_role('button', name=name, exact=True).first.click()
     await pg.wait_for_timeout(600)
     shot_mid = False; t0 = time.time(); last = None; same = 0
@@ -101,7 +106,8 @@ async def run_proc(pg, proc, outdir, log):
     s = await pg.evaluate(STATE)
     await pg.screenshot(path=f'{outdir}/{proc}_debrief.png')
     deb = await pg.get_by_role('dialog', name='Debrief').count()
-    res = dict(proc=proc, done=s['done'], wrong=s['wrong'], complications=s['comp'], debrief=deb > 0, seconds=round(time.time() - t0))
+    sx = await pg.evaluate('(() => { const r = window.__sim.session.run; return r && r.sx ? { recognised: r.sx.recognised != null, rescued: r.sx.rescued != null } : null; })()')
+    res = dict(proc=('drill:' if drill else '') + proc, done=s['done'], wrong=s['wrong'], complications=s['comp'], debrief=deb > 0, seconds=round(time.time() - t0), **({'surprise': sx} if drill else {}))
     log(json.dumps(res))
     if deb:  # the debrief's own close button must work (it sits over the 3D view)
         await pg.get_by_role('dialog', name='Debrief').get_by_role('button', name='Close').click(); await pg.wait_for_timeout(800)
@@ -124,7 +130,7 @@ async def main(outdir, procs):
         out = []
         for proc in procs: out.append(await run_proc(pg, proc, outdir, lambda m: print(m, flush=True)))
         print('page errors:', errs[:10] or 'none', flush=True)
-        ok = all(r['done'] and r['debrief'] and r['wrong'] == 0 and r['complications'] == 0 for r in out) and not errs
+        ok = all(r['done'] and r['debrief'] and r['wrong'] == 0 and r['complications'] == 0 and (not r['proc'].startswith('drill:') or (r.get('surprise') or {}).get('rescued')) for r in out) and not errs
         print('ALL PASS' if ok else 'FAILURES', flush=True)
         await b.close()
 

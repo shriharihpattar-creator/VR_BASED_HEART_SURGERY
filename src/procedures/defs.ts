@@ -44,7 +44,9 @@ export const TRAY: ToolId[] = ['sheath', 'guidewire', 'ice', 'stent', 'tavr', 'c
 
 export interface Option { id: string; label: string; ok: boolean; why: string; flag?: string }
 
-export type Step = { tool?: ToolId; text: string; done: string } & (
+export type Step = { tool?: ToolId; text: string; done: string;
+  /** Part of a surprise emergency (shown with an alarm); the last rescue step ends it. */
+  urgent?: boolean; endsSurprise?: boolean } & (
   | { kind: 'target'; target: string }
   | { kind: 'reach'; route: string; mark: string }                         // push until the tip passes the mark
   | { kind: 'place'; route: string; mark: string; tol: number }            // stop with the tip within tol (mm) of the mark

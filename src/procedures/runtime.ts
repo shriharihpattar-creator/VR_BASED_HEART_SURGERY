@@ -4,6 +4,7 @@
 import type { ConditionId, TreatmentId } from '../engine/conditions';
 import { PROCEDURES, RECOVERY, TOOLS, lower, type Step, type ToolId } from './defs';
 import { add, at, dot, mul, sub, VEIN_NAMES, type ProcGeometry, type V3, type Vein } from './geometry';
+import { LATE, RECOGNISE_S, RESCUE_S, recogniseStep, rescueSteps, type Surprise } from './surprises';
 
 export type Effect =
   | { type: 'overlay'; key: 'fluid'; value: number }
@@ -16,7 +17,8 @@ export type Effect =
   | { type: 'pulse' }
   | { type: 'clot'; value: boolean }
   | { type: 'stroke' }
-  | { type: 'say'; title: string; body: string };
+  | { type: 'say'; title: string; body: string }
+  | { type: 'alarm' };
 
 export interface LogItem { t: number; kind: 'ok' | 'wrong' | 'complication' | 'info'; text: string }
 
@@ -69,12 +71,29 @@ export class ProcedureRun {
   };
   private warned = new Set<string>();
   private fx: (e: Effect) => void;
+  /** A surprise complication planned for this run, and how it went (times in run seconds). */
+  readonly surprise: Surprise | null;
+  sx: { fired: boolean; t0: number; recognised: number | null; rescued: number | null; lateRecognise: boolean; lateRescue: boolean } | null = null;
 
-  constructor(id: TreatmentId, readonly geo: ProcGeometry, fx: (e: Effect) => void, opts: { fluid?: number } = {}) {
+  constructor(id: TreatmentId, readonly geo: ProcGeometry, fx: (e: Effect) => void, opts: { fluid?: number; surprise?: Surprise } = {}) {
     const def = PROCEDURES[id];
     this.id = id; this.name = def.name; this.steps = def.steps.map((s) => ({ ...s }));
     this.fx = fx; this.fluid = opts.fluid ?? 0;
+    this.surprise = opts.surprise && opts.surprise.proc === id ? opts.surprise : null;
     this.note('info', `${def.name} started.`);
+  }
+
+  /** The surprise starts: the monitor changes, an alarm sounds, and the recognition question and rescue steps come next. */
+  private fireSurprise() {
+    const sx = this.surprise!; this.sx = { fired: true, t0: this.t, recognised: null, rescued: null, lateRecognise: false, lateRescue: false };
+    this.note('complication', 'Alarm: the monitor suddenly changed (a complication that was not caused by a mistake).');
+    if (sx.kind === 'vf') this.fx({ type: 'cond', cond: 'vf' });
+    if (sx.kind === 'block') this.fx({ type: 'overlay', key: 'block', value: true });
+    if (sx.kind === 'tamp') { this.flags.add('tamponade'); this.flags.delete('drained'); this.fluid = Math.max(this.fluid, 0.25); this.fx({ type: 'overlay', key: 'fluid', value: this.fluid }); }
+    this.fx({ type: 'alarm' });
+    this.steps.splice(this.i, 0, recogniseStep(sx), ...rescueSteps(sx));
+    this.hold = 0; this.holding = false;
+    this.fx({ type: 'say', title: 'Alarm: the monitor has changed', body: 'Look at the ECG, the blood pressure and the heart rate. What is happening?' });
   }
 
   get step(): Step | undefined { return this.steps[this.i]; }
@@ -87,6 +106,11 @@ export class ProcedureRun {
   private advanceStep() {
     const s = this.step!; this.note('ok', s.done);
     this.i++; this.hold = 0; this.holding = false; this.still = 0; this.warned.clear();
+    if (s.endsSurprise && this.sx && this.sx.rescued == null) {
+      this.sx.rescued = this.t; this.note('ok', `Emergency over: the patient was rescued ${Math.round(this.t - this.sx.t0)} s after the alarm.`);
+    }
+    const sp = this.surprise;
+    if (sp && !this.sx && (s.kind === 'press' || s.kind === 'hold') && s.label === sp.after) { this.fireSurprise(); return; }
     const nx = this.step;
     if (!nx) { this.finish(); return; }
     // ablation: after a pulse the splines start 36 degrees away from the gaps between the scars
@@ -464,6 +488,7 @@ export class ProcedureRun {
     const o = s.options.find((x) => x.id === optionId); if (!o) return;
     if (o.ok) {
       this.note('info', `${o.label}: ${o.why}`);
+      if (s.urgent && this.sx && this.sx.recognised == null) { this.sx.recognised = this.t; this.note('ok', `Recognised ${Math.round(this.t - this.sx.t0)} s after the alarm: ${this.surprise!.name.toLowerCase()}.`); }
       if (o.id === 'thinner') { this.d.clotGone = true; this.fx({ type: 'clot', value: false }); this.note('info', 'Three weeks of blood thinner: the clot has dissolved.'); }
       if (/^p\d+$/.test(o.id)) this.d.watchman.size = parseInt(o.id.slice(1), 10);
       this.advanceStep(); return;
@@ -484,6 +509,13 @@ export class ProcedureRun {
     if (this.done) return;
     this.t += dt;
     const s = this.step; if (!s) return;
+    // a surprise left too long counts as a complication: once for recognising it, once for the rescue
+    const sx = this.sx, sp = this.surprise;
+    if (sx && sp && sx.rescued == null) {
+      const since = this.t - sx.t0;
+      if (sx.recognised == null && since > RECOGNISE_S && !sx.lateRecognise) { sx.lateRecognise = true; this.complication(`Recognised too late (over ${RECOGNISE_S} s): ${LATE[sp.kind]}`, true); }
+      if (since > RESCUE_S && !sx.lateRescue) { sx.lateRescue = true; this.complication(`The rescue took more than ${RESCUE_S} s: ${LATE[sp.kind]}`, true); }
+    }
     if (this.holding && s.kind === 'hold') {
       this.hold += dt;
       if (s.gauge === 'suction' && this.suctionIsDrain()) {

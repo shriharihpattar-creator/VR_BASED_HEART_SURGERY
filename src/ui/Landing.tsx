@@ -11,6 +11,7 @@ import { useVRSupport } from '../vr/useVRSupport';
 import { OPEN_SURGERY, PROCEDURES, TOOLS, TRAY } from '../procedures/defs';
 import { CASES, CONDITIONS, TREATMENT_FOR, type TreatmentId } from '../engine/conditions';
 import { SCENES } from '../data/scenes';
+import { SURPRISES, SURPRISE_FOR } from '../procedures/surprises';
 
 /* ================================================================== shared */
 
@@ -48,7 +49,7 @@ export function launch() {
     anatomy: () => toHeart(() => useApp.setState({ view: { ...s().view, labels: true } })),
     keepView: () => toHeart(undefined, true),
     tour: () => toHeart(() => { useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); }),
-    practise: (id: TreatmentId) => toHeart(() => { if (s().mode !== 'case') s().practise(id); }),
+    practise: (id: TreatmentId, surprise = false) => toHeart(() => { if (s().mode !== 'case') s().practise(id, { surprise }); }),
     newCase: () => toHeart(() => s().setSheet('newcase')),
   };
 }
@@ -155,6 +156,7 @@ const GROUPS: { id: string; t: string; ids: TreatmentId[] }[] = [
   { id: 'catheter', t: 'Catheter', ids: ALL.filter((id) => PROCEDURES[id].kind === 'catheter') },
   { id: 'open', t: 'Open-heart surgery', ids: ALL.filter((id) => OPEN_SURGERY.has(id)) },
   { id: 'emergency', t: 'Rhythm and emergency', ids: ['cardioversion', 'defib', 'drain'] },
+  { id: 'drills', t: 'Complication drills', ids: SURPRISES.map((x) => x.proc) },
 ];
 
 /** The landing page: the live 3D heart, then the experience, a live preview, the procedure library and how to start. */
@@ -473,7 +475,7 @@ function Settle({ children }: { children: ReactNode }) {
 }
 
 /** All 14 procedures, filterable; each card starts a guided practice run in the simulator. */
-function Library({ onPractise, onCase }: { onPractise: (id: TreatmentId) => void; onCase: () => void }) {
+function Library({ onPractise, onCase }: { onPractise: (id: TreatmentId, surprise?: boolean) => void; onCase: () => void }) {
   const [g, setG] = useState('all');
   const list = GROUPS.find((x) => x.id === g)!.ids;
   return (
@@ -481,7 +483,7 @@ function Library({ onPractise, onCase }: { onPractise: (id: TreatmentId) => void
       <div className="mx-auto max-w-[1240px]">
         <div className="grid gap-6 md:grid-cols-[1.1fr_1fr] md:items-end">
           <Reveal><p className="lp-eyebrow mb-4">Procedure library</p><H2><Count to={ALL.length} /> <Words text="procedures." /><br /><Words silver text="One beating heart." delay={0.15} /></H2></Reveal>
-          <Reveal delay={0.08}><Lead>From a coronary stent to open-heart valve surgery. Each runs step by step with real instruments, live vital signs and complications if you go wrong, then a debrief.</Lead></Reveal>
+          <Reveal delay={0.08}><Lead>From a coronary stent to open-heart valve surgery. Each runs step by step with real instruments and live vital signs. Complication drills add an emergency that strikes even when you do everything right.</Lead></Reveal>
         </div>
         <Reveal delay={0.1} className="mt-10 flex flex-wrap items-center gap-3">
           <div role="tablist" aria-label="Procedure groups" className="flex flex-wrap gap-2">
@@ -500,20 +502,22 @@ function Library({ onPractise, onCase }: { onPractise: (id: TreatmentId) => void
           transition={{ staggerChildren: 0.05 }}>
           <AnimatePresence mode="popLayout" initial={false}>
             {list.map((id) => {
-              const p = PROCEDURES[id];
+              const p = PROCEDURES[id]; const drill = g === 'drills' ? SURPRISE_FOR[id] : undefined;
               const tools = new Set(p.steps.map((s) => s.tool).filter(Boolean)).size;
               return (
-                <motion.button layout key={id} onClick={() => onPractise(id)} variants={{ hide: { opacity: 0, y: 24 }, show: { opacity: 1, y: 0 } }} exit={{ opacity: 0, scale: 0.97 }}
-                  transition={{ duration: 0.6, ease: EASE }} aria-label={`Practise ${p.name}`}
+                <motion.button layout key={(drill ? 'd-' : '') + id} onClick={() => onPractise(id, !!drill)} variants={{ hide: { opacity: 0, y: 24 }, show: { opacity: 1, y: 0 } }} exit={{ opacity: 0, scale: 0.97 }}
+                  transition={{ duration: 0.6, ease: EASE }} aria-label={drill ? `Drill: ${p.name}, ${drill.name.toLowerCase()}` : `Practise ${p.name}`}
                   className="lp-card group flex flex-col p-6 text-left transition-shadow duration-500 hover:shadow-[0_1px_2px_rgba(16,18,22,.05),0_30px_60px_-30px_rgba(16,18,22,.3)]">
                   <span className="flex items-center justify-between gap-3">
-                    <span className="rounded-full bg-[#f1f2f4] px-2.5 py-1 text-[11px] font-semibold text-[#5d626b]">{CONDITIONS[TREATMENT_FOR[id]].name}</span>
+                    {drill
+                      ? <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fff1f0] px-2.5 py-1 text-[11px] font-semibold text-[#c4161c]"><span className="h-1.5 w-1.5 rounded-full bg-[#ff3b30]" aria-hidden />Emergency drill</span>
+                      : <span className="rounded-full bg-[#f1f2f4] px-2.5 py-1 text-[11px] font-semibold text-[#5d626b]">{CONDITIONS[TREATMENT_FOR[id]].name}</span>}
                     <span className="lp-metal flex h-8 w-8 items-center justify-center rounded-full opacity-0 transition-all duration-500 group-hover:opacity-100"><ArrowUpRight size={15} aria-hidden /></span>
                   </span>
                   <span className="mt-4 text-[19px] font-semibold tracking-[-0.01em]">{p.name}</span>
-                  <span className="mt-1.5 line-clamp-2 text-[14px] leading-snug text-[#5d626b]">{p.summary}</span>
+                  <span className="mt-1.5 line-clamp-2 text-[14px] leading-snug text-[#5d626b]">{drill ? `${drill.name}. Recognise it from the monitor, then rescue the patient.` : p.summary}</span>
                   <span className="mt-5 flex items-center gap-4 border-t border-[#eef0f2] pt-4 text-[12px] font-medium text-[#8b9099]">
-                    <span>{p.steps.length} steps</span><span>{tools} instruments</span><span className="ml-auto text-[#15171b]">Practise</span>
+                    <span>{p.steps.length} steps</span><span>{tools} instruments</span><span className="ml-auto text-[#15171b]">{drill ? 'Start drill' : 'Practise'}</span>
                   </span>
                 </motion.button>
               );
