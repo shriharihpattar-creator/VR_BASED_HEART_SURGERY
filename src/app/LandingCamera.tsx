@@ -16,7 +16,7 @@ const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math
  */
 export function LandingCamera() {
   const screen = useApp((s) => s.screen);
-  const covered = useApp((s) => s.landingCovered && s.screen === 'start' && !s.xr);
+  const covered = useApp((s) => (s.landingCovered || s.landingStill) && s.screen === 'start' && !s.xr);
   const controls = useThree((s) => s.controls) as unknown as OrbitControlsImpl | null;
   const setFrameloop = useThree((s) => s.setFrameloop);
   const { camera, gl, size } = useThree();

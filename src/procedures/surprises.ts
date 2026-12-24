@@ -75,7 +75,7 @@ export function recogniseStep(sx: Surprise): Step {
     kind: 'choice', urgent: true,
     question: 'Alarm! The monitor has changed. What is happening?',
     text: 'Emergency: the patient\u2019s monitor has suddenly changed. Look at the ECG, the blood pressure and the heart rate.',
-    done: 'Recognised.',
+    done: 'Recognized.',
     options: [
       opt('vf', 'Ventricular fibrillation: no pulse'),
       opt('block', 'Complete heart block: very slow pulse'),

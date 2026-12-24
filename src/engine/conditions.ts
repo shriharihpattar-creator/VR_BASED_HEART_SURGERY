@@ -56,7 +56,7 @@ export interface Case { story: string; hints: [string, string]; treat: Treatment
 
 export const CASES: Record<DiagnosisId, Case> = {
   mi: { story: '58-year-old man. Crushing chest pain for 40 minutes, sweating and short of breath.',
-    hints: ['Look at the colour and movement of the front wall of the left ventricle.', 'Check the ECG: is the line just after each spike raised?'], treat: 'stent' },
+    hints: ['Look at the color and movement of the front wall of the left ventricle.', 'Check the ECG: is the line just after each spike raised?'], treat: 'stent' },
   vsd: { story: '19-year-old student with a loud murmur since childhood, now tired and breathless on exercise.',
     hints: ['Turn on X-ray and Blood flow. Is any red blood crossing to the right side?', 'Go inside the left ventricle and look at the septum wall.'], treat: 'occluder' },
   as: { story: '79-year-old woman. Faints when climbing stairs and gets breathless. Harsh murmur.',

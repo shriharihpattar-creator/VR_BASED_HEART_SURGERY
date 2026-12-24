@@ -40,7 +40,7 @@ function allHits(): Hit[] {
   hits.push({ kind: 'Heart part', label: 'AV node', words: 'atrioventricular His bundle', go: () => showPart('AV node') });
   for (const c of Object.keys(CONDITIONS) as ConditionId[]) hits.push({ kind: 'Condition', label: CONDITIONS[c].name, words: CONDITIONS[c].short, go: () => { toHeart(); s().endScene(); s().setCond(c); } });
   for (const t of TRAY) hits.push({ kind: 'Instrument', label: TOOLS[t].name, words: TOOLS[t].what, go: () => s().openToolCard(t) });
-  for (const [id, name] of TREATMENTS) hits.push({ kind: 'Practise', label: name, words: id, go: () => { toHeart(); s().practise(id); } });
+  for (const [id, name] of TREATMENTS) hits.push({ kind: 'Practice', label: name, words: id, go: () => { toHeart(); s().practise(id); } });
   return hits;
 }
 

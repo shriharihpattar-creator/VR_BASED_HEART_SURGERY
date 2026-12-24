@@ -50,7 +50,7 @@ export const useComfort = create<ComfortSettings & { set(p: Partial<ComfortSetti
   set: (p) => {
     set(p);
     const { set: _s, ...rest } = get();
-    try { localStorage.setItem(COMFORT_KEY, JSON.stringify(rest)); } catch { /* storage blocked: keep for this visit */ }
+    try { localStorage.setItem(COMFORT_KEY, JSON.stringify({ v: 1, ...rest })); } catch { /* storage blocked: keep for this visit */ }
   },
 }));
 

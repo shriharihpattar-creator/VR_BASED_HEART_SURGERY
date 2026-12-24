@@ -197,6 +197,12 @@ forces and physiology are simplified models; assessment scores are training feed
   mode (raises the view 0.1-0.8 m), snap turn 15/30/45/60°, a performance overlay (frame times, draw calls), and an
   optional Fast Motion Sickness rating (0-20) before and after each case, saved with the attempt; a high or rising rating
   turns the vignette up. Settings are saved in the browser (Settings, Comfort).
+- **Attending Coach (shortcut H):** Hint, Explain and, after a case, Debrief inside the simulator. Answers are built only
+  from the case's state (procedure, step, instrument in hand, vital signs, active complication) and the simulator's own
+  step and instrument data, so they work offline and give the same answer for the same state. No AI model is connected
+  by default; an optional endpoint can be set in Settings, and its reply is shown only if it stays within that state.
+- **Landing page library:** search, a "Complication drills only" switch, and links that open one procedure directly:
+  `…/#practice/stent`, `…/#drill/tavr`. The hero previews Sinus, AFib, VFib and complete heart block on the live heart.
 - **Surprise complications (drills):** 11 drills add an emergency that happens even when every step is right (ventricular
   fibrillation, complete heart block or tamponade, depending on the procedure). The monitor changes first; the student has
   20 s to recognise it from the monitor and 90 s to rescue the patient with the instruments, and the debrief shows both times.
@@ -218,6 +224,7 @@ python3 tests/vr_procedures.py /tmp controller   # all 14 treatments with emulat
 python3 tests/vr_procedures.py /tmp hand stent   # with emulated hands (pinch)
 python3 tests/offline.py                     # loads once, goes offline, reloads: body and heart still load
 python3 tests/attempt_migration.py           # attempts saved before the assessment feature still load and export
+python3 tests/audit.py /tmp                  # no failed requests or console errors; landing copy, deep link, coach
 python3 tests/comfort.py                     # comfort settings persist, performance overlay, vignette, motion-sickness ratings
 SNAP=45 SEATED=0.4 python3 tests/vr_emulator.py /tmp   # the VR core with other comfort settings
 python3 tests/perf_stats.py                  # draw calls, triangles and particles per view, High and Light

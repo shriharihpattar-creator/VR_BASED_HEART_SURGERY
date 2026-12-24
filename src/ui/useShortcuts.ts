@@ -63,7 +63,7 @@ export function useShortcuts() {
         ' ': () => s.togglePause(), m: () => s.toggleSound(), r: () => bus.emit({ type: 'resetView' }),
         '[': () => s.setSpeed(speeds[Math.max(0, si - 1)]), ']': () => s.setSpeed(speeds[Math.min(2, si + 1)]),
         '+': () => s.setHr(6), '=': () => s.setHr(6), '-': () => s.setHr(-6),
-        n: () => s.setSheet('newcase'), h: () => s.hint(), d: () => s.openDiagnosis(), '?': () => s.setSheet('help'),
+        n: () => s.setSheet('newcase'), h: () => s.setCoach(!s.coach), d: () => s.openDiagnosis(), '?': () => s.setSheet('help'),
         k: () => { if (s.pick) s.quizPart(); else useApp.setState({ quiz: null, sheet: 'quiz' }); },
         pageup: () => bus.emit({ type: 'zoom', factor: 1.15 }), pagedown: () => bus.emit({ type: 'zoom', factor: 1 / 1.15 }),
       };

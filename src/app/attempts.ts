@@ -3,6 +3,7 @@
 // normalizeAttempt(), so no IndexedDB upgrade is needed and nothing saved earlier is changed or lost.
 import type { Assessment } from '../assessment/types';
 import type { ActionLog } from '../replay/types';
+import { addToProgress, clearProgressSummary, EMPTY_PROGRESS, readProgress, writeProgress } from './storage';
 import { ASSESSMENT_LABEL, ASSESSMENT_VERSION } from '../assessment/types';
 export interface Attempt {
   id?: number;
@@ -89,6 +90,7 @@ function open(): Promise<IDBDatabase | null> {
 export async function saveAttempt(a: Attempt): Promise<number | null> {
   const db = await open();
   a = { ...a, v: ATTEMPT_FORMAT };
+  writeProgress(addToProgress(readProgress() ?? EMPTY_PROGRESS, a));
   if (a.id == null) delete a.id; // an explicit undefined key is rejected by IndexedDB's auto-increment store
   if (!db) { mem.push({ ...a, id: mem.length + 1 }); return null; }
   return new Promise<number | null>((res) => {
@@ -135,16 +137,16 @@ export async function listQuizzes(): Promise<QuizResult[]> {
 
 /** Delete every saved case attempt and quiz result in this browser. */
 export async function clearProgress(): Promise<void> {
-  mem = []; memQ = [];
+  mem = []; memQ = []; clearProgressSummary();
   const db = await open(); if (!db) return;
   await new Promise<void>((res) => { const tx = db.transaction([STORE, QUIZ], 'readwrite'); tx.objectStore(STORE).clear(); tx.objectStore(QUIZ).clear(); tx.oncomplete = () => res(); tx.onerror = () => res(); });
 }
 
-const COLS: (keyof Attempt)[] = ['date', 'mode', 'conditionName', 'diagnosis', 'diagnosisCorrect', 'treatment', 'treatmentCorrect', 'wrongDiagnoses',
+const COLS: (keyof Attempt)[] = ['date', 'mode', 'procedure', 'conditionName', 'diagnosis', 'diagnosisCorrect', 'treatment', 'treatmentCorrect', 'wrongDiagnoses',
   'wrongTreatments', 'wrongActions', 'complications', 'hints', 'secondsToDiagnosis', 'totalSeconds', 'solved', 'score'];
 /** Assessment columns (empty for attempts saved before assessments existed). */
 const ACOLS: [string, (x: Assessment) => unknown][] = [
-  ['procedure', (x) => x.procedure], ['procedureVersion', (x) => x.procedureVersion], ['assessmentVersion', (x) => x.version],
+  ['procedureVersion', (x) => x.procedureVersion], ['assessmentVersion', (x) => x.version],
   ['overall', (x) => x.overall],
   ...(['knowledge', 'handling', 'flow', 'safety', 'efficiency'] as const).map((d) => [d, (x: Assessment) => x.domains.find((k) => k.id === d)?.score ?? ''] as [string, (x: Assessment) => unknown]),
   ['procSeconds', (x) => x.totals.seconds], ['pathMm', (x) => x.totals.pathMm], ['netMm', (x) => x.totals.netMm],
@@ -157,7 +159,8 @@ const ACOLS: [string, (x: Assessment) => unknown][] = [
 export function toCSV(list: Attempt[]): string {
   const esc = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const rows = list.map(normalizeAttempt);
-  return [[...COLS, ...ACOLS.map(([k]) => k)].join(','),
+  const head = (k: string) => (k === 'date' ? 'timestamp' : k === 'procedure' ? 'procedureId' : k);
+  return [[...COLS.map(head), ...ACOLS.map(([k]) => k)].join(','),
     ...rows.map((a) => [...COLS.map((c) => esc(a[c])), ...ACOLS.map(([, f]) => esc(a.assessment ? f(a.assessment) : ''))].join(','))].join('\n');
 }
 

@@ -472,7 +472,7 @@ export class ProcedureRun {
         this.note('ok', 'Rhythm checked.'); this.i++;
         this.complication(`Atrial fibrillation goes on: a gap in the ring around the ${gaps.map((v) => VEIN_NAMES[v]).join(' and ')} vein${gaps.length > 1 ? 's' : ''} still lets stray signals through.`, true);
         const fix: Step[] = gaps.flatMap((v): Step[] => [
-          { tool: 'pfa', kind: 'place', route: 'pv' + v, mark: 'ostium', tol: 1.8, text: `Go back to the ${VEIN_NAMES[v]} vein and centre the catheter exactly on its opening.`, done: `Centred on the ${VEIN_NAMES[v]} vein.` },
+          { tool: 'pfa', kind: 'place', route: 'pv' + v, mark: 'ostium', tol: 1.8, text: `Go back to the ${VEIN_NAMES[v]} vein and center the catheter exactly on its opening.`, done: `Centered on the ${VEIN_NAMES[v]} vein.` },
           { tool: 'pfa', kind: 'press', label: 'Touch up', needs: { route: 'pv' + v, mark: 'ostium', tol: 1.8 }, text: 'Fire to close the gap in the ring.', done: 'The ring is complete.' },
         ]);
         fix.push({ tool: 'pfa', kind: 'press', label: 'Check the rhythm', text: 'Check the rhythm again.', done: 'All four veins isolated: the rhythm is regular again.' });
@@ -488,7 +488,7 @@ export class ProcedureRun {
     const o = s.options.find((x) => x.id === optionId); if (!o) return;
     if (o.ok) {
       this.note('info', `${o.label}: ${o.why}`);
-      if (s.urgent && this.sx && this.sx.recognised == null) { this.sx.recognised = this.t; this.note('ok', `Recognised ${Math.round(this.t - this.sx.t0)} s after the alarm: ${this.surprise!.name.toLowerCase()}.`); }
+      if (s.urgent && this.sx && this.sx.recognised == null) { this.sx.recognised = this.t; this.note('ok', `Recognized ${Math.round(this.t - this.sx.t0)} s after the alarm: ${this.surprise!.name.toLowerCase()}.`); }
       if (o.id === 'thinner') { this.d.clotGone = true; this.fx({ type: 'clot', value: false }); this.note('info', 'Three weeks of blood thinner: the clot has dissolved.'); }
       if (/^p\d+$/.test(o.id)) this.d.watchman.size = parseInt(o.id.slice(1), 10);
       this.advanceStep(); return;
@@ -513,7 +513,7 @@ export class ProcedureRun {
     const sx = this.sx, sp = this.surprise;
     if (sx && sp && sx.rescued == null) {
       const since = this.t - sx.t0;
-      if (sx.recognised == null && since > RECOGNISE_S && !sx.lateRecognise) { sx.lateRecognise = true; this.complication(`Recognised too late (over ${RECOGNISE_S} s): ${LATE[sp.kind]}`, true); }
+      if (sx.recognised == null && since > RECOGNISE_S && !sx.lateRecognise) { sx.lateRecognise = true; this.complication(`Recognized too late (over ${RECOGNISE_S} s): ${LATE[sp.kind]}`, true); }
       if (since > RESCUE_S && !sx.lateRescue) { sx.lateRescue = true; this.complication(`The rescue took more than ${RESCUE_S} s: ${LATE[sp.kind]}`, true); }
     }
     if (this.holding && s.kind === 'hold') {

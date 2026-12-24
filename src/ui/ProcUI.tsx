@@ -2,7 +2,7 @@
 // the live X-ray and ICE images, the case-mode chooser and the debrief.
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Info, ChevronUp, ChevronDown, RotateCcw, RotateCw, X, Download, Lightbulb, Timer } from 'lucide-react';
+import { Info, ChevronUp, ChevronDown, RotateCcw, RotateCw, X, Download, Lightbulb, Timer, GraduationCap } from 'lucide-react';
 import { useApp, type TrainMode } from '../app/store';
 import { session } from '../procedures/session';
 import { OPEN_SURGERY, TOOLS, lower, TRAY, type ToolId } from '../procedures/defs';
@@ -51,7 +51,7 @@ function offsetText(off: number, tol: number | null) {
 }
 
 export function ProcRail() {
-  const p = useApp((s) => s.proc); const cs = useApp((s) => s.cs);
+  const p = useApp((s) => s.proc); const cs = useApp((s) => s.cs); const coach = useApp((s) => s.coach);
   const { holdAction, pressAction, chooseOption, hint, exitCase } = useApp.getState();
   const [now, setNow] = useState(0);
   useEffect(() => { const id = setInterval(() => setNow(performance.now()), 500); return () => clearInterval(id); }, []);
@@ -131,7 +131,8 @@ export function ProcRail() {
       )}
 
       <div className="mt-5 flex flex-wrap gap-2 border-t border-line pt-4">
-        {cs.tm !== 'exam' && !p.done && <button className="chip" onClick={hint}><Lightbulb size={14} aria-hidden /> {cs.tm === 'learn' ? 'Show me' : 'Hint (−8)'}<span className="kbd" aria-hidden>H</span></button>}
+        {cs.tm !== 'exam' && !p.done && <button className="chip" onClick={hint}><Lightbulb size={14} aria-hidden /> {cs.tm === 'learn' ? 'Show me' : 'Hint (−8)'}</button>}
+        <button className="chip" aria-pressed={coach} onClick={() => useApp.getState().setCoach(!coach)}><GraduationCap size={14} aria-hidden /> Coach<span className="kbd" aria-hidden>H</span></button>
         <button className="chip" onClick={exitCase}>Stop</button>
       </div>
       <p className="mt-3 text-[12px] text-ink-2">Wrong actions {p.wrong} · Complications {p.complications}</p>
@@ -238,7 +239,7 @@ function AlarmCard({ a }: { a: { secs: number; recognised: boolean; name: string
       <div className="mt-2 h-1 overflow-hidden rounded-full bg-[#ffd9d5]" aria-hidden>
         <div className={`h-full rounded-full transition-[width] duration-500 ${late ? 'bg-[#c4161c]' : 'bg-[#ff3b30]'}`} style={{ width: `${used * 100}%` }} />
       </div>
-      <p className="mt-1 text-[11px] text-[#8a3a35]">{a.recognised ? `Rescue within ${RESCUE_S} s` : `Recognise it within ${RECOGNISE_S} s`}{late ? ': too late, it now counts as a complication.' : ''}</p>
+      <p className="mt-1 text-[11px] text-[#8a3a35]">{a.recognised ? `Rescue within ${RESCUE_S} s` : `Recognize it within ${RECOGNISE_S} s`}{late ? ': too late, it now counts as a complication.' : ''}</p>
     </div>
   );
 }
@@ -273,7 +274,7 @@ function SurpriseSwitch() {
     <button role="switch" aria-checked={on} onClick={() => useApp.getState().setSurprises(!on)}
       className="mt-4 flex w-full items-center gap-4 rounded-card border border-line p-4 text-left transition-colors hover:bg-raised/60">
       <span className="flex-1"><span className="block text-[15px] font-semibold">Surprise complications</span>
-        <span className="text-[13px] text-ink-2">In Practice and Exam, an emergency can happen during the procedure even when every step is right. Recognise it from the monitor, then rescue the patient.</span></span>
+        <span className="text-[13px] text-ink-2">In Practice and Exam, an emergency can happen during the procedure even when every step is right. Recognize it from the monitor, then rescue the patient.</span></span>
       <span aria-hidden className={`relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors duration-300 ${on ? 'bg-ink' : 'bg-line'}`}>
         <span className={`absolute top-[3px] h-5 w-5 rounded-full bg-white shadow transition-[left] duration-300 ${on ? 'left-[21px]' : 'left-[3px]'}`} />
       </span>
@@ -316,9 +317,9 @@ export function Debrief() {
               <p className="mt-1 text-[16px] font-semibold">{run.surprise.name}</p>
               <p className="mt-1 text-ink-strong">{run.surprise.why}</p>
               <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-ink-2">
-                <span>Recognised: <b className="text-ink">{run.sx.recognised != null ? `${Math.round(run.sx.recognised - run.sx.t0)} s` : 'no'}</b>{run.sx.lateRecognise ? ' (late)' : ''}</span>
+                <span>Recognized: <b className="text-ink">{run.sx.recognised != null ? `${Math.round(run.sx.recognised - run.sx.t0)} s` : 'no'}</b>{run.sx.lateRecognise ? ' (late)' : ''}</span>
                 <span>Rescued: <b className="text-ink">{run.sx.rescued != null ? `${Math.round(run.sx.rescued - run.sx.t0)} s` : 'no'}</b>{run.sx.lateRescue ? ' (late)' : ''}</span>
-                <span>Target: recognise in {RECOGNISE_S} s, rescue in {RESCUE_S} s</span>
+                <span>Target: recognize in {RECOGNISE_S} s, rescue in {RESCUE_S} s</span>
               </p>
             </section>
           )}
@@ -371,7 +372,7 @@ function AssessmentPanel({ a }: { a: Assessment }) {
           <li key={d.id} className="grid grid-cols-[150px_1fr_34px] items-center gap-3 text-[14px]">
             <span>{d.name}</span>
             <span className="relative h-2 rounded-full bg-raised" title={d.basis}>
-              {d.score != null && <span className="absolute inset-y-0 left-0 rounded-full bg-[#15171b]" style={{ width: `${(d.score / 5) * 100}%` }} />}
+              {d.score != null && <span className="absolute inset-y-0 left-0 rounded-full bg-[#111111]" style={{ width: `${(d.score / 5) * 100}%` }} />}
             </span>
             <span className="text-right font-semibold tabular-nums">{d.score ?? '–'}</span>
             <span className="col-span-3 -mt-1 text-[12px] text-ink-2">{d.basis}</span>
@@ -444,7 +445,7 @@ function ReferenceComparison({ a, id, surprise }: { a: Assessment; id: Treatment
             <li key={`${st.index}-${st.start}`} className="grid grid-cols-[minmax(0,1fr)_140px] items-center gap-3">
               <span className="truncate">{st.label}</span>
               <span className="flex flex-col gap-0.5" title={`${st.seconds.toFixed(1)} s vs ${rs != null ? `${rs.toFixed(1)} s` : 'no reference step'}`}>
-                <span className="h-1.5 rounded-full bg-[#15171b]" style={{ width: `${Math.max(2, (st.seconds / max) * 100)}%` }} />
+                <span className="h-1.5 rounded-full bg-[#111111]" style={{ width: `${Math.max(2, (st.seconds / max) * 100)}%` }} />
                 {rs != null ? <span className="h-1.5 rounded-full bg-[#c7cbd1]" style={{ width: `${Math.max(2, (rs / max) * 100)}%` }} /> : <span className="text-[11px] text-ink-2">extra step</span>}
               </span>
             </li>

@@ -72,8 +72,8 @@ export function feedback(m: AttemptMetrics, domains: DomainScore[]): string[] {
   if (slow && t.seconds > 0) out.push(`The longest step was "${slow.label}" (${Math.round(slow.seconds)} s, ${pct(slow.seconds / t.seconds)} of the time).`);
   if (m.surprise) {
     const sp = m.surprise;
-    out.push(sp.recogniseS == null ? 'The surprise complication was not recognised.'
-      : `You recognised the surprise complication in ${Math.round(sp.recogniseS)} s (target ${sp.recogniseTarget} s)${sp.rescueS != null ? ` and rescued the patient in ${Math.round(sp.rescueS)} s (target ${sp.rescueTarget} s)` : ' but did not finish the rescue'}.`);
+    out.push(sp.recogniseS == null ? 'The surprise complication was not recognized.'
+      : `You recognized the surprise complication in ${Math.round(sp.recogniseS)} s (target ${sp.recogniseTarget} s)${sp.rescueS != null ? ` and rescued the patient in ${Math.round(sp.rescueS)} s (target ${sp.rescueTarget} s)` : ' but did not finish the rescue'}.`);
   }
   const weakest = domains.filter((d) => d.score != null).sort((a, b) => a.score! - b.score!)[0];
   if (weakest && weakest.score! < 4) out.push(`Focus next on ${weakest.name.toLowerCase()} (${weakest.score}/5).`);

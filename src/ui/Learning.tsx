@@ -1,4 +1,5 @@
 // Learning tools: topic quizzes (and "Quiz me" on a part), the progress screen, settings and the 3-step guide.
+import { readCoachSettings, writeCoachSettings } from '../coach/coach';
 import { useComfort, SNAP_ANGLES, SEATED_RANGE, type VignetteMode } from '../vr/comfort';
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -178,6 +179,7 @@ export function SettingsSheet() {
             ))}
           </div>
           <ComfortSettingsSection />
+          <CoachSettingsSection />
           <div className="mt-6 flex flex-wrap gap-3">
             <button className="pill pill-quiet" aria-pressed={sound} onClick={a.toggleSound}>{sound ? 'Heart sounds on' : 'Heart sounds off'}</button>
             <button className="pill pill-quiet" onClick={() => { a.setSheet(null); a.go('sim'); a.setGuide(0); }}>Show the 3-step guide</button>
@@ -230,7 +232,7 @@ export function Guide() {
 /** VR comfort: vignette, seated height, snap-turn angle and the performance overlay (saved in this browser). */
 function ComfortSettingsSection() {
   const c = useComfort();
-  const chip = (on: boolean) => `rounded-full px-3 py-1.5 text-[13px] font-semibold transition-colors ${on ? 'bg-[#15171b] text-white' : 'bg-raised hover:bg-line'}`;
+  const chip = (on: boolean) => `rounded-full px-3 py-1.5 text-[13px] font-semibold transition-colors ${on ? 'bg-[#111111] text-white' : 'bg-raised hover:bg-line'}`;
   return (
     <section className="mt-6" aria-label="Comfort">
       <h3 className="text-[12px] font-semibold text-ink-2">Comfort (VR)</h3>
@@ -255,6 +257,19 @@ function ComfortSettingsSection() {
         <div><button aria-pressed={c.perfOverlay} className={chip(c.perfOverlay)} onClick={() => c.set({ perfOverlay: !c.perfOverlay })}>{c.perfOverlay ? 'Overlay on' : 'Overlay off'}</button></div>
       </div>
       <p className="mt-2 text-[12px] text-ink-2">The vignette darkens the edges of view only during guided moves (body to heart, entering a chamber), not when you move your head.</p>
+    </section>
+  );
+}
+
+/** Optional: a model endpoint for the Attending Coach. Empty = the local, offline coach only. */
+function CoachSettingsSection() {
+  const [v, setV] = useState(() => readCoachSettings().endpoint);
+  return (
+    <section className="mt-6" aria-label="Attending Coach">
+      <h3 className="text-[12px] font-semibold text-ink-2">Attending Coach</h3>
+      <p className="mt-1 text-[13px] text-ink-2">The coach (shortcut H in the simulator) answers from the simulator's own step and instrument data and works offline. Optionally, give the address of your own model service; it receives only the case state and its reply is shown only if it stays within that state. Leave empty to stay offline. Never paste keys here.</p>
+      <input className="mt-2 w-full rounded-[12px] border border-line bg-white px-3 py-2 text-[14px]" type="url" inputMode="url" placeholder="https://… (optional)" aria-label="Coach model endpoint"
+        value={v} onChange={(e) => { setV(e.target.value); writeCoachSettings({ v: 1, endpoint: e.target.value.trim() }); }} />
     </section>
   );
 }

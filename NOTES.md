@@ -156,6 +156,37 @@ The P3 browser tests ran on a build that also contained the Phase 5 read-back ch
 - README: the scope statement "CARDIOVERSE is a procedural-training and assessment platform, not a full surgical
   simulator.", the assessment, replay and comfort features, new tests, architecture folders, links to PERF and the plan.
 
+## Audit and upgrade (2026-12-24, afternoon)
+
+- **Fixed:** procedure count no longer counts up from 0 (always 14 on first paint and after filters); "1 instruments" →
+  singular/plural; repeated slashes in the address are collapsed before any asset loads (inline script in
+  `index.html`) and the Quest copy address always has one trailing slash (`src/ui/canonical.ts`); US spelling in all
+  user-facing strings (center, labeled, practice, recognize, color, liter, meter; identifiers unchanged); navbar actions
+  aligned in one group; the instrument marquee reads once to screen readers (second copy `aria-hidden`).
+- **Changed procedure text changes the step-list fingerprint:** replay logs saved before the spelling change are refused
+  with "version-mismatch" (by design, Phase 2).
+- **Contrast:** primary ink #111111; muted text #8b9099 → #6b7079 (about 4.9:1 on white) and theme ink-2 → #5f636b.
+  Crimson only for the VF rhythm preview and emergency drill badges. No dark mode was added.
+- **Landing:** bento grid (experience, quiz, progress) with 1 px hairline borders, a glass-like gradient (no backdrop blur,
+  to keep scrolling smooth over the live canvas) and restrained hover; soft glow behind the heart; live badge pulses on
+  each real QRS from the engine and previews Sinus / AFib / VFib / complete heart block on the live heart (reset to
+  normal when entering the simulator); library search, "Complication drills only" switch, cards as deep links
+  (`#practice/<id>`, `#drill/<id>`, on load and on hash change); progress card from a versioned localStorage summary
+  (rebuilt once from IndexedDB if missing); still, muted heart picture while loading and when the device draws under
+  12 fps (canvas stops drawing on the landing page; "Show the live heart" button); disclaimer under both launch areas.
+- **Attending Coach** (`src/coach/`): shortcut H (was: hint; the hint is now inside the coach and still costs points in
+  Practice), Hint / Explain / Debrief. Answers are built only from a JSON state payload (procedure, step, selected
+  instrument, vitals, active complication, mode, assessment) and the simulator's own step and instrument data;
+  deterministic and offline. **No AI model is connected.** An optional endpoint (Settings) receives the same payload;
+  a reply naming any procedure or instrument outside the payload is discarded for the local answer. Not in VR.
+- **Storage:** `src/app/storage.ts` lists every key with schema version 2 and migrates on start (invalid values dropped).
+  CSV header now has `timestamp` and `procedureId`.
+- **Reduced motion:** CSS already disabled animations; framer-motion now follows the OS setting app-wide
+  (`MotionConfig reducedMotion="user"`); the beat pulse is off with reduced motion.
+- **Tests:** `npm test` 150/150 (13 new coach/storage/URL tests); `tests/audit.py` ALL PASS (0 failed requests, 0 console
+  errors across landing, body, heart and a deep-linked procedure; copy, plural, marquee, spelling, coach checks).
+- **Not done:** Meta Quest hardware notes stay "not yet verified on a real Quest 3" (no headset here).
+
 ## Known limitations
 
 - Nothing has been run on a physical Meta Quest; all VR results are from Meta's IWER emulator (Quest 3 profile).

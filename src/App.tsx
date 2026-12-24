@@ -12,7 +12,7 @@ import { Lab, HeadLamp } from './heart/Lab';
 import { GlobalBar } from './ui/GlobalBar';
 import { Landing } from './ui/Landing';
 import { LandingCamera, CameraFraming } from './app/LandingCamera';
-import { AnimatePresence } from 'framer-motion';
+import { AnimatePresence, MotionConfig } from 'framer-motion';
 import { SimScreen } from './ui/SimScreen';
 import { Sheets } from './ui/Sheets';
 import { ToolCardSheet } from './ui/ToolCards';
@@ -71,6 +71,7 @@ export default function App() {
   useEffect(() => bus.on((c) => { if (c.type === 'flash') fadeThen(() => {}, c.color, 60); }), []);
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="relative h-full w-full">
       <div className="absolute inset-0" aria-label="3D heart view">
         <GLBoundary>{!hasWebGL ? <GLMissing /> : <Canvas camera={{ position: [0.35, 1.15, 1.7], fov: 45, near: 0.005, far: 60 }} dpr={[1, 2]}
@@ -105,5 +106,6 @@ export default function App() {
       <Guide />
       <div id="fade" className="pointer-events-none fixed inset-0 z-50 opacity-0 transition-opacity duration-200" aria-hidden />
     </div>
+    </MotionConfig>
   );
 }

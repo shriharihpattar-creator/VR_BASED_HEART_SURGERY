@@ -107,6 +107,11 @@ interface AppState {
   notify(t: string, b: string): void;
   /** The landing page has scrolled past its opening: the 3D view is hidden, so it stops drawing. */
   landingCovered: boolean;
+  /** The landing page shows a still picture instead of drawing the live heart (slow GPU or network). */
+  landingStill: boolean;
+  /** The Attending Coach panel is open (shortcut H). */
+  coach: boolean;
+  setCoach(on: boolean): void;
   /** Landing page: the section in the middle of the screen (for the top bar), and the live heart's distance. */
   landingSection: string;
   setSpace(s: Space): void;
@@ -310,7 +315,8 @@ export const useApp = create<AppState>((set, get) => ({
   space: 'body', layers: { ...DEFAULT_LAYERS }, pick: null,
 
   go: (screen) => set({ screen, ...(screen === 'start' ? {} : { toast: null, landingCovered: false }) }),
-  toast: null, landingCovered: false, landingSection: 'top',
+  toast: null, landingCovered: false, landingStill: false, landingSection: 'top',
+  coach: false, setCoach: (on) => set({ coach: on }),
   notify: (t, b) => set({ toast: { t, b, id: performance.now() } }),
   setSpace: (space) => {
     if (space === get().space) return;
@@ -396,7 +402,7 @@ export const useApp = create<AppState>((set, get) => ({
     set({ mode: 'case', sheet: null, cs: { k, tm: 'learn', direct: true, stage: 'explore', t0: performance.now(), hints: 0, wrongD: 0, wrongT: 0, tDiag: 0, firstDiag: k, treatment: null, events: [], surprise: !!opts?.surprise && !!SURPRISE_FOR[id] } });
     get().setCond(k);
     if (get().space !== 'heart') get().setSpace('heart');
-    logCase(get().cs!, 'info', `Practising: ${lc(PROCEDURES[id].name)} for ${lc(CONDITIONS[k].name)}.`);
+    logCase(get().cs!, 'info', `Practicing: ${lc(PROCEDURES[id].name)} for ${lc(CONDITIONS[k].name)}.`);
     startProcedure(id);
   },
   hint: () => {

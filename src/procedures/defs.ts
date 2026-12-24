@@ -15,7 +15,7 @@ export interface Tool { name: string; kind: 'open' | 'catheter' | 'external'; wh
 export const TOOLS: Record<ToolId, Tool> = {
   sheath: { name: 'Sheath', kind: 'catheter', what: 'A short plastic tube placed in the leg artery or vein.', how: 'It keeps the entry point open so wires and catheters can go in and out without bleeding.' },
   guidewire: { name: 'Guidewire', kind: 'catheter', what: 'A thin, flexible wire with a soft tip.', how: 'It is steered first; every device then slides over it like a train on a rail.' },
-  ice: { name: 'ICE probe', kind: 'catheter', what: 'Intracardiac echo: a tiny ultrasound camera on a catheter.', how: 'Placed in the right atrium, it shows live slices of the heart and colour jets from leaks.' },
+  ice: { name: 'ICE probe', kind: 'catheter', what: 'Intracardiac echo: a tiny ultrasound camera on a catheter.', how: 'Placed in the right atrium, it shows live slices of the heart and color jets from leaks.' },
   stent: { name: 'Balloon stent', kind: 'catheter', what: 'A metal mesh tube crimped on a balloon.', how: 'Inflating the balloon at the blockage pushes the plaque aside and leaves the mesh holding the artery open.' },
   tavr: { name: 'TAVR valve', kind: 'catheter', what: 'A new tissue valve sewn into a metal frame, crimped small.', how: 'Expanded inside the old valve, it pushes the calcified cusps aside and takes over.' },
   clip: { name: 'Mitral clip', kind: 'catheter', what: 'A small clip with two arms.', how: 'It grasps the two mitral flaps in the middle so they meet again and the leak shrinks.' },
@@ -89,9 +89,9 @@ export const PROCEDURES = {
     steps: [
       { tool: 'sheath', kind: 'target', target: 'accessArtery', text: 'Take the sheath and place it in the leg artery (marked where the catheter enters).', done: 'Arterial access gained.' },
       { tool: 'guidewire', kind: 'reach', route: 'coronary', mark: 'beyond', text: 'Take the guidewire. Push it up the aorta, into the left coronary artery and past the yellow plaque.', done: 'The wire has crossed the blockage.' },
-      { tool: 'stent', kind: 'place', route: 'coronary', mark: 'plaque', tol: 3, text: 'Take the balloon stent. Slide it over the wire and stop with the balloon centred on the plaque.', done: 'Stent centred on the plaque.' },
+      { tool: 'stent', kind: 'place', route: 'coronary', mark: 'plaque', tol: 3, text: 'Take the balloon stent. Slide it over the wire and stop with the balloon centered on the plaque.', done: 'Stent centered on the plaque.' },
       { tool: 'stent', kind: 'hold', seconds: 1.6, max: 3.6, gauge: 'pressure', label: 'Inflate', needs: { route: 'coronary', mark: 'plaque', tol: 3 }, text: 'Hold Inflate until the balloon reaches about 12 atmospheres, then let go. Do not over-inflate.', done: 'Stent expanded: blood flows past the plaque again.' },
-      { tool: 'stent', kind: 'press', label: 'Withdraw balloon', text: 'Deflate and withdraw the balloon, leaving the stent in place.', done: 'Balloon removed. Watch the front wall regain its colour and the ST segment fall.' },
+      { tool: 'stent', kind: 'press', label: 'Withdraw balloon', text: 'Deflate and withdraw the balloon, leaving the stent in place.', done: 'Balloon removed. Watch the front wall regain its color and the ST segment fall.' },
     ],
   },
   occluder: {
@@ -109,11 +109,11 @@ export const PROCEDURES = {
   },
   tavr: {
     id: 'tavr', name: 'TAVR (transcatheter aortic valve)', kind: 'catheter',
-    summary: 'Through the leg artery, cross the narrow valve, centre the new valve in the annulus and expand it.',
+    summary: 'Through the leg artery, cross the narrow valve, center the new valve in the annulus and expand it.',
     steps: [
       { tool: 'sheath', kind: 'target', target: 'accessArtery', text: 'Take the sheath and place it in the leg artery.', done: 'Arterial access gained.' },
       { tool: 'guidewire', kind: 'reach', route: 'aortic', mark: 'lv', text: 'Take the guidewire. Push it over the arch and through the narrow aortic valve into the left ventricle.', done: 'Wire across the valve.' },
-      { tool: 'tavr', kind: 'hold', seconds: 2, max: 6, gauge: 'pressure', label: 'Expand valve', at: { route: 'aortic', mark: 'implant' }, text: 'Take the TAVR valve, bring it into the old valve and centre it on the depth marker (offset near 0 mm): too high can block a coronary opening, too low can press on the conduction path. Then hold Expand.', done: 'New valve expanded: full opening, the jet is gone.' },
+      { tool: 'tavr', kind: 'hold', seconds: 2, max: 6, gauge: 'pressure', label: 'Expand valve', at: { route: 'aortic', mark: 'implant' }, text: 'Take the TAVR valve, bring it into the old valve and center it on the depth marker (offset near 0 mm): too high can block a coronary opening, too low can press on the conduction path. Then hold Expand.', done: 'New valve expanded: full opening, the jet is gone.' },
       { tool: 'tavr', kind: 'press', label: 'Remove delivery catheter', text: 'Remove the delivery catheter.', done: 'Valve in place.' },
     ],
   },
@@ -122,7 +122,7 @@ export const PROCEDURES = {
     summary: 'Through the leg vein, across the atrial septum, line the clip up with the leak and grasp both flaps.',
     steps: [
       { tool: 'sheath', kind: 'target', target: 'accessVein', text: 'Take the sheath and place it in the leg vein.', done: 'Venous access gained.' },
-      { tool: 'ice', kind: 'target', target: 'iceRa', text: 'Take the ICE probe and place it in the right atrium.', done: 'Live ICE view on: you can see the leak as a colour jet.' },
+      { tool: 'ice', kind: 'target', target: 'iceRa', text: 'Take the ICE probe and place it in the right atrium.', done: 'Live ICE view on: you can see the leak as a color jet.' },
       { tool: 'transseptal', kind: 'place', route: 'clip', mark: 'fossa', tol: 3, text: 'Take the transseptal needle. Bring its tip to the fossa ovalis, the thin part of the wall between the atria.', done: 'Needle on the fossa ovalis.' },
       { tool: 'transseptal', kind: 'press', label: 'Puncture septum', needs: { route: 'clip', mark: 'fossa', tol: 3 }, text: 'Puncture the septum to reach the left atrium.', done: 'Across into the left atrium.' },
       { tool: 'clip', kind: 'place', route: 'clip', mark: 'aboveMv', tol: 3, text: 'Take the mitral clip. Bring it down to just above the mitral valve.', done: 'Clip above the valve.' },
@@ -276,7 +276,7 @@ const VEIN = (v: Vein, first: boolean): Step[] => {
   const route = 'pv' + v, name = VEIN_NAMES[v];
   return [
     { tool: 'pfa', kind: 'place', route, mark: 'ostium', tol: 3, text: first ? `Take the ablation catheter, open it as a flower and press it gently onto the opening of the ${name} pulmonary vein.` : `Pull back into the atrium and steer to the opening of the ${name} pulmonary vein.`, done: `Catheter on the ${name} vein.` },
-    { tool: 'pfa', kind: 'press', label: 'Fire', needs: { route, mark: 'ostium', tol: 4 }, text: 'Fire a pulse. Keep the catheter centred on the opening.', done: 'First pulse: scar where the five splines touched.' },
+    { tool: 'pfa', kind: 'press', label: 'Fire', needs: { route, mark: 'ostium', tol: 4 }, text: 'Fire a pulse. Keep the catheter centered on the opening.', done: 'First pulse: scar where the five splines touched.' },
     { tool: 'pfa', kind: 'rotate', label: 'Confirm turn', tol: 8, text: 'Turn the catheter about 36\u00b0 (A/D or the turn buttons) so the splines sit over the gaps between the first scars, then confirm.', done: 'Splines over the gaps.' },
     { tool: 'pfa', kind: 'press', label: 'Fire again', needs: { route, mark: 'ostium', tol: 4 }, text: 'Fire again to close the ring.', done: `Ring of scar around the ${name} vein.` },
   ];

@@ -6,7 +6,7 @@ export interface PartNotes { what?: string; how: string; wrong?: string }
 const N: Record<string, PartNotes> = {
   heart: {
     what: 'A fist-sized muscular pump in the middle of the chest, tilted so its tip points down and to the left.',
-    how: 'Two pumps side by side. The right side sends low-oxygen blood to the lungs; the left side sends oxygen-rich blood to the whole body. About 70 beats a minute, around 5 litres of blood a minute at rest.',
+    how: 'Two pumps side by side. The right side sends low-oxygen blood to the lungs; the left side sends oxygen-rich blood to the whole body. About 70 beats a minute, around 5 liters of blood a minute at rest.',
     wrong: 'Blocked coronary arteries (heart attack), leaky or narrow valves, holes between chambers and rhythm problems such as atrial fibrillation.',
   },
   'right atrium': {
@@ -55,7 +55,7 @@ const N: Record<string, PartNotes> = {
   'papillary muscle': { how: 'Finger-like muscles inside the ventricles. They tighten the chordae tendineae so the valve flaps stay shut while the ventricle squeezes.', wrong: 'Can rupture after a heart attack, causing a sudden severe valve leak.' },
   lung: { how: 'Air reaches tiny sacs (alveoli) through branching bronchi. Blood from the pulmonary arteries passes thin capillary walls, drops carbon dioxide and picks up oxygen, then returns to the heart in the pulmonary veins.', wrong: 'Pneumonia, asthma, COPD, lung cancer and clots in the pulmonary arteries.' },
   liver: { how: 'Gets blood from two sources (hepatic artery and portal vein). It cleans the blood, stores energy, makes bile and many blood proteins, then drains into the inferior vena cava.', wrong: 'Hepatitis, fatty liver and cirrhosis. A congested liver is a sign of right-sided heart failure.' },
-  kidney: { how: 'Each kidney filters about 90 litres of blood a day through a million nephrons and keeps salt, water and acid in balance. Gets a fifth of everything the heart pumps.', wrong: 'Damaged by high blood pressure and diabetes; a failing heart reduces their blood supply.' },
+  kidney: { how: 'Each kidney filters about 90 liters of blood a day through a million nephrons and keeps salt, water and acid in balance. Gets a fifth of everything the heart pumps.', wrong: 'Damaged by high blood pressure and diabetes; a failing heart reduces their blood supply.' },
   stomach: { how: 'A muscular bag that stores food, mixes it with acid and enzymes, and releases it slowly into the duodenum.' },
   brain: { how: 'Uses about a fifth of the body’s oxygen. It is fed by the carotid and vertebral arteries, which join in a ring (the circle of Willis) at its base.', wrong: 'A clot from the heart (for example in atrial fibrillation) can block a brain artery and cause a stroke.' },
   diaphragm: { how: 'The main breathing muscle. When it contracts it flattens and pulls air into the lungs. The heart sits on top of it.' },

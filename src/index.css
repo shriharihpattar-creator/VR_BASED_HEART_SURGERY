@@ -7,9 +7,9 @@
   --color-raised: #e8e8ed;
   --color-line: #d2d2d7;
   --color-highlight: #add8ff;
-  --color-ink: #1d1d1f;
+  --color-ink: #111111;
   --color-ink-strong: #424245;
-  --color-ink-2: #6e6e73;
+  --color-ink-2: #5f636b;
   --color-accent: #0066cc;
   --color-warn: #b64400;
   --color-critical: #810831;
@@ -52,7 +52,7 @@
   }
   .pill:active { transform: scale(0.98); }
   .pill:disabled { opacity: .4; cursor: default; }
-  .pill-primary { background: linear-gradient(180deg, #2a2d33, #15171b); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.12); }
+  .pill-primary { background: linear-gradient(180deg, #2a2d33, #111111); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.12); }
   .pill-primary:hover { background: linear-gradient(180deg, #34383f, #1d2025); }
   .pill-quiet { background: var(--color-raised); color: var(--color-ink); }
   .pill-quiet:hover { background: var(--color-line); }
@@ -63,7 +63,7 @@
   }
   .chip:hover { background: var(--color-line); }
   .chip:active { transform: scale(0.98); }
-  .chip[aria-pressed="true"] { background: #15171b; color: #fff; }
+  .chip[aria-pressed="true"] { background: #111111; color: #fff; }
   .kbd { font-size: 11px; font-weight: 600; color: var(--color-ink-2); border: 1px solid var(--color-line); border-radius: 6px; padding: 0 5px; line-height: 16px; }
   .chip[aria-pressed="true"] .kbd { color: #fff; border-color: rgba(255, 255, 255, .5); }
   .card { background: var(--color-surface); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
@@ -79,22 +79,25 @@
 @keyframes beat { 0% { transform: scale(1); opacity: .9; } 70%, 100% { transform: scale(2.6); opacity: 0; } }
 
 /* Landing page: white, cool off-white, silver and graphite */
-.lp { --lp-ink: #15171b; --lp-ink-2: #5d626b; --lp-ink-3: #8b9099; --lp-line: #e4e6ea; --lp-off: #f4f5f7; color: var(--lp-ink); }
-.lp-eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--lp-ink-3, #8b9099); }
+.lp { --lp-ink: #111111; --lp-ink-2: #5d626b; --lp-ink-3: #6b7079; --lp-line: #e4e6ea; --lp-off: #f4f5f7; color: var(--lp-ink); }
+.lp-eyebrow { font-size: 12px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--lp-ink-3, #6b7079); }
 .lp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 26px; border-radius: 980px;
-  font-size: 15px; font-weight: 600; color: #fff; background: linear-gradient(180deg, #2a2d33, #15171b); box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 8px 24px -10px rgba(21,23,27,.55);
+  font-size: 15px; font-weight: 600; color: #fff; background: linear-gradient(180deg, #2a2d33, #111111); box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 8px 24px -10px rgba(21,23,27,.55);
   transition: transform .35s cubic-bezier(.22,1,.36,1), box-shadow .35s, background .35s; }
 .lp-btn:hover { transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 14px 30px -12px rgba(21,23,27,.6); }
 .lp-btn:active { transform: scale(.98); }
 .lp-btn-ghost { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 24px; border-radius: 980px;
-  font-size: 15px; font-weight: 600; color: #15171b; background: rgba(255,255,255,.94); border: 1px solid #d9dce1;
+  font-size: 15px; font-weight: 600; color: #111111; background: rgba(255,255,255,.94); border: 1px solid #d9dce1;
   transition: transform .35s cubic-bezier(.22,1,.36,1), border-color .35s, background .35s; }
 .lp-btn-ghost:hover { transform: translateY(-1px); border-color: #b9bec6; background: #fff; }
+.lp-bento { position: relative; border-radius: 24px; border: 1px solid #e6e8eb; background: linear-gradient(180deg, rgba(255,255,255,.96), rgba(248,249,250,.86));
+  box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(17,17,17,.03); transition: border-color .4s, box-shadow .4s, transform .5s cubic-bezier(.22,1,.36,1); }
+.lp-bento:hover { border-color: #cfd3d9; transform: translateY(-2px); box-shadow: inset 0 1px 0 #fff, 0 18px 40px -28px rgba(17,17,17,.28); }
 .lp-card { background: #fff; border: 1px solid #eceef1; border-radius: 28px; box-shadow: 0 1px 2px rgba(16,18,22,.04), 0 24px 48px -28px rgba(16,18,22,.18); }
 .lp-metal { background: linear-gradient(145deg, #fbfbfc 0%, #e3e6ea 55%, #cfd4da 100%); border: 1px solid #cdd2d9; box-shadow: inset 0 1px 0 #fff, 0 2px 6px -2px rgba(16,18,22,.18); }
 /* no backdrop blur: these panels sit over the live 3D heart, and re-blurring it every frame makes scrolling stutter */
 .lp-glass { background: rgba(255,255,255,.93); border: 1px solid #eceef1;
   box-shadow: 0 1px 2px rgba(16,18,22,.05), 0 18px 40px -24px rgba(16,18,22,.25); }
-.lp-silver-text { background: linear-gradient(100deg, #15171b 0%, #4a4f57 45%, #9aa0a9 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.lp-silver-text { background: linear-gradient(100deg, #111111 0%, #4a4f57 45%, #9aa0a9 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
 
 @keyframes lp-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }

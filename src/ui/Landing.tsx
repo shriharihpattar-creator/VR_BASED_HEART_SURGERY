@@ -2,16 +2,21 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode,
 import { AnimatePresence, animate, motion, useInView, useIsPresent, useReducedMotion, useScroll, useTransform } from 'framer-motion';
 import {
   Activity, ArrowRight, ArrowUpRight, BookOpenCheck, Box, Check, ChevronDown, Copy, Glasses, Hand, HeartPulse, Keyboard, Layers, LineChart,
-  MousePointerClick, Move3d, Scissors, X, Zap,
+  MousePointerClick, Move3d, Scissors, Search, X, Zap,
 } from 'lucide-react';
 import { useApp, type ViewKey } from '../app/store';
 import { bus } from '../app/bus';
 import { world } from '../app/world';
 import { useVRSupport } from '../vr/useVRSupport';
+import { canonicalUrl } from './canonical';
 import { OPEN_SURGERY, PROCEDURES, TOOLS, TRAY } from '../procedures/defs';
-import { CASES, CONDITIONS, TREATMENT_FOR, type TreatmentId } from '../engine/conditions';
+import { CASES, CONDITIONS, TREATMENT_FOR, type ConditionId, type TreatmentId } from '../engine/conditions';
 import { SCENES } from '../data/scenes';
-import { SURPRISES, SURPRISE_FOR } from '../procedures/surprises';
+import { SURPRISE_FOR } from '../procedures/surprises';
+import { engine } from '../engine/engine';
+import { QUESTIONS } from '../data/quiz';
+import { listAttempts } from '../app/attempts';
+import { readProgress, summarise, writeProgress, type ProgressSummary } from '../app/storage';
 
 /* ================================================================== shared */
 
@@ -36,7 +41,11 @@ export function jumpTo(id: string) {
  */
 export function launch() {
   const s = useApp.getState;
-  const enter = (keep = false) => { if (!keep) useApp.setState({ view: { ...CLEAN } }); s().go('sim'); };
+  const enter = (keep = false) => {
+    if (!keep) useApp.setState({ view: { ...CLEAN } });
+    if (s().cond !== 'normal' && s().mode === 'explore') s().setCond('normal'); // a rhythm preview from the landing page ends here
+    s().go('sim');
+  };
   const toHeart = (then?: () => void, keep = false) => {
     enter(keep);
     if (s().space === 'heart') { then?.(); return; }
@@ -82,16 +91,8 @@ function Words({ text, silver, now, delay = 0 }: { text: string; silver?: boolea
   );
 }
 
-function Count({ to }: { to: number }) {
-  const ref = useRef<HTMLSpanElement>(null); const root = useContext(Root); const reduce = useReducedMotion();
-  const seen = useInView(ref, { root: root ?? undefined, once: true, amount: 0.3 });
-  useEffect(() => {
-    if (!seen || !ref.current || reduce) return;
-    const c = animate(0, to, { duration: 1.6, ease: EASE, onUpdate: (v) => { if (ref.current) ref.current.textContent = String(Math.round(v)); } });
-    return () => c.stop();
-  }, [seen, to, reduce]);
-  return <span ref={ref}>{reduce ? to : 0}</span>;
-}
+/** A number that is correct on the first paint (no count-up from 0). */
+function Count({ to }: { to: number }) { return <span>{to}</span>; }
 
 const H2 = ({ children, className = '' }: { children: ReactNode; className?: string }) =>
   <h2 className={`text-[38px] font-semibold leading-[1.04] tracking-[-0.03em] md:text-[60px] ${className}`}>{children}</h2>;
@@ -99,7 +100,7 @@ const Lead = ({ children, className = '' }: { children: ReactNode; className?: s
   <p className={`text-[18px] leading-[1.55] text-[#5d626b] md:text-[20px] ${className}`}>{children}</p>;
 function More({ children, onClick }: { children: ReactNode; onClick: () => void }) {
   return (
-    <button onClick={onClick} className="group inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#15171b]">
+    <button onClick={onClick} className="group inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#111111]">
       <span className="border-b border-transparent transition-colors duration-300 group-hover:border-current">{children}</span>
       <ArrowRight size={16} aria-hidden className="transition-transform duration-300 group-hover:translate-x-1" />
     </button>
@@ -118,24 +119,26 @@ export function LandingNav() {
     <header className="lp fixed inset-x-0 top-0 z-30 h-14 border-b border-[#e9ebee] bg-white/[0.94]">
       <nav className="mx-auto flex h-14 max-w-[1240px] items-center gap-2 px-5 md:px-8" aria-label="Main">
         <button onClick={() => jumpTo('top')} aria-label="CARDIOVERSE home" className="mr-4 flex items-center gap-2.5">
-          <span className="lp-metal flex h-8 w-8 items-center justify-center rounded-[10px]"><HeartPulse size={16} className="text-[#15171b]" aria-hidden /></span>
+          <span className="lp-metal flex h-8 w-8 items-center justify-center rounded-[10px]"><HeartPulse size={16} className="text-[#111111]" aria-hidden /></span>
           <span className="text-[15px] font-semibold tracking-[0.08em]">CARDIOVERSE</span>
         </button>
         <div className="hidden items-center lg:flex">
           {NAV.map(([id, l]) => (
             <button key={id} onClick={() => jumpTo(id)} aria-current={section === id ? 'true' : undefined}
-              className={`relative h-14 px-3.5 text-[14px] transition-colors duration-300 ${section === id ? 'font-semibold text-[#15171b]' : 'text-[#5d626b] hover:text-[#15171b]'}`}>
+              className={`relative h-14 px-3.5 text-[14px] transition-colors duration-300 ${section === id ? 'font-semibold text-[#111111]' : 'text-[#5d626b] hover:text-[#111111]'}`}>
               {l}
-              {section === id && <motion.span layoutId="lp-nav" className="absolute inset-x-3.5 bottom-3 h-px bg-[#15171b]" transition={{ duration: 0.4, ease: EASE }} />}
+              {section === id && <motion.span layoutId="lp-nav" className="absolute inset-x-3.5 bottom-3 h-px bg-[#111111]" transition={{ duration: 0.4, ease: EASE }} />}
             </button>
           ))}
-          <button onClick={go.newCase} className="h-14 px-3.5 text-[14px] text-[#5d626b] transition-colors duration-300 hover:text-[#15171b]">Training</button>
+          <button onClick={go.newCase} className="h-14 px-3.5 text-[14px] text-[#5d626b] transition-colors duration-300 hover:text-[#111111]">Training</button>
         </div>
         <div className="flex-1" />
-        <button onClick={vr.enter} title={vr.reason} className="mr-1 hidden h-9 items-center gap-1.5 rounded-full px-3.5 text-[14px] font-medium text-[#15171b] transition-colors duration-300 hover:bg-[#f0f1f3] sm:flex">
-          <Glasses size={16} aria-hidden /> Enter VR
-        </button>
-        <button onClick={go.simulator} className="lp-btn !min-h-9 !px-4 !text-[13px]">Enter the Simulation</button>
+        <div className="flex items-center gap-2.5">
+          <button onClick={vr.enter} title={vr.reason} className="hidden h-9 items-center gap-1.5 rounded-full border border-[#e2e4e8] px-3.5 text-[13px] font-semibold leading-none text-[#111111] transition-colors duration-300 hover:bg-[#f0f1f3] sm:inline-flex">
+            <Glasses size={15} aria-hidden /> Enter VR
+          </button>
+          <button onClick={go.simulator} className="lp-btn !h-9 !min-h-9 !px-4 !text-[13px] leading-none">Enter the Simulation</button>
+        </div>
       </nav>
     </header>
   );
@@ -144,9 +147,9 @@ export function LandingNav() {
 /* ================================================================== page */
 
 const STEPS: { key: string; t: string; d: string; view: Partial<Record<ViewKey, boolean>>; icon: typeof Layers }[] = [
-  { key: 'anatomy', t: 'Anatomy', icon: Layers, view: { labels: true }, d: 'Every chamber, valve and great vessel, labelled on the real Z-Anatomy heart. Click any part in the simulator to read what it is and how it works.' },
+  { key: 'anatomy', t: 'Anatomy', icon: Layers, view: { labels: true }, d: 'Every chamber, valve and great vessel, labeled on the real Z-Anatomy heart. Click any part in the simulator to read what it is and how it works.' },
   { key: 'flow', t: 'Blood flow', icon: Activity, view: { xray: true, flow: true }, d: 'See through the wall: oxygen-rich blood in red on the left side, oxygen-poor blood in blue on the right, moving with every beat.' },
-  { key: 'structure', t: 'Structure', icon: Box, view: { explode: true, labels: true }, d: 'Pull the heart apart into its chambers and great vessels, each one labelled, then let it click back together.' },
+  { key: 'structure', t: 'Structure', icon: Box, view: { explode: true, labels: true }, d: 'Pull the heart apart into its chambers and great vessels, each one labeled, then let it click back together.' },
   { key: 'electrical', t: 'Electrical system', icon: Zap, view: { elec: true }, d: 'Follow the electrical wave from the SA node, through the AV node, down to the ventricles, in step with the ECG.' },
 ];
 
@@ -156,8 +159,9 @@ const GROUPS: { id: string; t: string; ids: TreatmentId[] }[] = [
   { id: 'catheter', t: 'Catheter', ids: ALL.filter((id) => PROCEDURES[id].kind === 'catheter') },
   { id: 'open', t: 'Open-heart surgery', ids: ALL.filter((id) => OPEN_SURGERY.has(id)) },
   { id: 'emergency', t: 'Rhythm and emergency', ids: ['cardioversion', 'defib', 'drain'] },
-  { id: 'drills', t: 'Complication drills', ids: SURPRISES.map((x) => x.proc) },
 ];
+
+let deepLinked = false;
 
 /** The landing page: the live 3D heart, then the experience, a live preview, the procedure library and how to start. */
 export function Landing() {
@@ -168,8 +172,23 @@ export function Landing() {
   const go = launch();
   const vr = useVRSupport();
   const reduce = useReducedMotion();
-  const hr = useApp((s) => s.hr);
+  const hr = useApp((s) => s.hr); const still = useApp((s) => s.landingStill);
   const seen = useRef({ hero: true, preview: false });
+
+  // deep links: #practice/<procedure> and #drill/<procedure> open that procedure (on load, and when the hash changes)
+  useEffect(() => {
+    const open = (first: boolean) => {
+      const m = /^#(practice|practise|drill)\/([A-Za-z0-9]+)$/.exec(location.hash);
+      if (!m || !(m[2] in PROCEDURES)) return;
+      if (first && deepLinked) return; deepLinked = true;
+      const id = m[2] as TreatmentId; const drill = m[1] === 'drill' && !!SURPRISE_FOR[id];
+      window.setTimeout(() => go.practise(id, drill), 400);
+    };
+    open(true); deepLinked = true;
+    const onHash = () => open(false);
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
 
   // lift the real heart out of the body as the page opens
   useEffect(() => {
@@ -216,11 +235,14 @@ export function Landing() {
         <section id="top" ref={hero} className="relative flex min-h-[100svh] flex-col pt-14" aria-label="Introduction">
           {/* the 3D heart fades in from white as it lifts out */}
           <motion.div aria-hidden className="pointer-events-none absolute inset-0 bg-white" initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ duration: reduce ? 0 : 1.6, delay: 0.25, ease: [0.4, 0, 0.2, 1] }} />
+          <HeroStill />
+          {/* a soft glow behind the heart (screen blend: it only lightens, so the heart's own colors stay true) */}
+          <div aria-hidden className="pointer-events-none absolute inset-0 mix-blend-screen bg-[radial-gradient(24%_34%_at_71%_44%,rgba(255,236,236,0.55)_0%,rgba(255,255,255,0.18)_55%,rgba(255,255,255,0)_100%)] max-md:bg-[radial-gradient(42%_26%_at_50%_30%,rgba(255,236,236,0.5)_0%,rgba(255,255,255,0)_100%)]" />
           <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(110%_80%_at_72%_42%,rgba(255,255,255,0)_0%,rgba(255,255,255,0)_45%,rgba(244,245,247,0.9)_100%)]" />
           <motion.div style={{ y: heroY, opacity: heroO, willChange: 'transform, opacity' }} className="relative mx-auto flex w-full max-w-[1240px] flex-1 flex-col justify-end px-5 pb-10 md:justify-center md:px-8 md:pb-0">
             <div className="max-w-[600px]">
               <motion.p initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease: EASE }} className="lp-eyebrow mb-5 flex items-center gap-2.5">
-                <span className="relative inline-flex h-2 w-2" aria-hidden><span className="absolute inset-0 animate-[beat_0.83s_ease-out_infinite] rounded-full bg-[#15171b]/30" /><span className="relative h-2 w-2 rounded-full bg-[#15171b]" /></span>
+                <span className="relative inline-flex h-2 w-2" aria-hidden><span className="absolute inset-0 animate-[beat_0.83s_ease-out_infinite] rounded-full bg-[#111111]/30" /><span className="relative h-2 w-2 rounded-full bg-[#111111]" /></span>
                 Immersive cardiac simulation
               </motion.p>
               <h1 className="text-[48px] font-semibold leading-[0.98] tracking-[-0.04em] md:text-[72px] xl:text-[86px]">
@@ -234,25 +256,31 @@ export function Landing() {
                 <button className="lp-btn" onClick={go.simulator}>Enter the Simulation <ArrowRight size={16} aria-hidden /></button>
                 <button className="lp-btn-ghost" onClick={() => jumpTo('experience')}>Explore the Experience</button>
               </motion.div>
+              <p className="mt-3 text-[12px] font-medium text-[#5f636b]">Educational simulation · not clinically validated · not medical advice</p>
+              {still && (
+                <p className="mt-3 max-w-[460px] text-[13px] text-[#3c4047]" role="status">
+                  Showing a still picture: this device draws the live heart slowly (the simulator has a lighter mode in Settings).{' '}
+                  <button className="font-semibold text-[#111111] underline underline-offset-4" onClick={() => useApp.setState({ landingStill: false })}>Show the live heart</button>
+                </p>
+              )}
               <motion.dl initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1, delay: 0.5 }} className="mt-12 grid max-w-[520px] grid-cols-4 gap-4 border-t border-[#e4e6ea] pt-6">
                 {([[ALL.length, 'procedures'], [TRAY.length, 'instruments'], [Object.keys(CASES).length, 'patient cases'], [SCENES.length, 'guided scenes']] as const).map(([n, l]) => (
-                  <div key={l}><dt className="sr-only">{l}</dt><dd className="text-[26px] font-semibold tracking-[-0.02em] md:text-[30px]">{n}</dd><p className="text-[12px] text-[#8b9099] md:text-[13px]">{l}</p></div>
+                  <div key={l}><dt className="sr-only">{l}</dt><dd className="text-[26px] font-semibold tracking-[-0.02em] md:text-[30px]">{n}</dd><p className="text-[12px] text-[#6b7079] md:text-[13px]">{l}</p></div>
                 ))}
               </motion.dl>
             </div>
           </motion.div>
           {/* live readouts beside the heart */}
           <motion.div initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 1, delay: 0.9, ease: EASE }}
-            className="lp-glass absolute right-[5vw] top-[20vh] hidden items-center gap-3 rounded-2xl px-4 py-3 lg:flex">
-            <HeartPulse size={18} className="text-[#15171b]" aria-hidden />
-            <div><p className="text-[12px] text-[#8b9099]">Live heart</p><p className="text-[15px] font-semibold tabular-nums">{hr} bpm · sinus rhythm</p></div>
+            className="lp-glass absolute right-[5vw] top-[18vh] hidden rounded-2xl px-4 py-3 lg:block">
+            <LiveBadge hr={hr} />
           </motion.div>
           <motion.div initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 1, delay: 1.05, ease: EASE }}
             className="lp-glass absolute bottom-[14vh] right-[6vw] hidden max-w-[240px] rounded-2xl px-4 py-3 lg:block">
-            <p className="text-[12px] text-[#8b9099]">Real anatomy</p>
+            <p className="text-[12px] text-[#6b7079]">Real anatomy</p>
             <p className="text-[14px] font-medium leading-snug">Z-Anatomy and BodyParts3D models, beating in real time</p>
           </motion.div>
-          <button onClick={() => jumpTo('experience')} aria-label="Scroll to the experience" className="relative mx-auto mb-6 hidden flex-col items-center gap-1 text-[12px] font-medium text-[#8b9099] md:flex">
+          <button onClick={() => jumpTo('experience')} aria-label="Scroll to the experience" className="relative mx-auto mb-6 hidden flex-col items-center gap-1 text-[12px] font-medium text-[#6b7079] md:flex">
             Scroll <ChevronDown size={16} aria-hidden className="animate-[nudge_1.8s_ease-in-out_infinite]" />
           </button>
         </section>
@@ -265,10 +293,12 @@ export function Landing() {
                 <Reveal><p className="lp-eyebrow mb-4">The experience</p><H2><Words text="More Than Observation." /><br /><Words silver text="Experience." delay={0.2} /></H2></Reveal>
                 <Reveal delay={0.08}><Lead>Textbooks show the heart from one side. Here it beats in front of you: turn it, open it, step inside it, and treat it with the instruments a cardiac team uses.</Lead></Reveal>
               </div>
-              <div className="mt-14 grid gap-5 md:grid-cols-3">
-                <Feature n="01" src="explode" icon={Layers} t="Explore Anatomy" d="Examine the heart's chambers, valves, arteries and veins on a real anatomical model. Click any part to learn what it does." cta="Explore the anatomy" onClick={go.anatomy} delay={0} />
-                <Feature n="02" src="surgery" icon={Scissors} t="Surgical Interaction" d="Pick up virtual instruments and follow procedural steps on a live patient: catheters, valves, clips, stitches and shocks." cta="Try a guided procedure" onClick={() => go.practise('tavr')} delay={0.07} />
-                <Feature n="03" src="vr" icon={Glasses} t="Immersive VR" d="Stand beside the heart in a spatial operating room built for the Meta Quest 3, with your hands or controllers." cta="Enter VR" onClick={vr.enter} delay={0.14} />
+              <div className="mt-14 grid gap-4 md:grid-cols-6" data-testid="bento">
+                <Feature className="md:col-span-4 md:row-span-2" wide n="01" src="explode" icon={Layers} t="Explore Anatomy" d="Examine the heart's chambers, valves, arteries and veins on a real anatomical model. Click any part to learn what it does." cta="Explore the anatomy" onClick={go.anatomy} delay={0} />
+                <Feature className="md:col-span-2" n="02" src="surgery" icon={Scissors} t="Surgical Interaction" d="Pick up virtual instruments and follow procedural steps on a live patient: catheters, valves, clips, stitches and shocks." cta="Try a guided procedure" onClick={() => go.practise('tavr')} delay={0.07} />
+                <Feature className="md:col-span-2" n="03" src="vr" icon={Glasses} t="Immersive VR" d="Stand beside the heart in a spatial operating room built for the Meta Quest 3, with your hands or controllers." cta="Enter VR" onClick={vr.enter} delay={0.14} />
+                <BentoQuiz className="md:col-span-3" />
+                <BentoProgress className="md:col-span-3" />
               </div>
             </div>
           </section>
@@ -307,27 +337,23 @@ export function Landing() {
               </div>
               <div className="mt-16 grid gap-5 md:grid-cols-[1.3fr_1fr]">
                 <Reveal className="lp-card p-7 md:p-9">
-                  <p className="flex items-center gap-2 text-[13px] font-semibold text-[#8b9099]"><Glasses size={16} aria-hidden /> In the headset</p>
+                  <p className="flex items-center gap-2 text-[13px] font-semibold text-[#6b7079]"><Glasses size={16} aria-hidden /> In the headset</p>
                   <ol className="mt-5 space-y-5">
                     <Num n={1} t="Open the Meta Quest Browser." />
                     <Num n={2} t="Go to this address:"><CopyLink /></Num>
                     <Num n={3} t="Press Enter VR at the top of the page." />
                   </ol>
-                  <p className="mt-6 text-[12px] leading-snug text-[#8b9099]">Tested in Meta's WebXR emulator; checks on a real Quest are still to be done.</p>
+                  <p className="mt-6 text-[12px] leading-snug text-[#6b7079]">Tested in Meta's WebXR emulator; checks on a real Quest are still to be done.</p>
                 </Reveal>
                 <Reveal delay={0.08} className="lp-card p-7 md:p-9">
-                  <p className="flex items-center gap-2 text-[13px] font-semibold text-[#8b9099]"><Keyboard size={16} aria-hidden /> On a laptop</p>
+                  <p className="flex items-center gap-2 text-[13px] font-semibold text-[#6b7079]"><Keyboard size={16} aria-hidden /> On a laptop</p>
                   <dl className="mt-5 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3 text-[15px]">
                     {([['X', 'X-ray'], ['C', 'Slice'], ['U', 'Exploded view'], ['E', 'Electrical system'], ['1–4', 'Go inside a chamber'], ['N', 'New patient case']] as const).map(([k, l]) => (
                       <div key={k} className="contents"><dt><span className="lp-metal inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 text-[12px] font-semibold">{k}</span></dt><dd className="text-[#3c4047]">{l}</dd></div>
                     ))}
                   </dl>
-                  <button className="mt-6 text-[14px] font-semibold text-[#15171b] underline-offset-4 hover:underline" onClick={() => useApp.getState().setSheet('help')}>All shortcuts</button>
+                  <button className="mt-6 text-[14px] font-semibold text-[#111111] underline-offset-4 hover:underline" onClick={() => useApp.getState().setSheet('help')}>All shortcuts</button>
                 </Reveal>
-              </div>
-              <div className="mt-5 grid gap-5 md:grid-cols-2">
-                <MiniCard icon={BookOpenCheck} t="Quiz" d="Anatomy, blood flow, rhythms, conditions and instruments." cta="Start a quiz" onClick={() => { useApp.setState({ quiz: null }); useApp.getState().setSheet('quiz'); }} />
-                <MiniCard icon={LineChart} t="Progress" d="Every case and quiz saved in this browser, with CSV export." cta="See progress" onClick={() => useApp.getState().setSheet('progress')} />
               </div>
             </div>
           </section>
@@ -342,20 +368,21 @@ export function Landing() {
                 <button className="lp-btn !min-h-[52px] !px-8 !text-[16px]" onClick={go.simulator}>Launch CARDIOVERSE <ArrowRight size={17} aria-hidden /></button>
                 <button className="lp-btn-ghost !min-h-[52px]" onClick={vr.enter}><Glasses size={17} aria-hidden /> Enter VR</button>
               </Reveal>
+              <p className="mt-4 text-[12px] font-medium text-[#5f636b]">Educational simulation · not clinically validated · not medical advice</p>
             </div>
           </section>
 
-          <footer className="border-t border-[#e4e6ea] bg-white px-5 py-10 text-[12px] leading-relaxed text-[#8b9099] md:px-8">
+          <footer className="border-t border-[#e4e6ea] bg-white px-5 py-10 text-[12px] leading-relaxed text-[#6b7079] md:px-8">
             <div className="mx-auto flex max-w-[1240px] flex-col gap-5 md:flex-row md:items-start md:justify-between">
               <div className="max-w-[660px] space-y-2">
-                <p className="flex items-center gap-2 text-[13px] font-semibold text-[#15171b]"><HeartPulse size={15} aria-hidden /> CARDIOVERSE · VR-Based Surgical Complication Training System – Human Heart</p>
+                <p className="flex items-center gap-2 text-[13px] font-semibold text-[#111111]"><HeartPulse size={15} aria-hidden /> CARDIOVERSE · VR-Based Surgical Complication Training System – Human Heart</p>
                 <p>Educational simulation. Not a clinically validated training system, and not medical advice.</p>
                 <p>Body and heart models: Z-Anatomy by Gauthier Kervyn (CC BY-SA 4.0), built on BodyParts3D by DBCLS (CC BY 4.0). The adapted models are shared under CC BY-SA 4.0.</p>
               </div>
               <div className="flex flex-wrap gap-x-5 gap-y-2 text-[13px]">
-                <button className="hover:text-[#15171b]" onClick={() => useApp.getState().setSheet('help')}>Help</button>
-                <button className="hover:text-[#15171b]" onClick={() => useApp.getState().setSheet('credits')}>Credits</button>
-                <a className="hover:text-[#15171b]" href="https://github.com/shriharihpattar-creator/VR_BASED_HEART_SURGERY" target="_blank" rel="noreferrer">Source on GitHub</a>
+                <button className="hover:text-[#111111]" onClick={() => useApp.getState().setSheet('help')}>Help</button>
+                <button className="hover:text-[#111111]" onClick={() => useApp.getState().setSheet('credits')}>Credits</button>
+                <a className="hover:text-[#111111]" href="https://github.com/shriharihpattar-creator/VR_BASED_HEART_SURGERY" target="_blank" rel="noreferrer">Source on GitHub</a>
               </div>
             </div>
           </footer>
@@ -412,7 +439,7 @@ function Preview({ sref, openView }: { sref: RefObject<HTMLElement | null>; open
                 className={`relative w-full overflow-hidden rounded-2xl px-3 py-2.5 text-left transition-colors duration-500 md:px-4 md:py-3 ${i === step ? 'bg-white shadow-[0_1px_2px_rgba(16,18,22,.06)]' : 'hover:bg-white/70'}`}>
                 <span className="flex items-center gap-3">
                   <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] transition-all duration-500 ${i === step ? 'lp-metal' : 'bg-[#eef0f2]'}`}><st.icon size={15} aria-hidden /></span>
-                  <span className={`text-[16px] font-semibold transition-colors duration-500 ${i === step ? 'text-[#15171b]' : 'text-[#8b9099]'}`}>{st.t}</span>
+                  <span className={`text-[16px] font-semibold transition-colors duration-500 ${i === step ? 'text-[#111111]' : 'text-[#6b7079]'}`}>{st.t}</span>
                 </span>
                 <AnimatePresence initial={false}>
                   {i === step && (
@@ -421,7 +448,7 @@ function Preview({ sref, openView }: { sref: RefObject<HTMLElement | null>; open
                   )}
                 </AnimatePresence>
                 {i === step && auto && (
-                  <span aria-hidden key={step} className="absolute inset-x-4 bottom-1 h-[2px] origin-left rounded-full bg-[#15171b]/70"
+                  <span aria-hidden key={step} className="absolute inset-x-4 bottom-1 h-[2px] origin-left rounded-full bg-[#111111]/70"
                     style={{ animation: `lp-progress ${AUTO_MS}ms linear forwards`, animationPlayState: inView ? 'running' : 'paused' }} />
                 )}
               </button>
@@ -429,12 +456,12 @@ function Preview({ sref, openView }: { sref: RefObject<HTMLElement | null>; open
           </div>
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <button className="lp-btn !min-h-10 !px-5 !text-[14px]" onClick={openView}>Open this view <ArrowUpRight size={15} aria-hidden /></button>
-            <span className="text-[12px] text-[#8b9099]">{auto ? 'Changes every few seconds' : 'Pick a view'}</span>
+            <span className="text-[12px] text-[#6b7079]">{auto ? 'Changes every few seconds' : 'Pick a view'}</span>
           </div>
         </Reveal>
         <div className="relative hidden md:block">
           <div className="lp-glass absolute bottom-0 right-0 w-[290px] rounded-2xl p-4">
-            <p className="text-[12px] font-semibold text-[#8b9099]">How you interact</p>
+            <p className="text-[12px] font-semibold text-[#6b7079]">How you interact</p>
             <ul className="mt-2 space-y-1.5 text-[13px] text-[#3c4047]">
               <li className="flex items-center gap-2"><Move3d size={14} aria-hidden /> Drag to turn, scroll to zoom</li>
               <li className="flex items-center gap-2"><MousePointerClick size={14} aria-hidden /> Click any part for details</li>
@@ -447,11 +474,11 @@ function Preview({ sref, openView }: { sref: RefObject<HTMLElement | null>; open
   );
 }
 
-function Feature({ n, src, icon: I, t, d, cta, onClick, delay }: { n: string; src: string; icon: typeof Layers; t: string; d: string; cta: string; onClick: () => void; delay: number }) {
+function Feature({ n, src, icon: I, t, d, cta, onClick, delay, className = '', wide = false }: { n: string; src: string; icon: typeof Layers; t: string; d: string; cta: string; onClick: () => void; delay: number; className?: string; wide?: boolean }) {
   return (
-    <Reveal delay={delay}>
-      <article className="lp-card group flex h-full flex-col overflow-hidden transition-transform duration-500 ease-[cubic-bezier(.22,1,.36,1)] hover:-translate-y-1">
-        <button onClick={onClick} aria-label={`${t}: ${cta}`} className="relative m-2 block aspect-[4/3] overflow-hidden rounded-[22px] bg-[#f5f5f7]">
+    <Reveal delay={delay} className={className}>
+      <article className="lp-bento group flex h-full flex-col overflow-hidden">
+        <button onClick={onClick} aria-label={`${t}: ${cta}`} className={`relative m-2 block overflow-hidden rounded-[18px] bg-[#f5f5f7] ${wide ? 'aspect-[16/10] md:flex-1 md:aspect-auto md:min-h-[300px]' : 'aspect-[16/10]'}`}>
           <Settle><img src={img(src)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-[1200ms] ease-[cubic-bezier(.22,1,.36,1)] group-hover:scale-[1.05]" /></Settle>
           <span className="lp-glass absolute left-3 top-3 rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-[0.12em] text-[#5d626b]">{n}</span>
         </button>
@@ -474,10 +501,14 @@ function Settle({ children }: { children: ReactNode }) {
   );
 }
 
-/** All 14 procedures, filterable; each card starts a guided practice run in the simulator. */
+/** All 14 procedures: search, group tabs, a drills-only switch; each card is a link (#practice/<id> or #drill/<id>). */
 function Library({ onPractise, onCase }: { onPractise: (id: TreatmentId, surprise?: boolean) => void; onCase: () => void }) {
-  const [g, setG] = useState('all');
-  const list = GROUPS.find((x) => x.id === g)!.ids;
+  const [g, setG] = useState('all'); const [q, setQ] = useState(''); const [drills, setDrills] = useState(false);
+  const ql = q.trim().toLowerCase();
+  const match = (id: TreatmentId) => (!drills || !!SURPRISE_FOR[id]) && (!ql || [PROCEDURES[id].name, PROCEDURES[id].summary, CONDITIONS[TREATMENT_FOR[id]].name, SURPRISE_FOR[id]?.name ?? '']
+    .join(' ').toLowerCase().includes(ql));
+  const list = GROUPS.find((x) => x.id === g)!.ids.filter(match);
+  const root = useContext(Root);
   return (
     <section id="procedures" className="bg-[#f4f5f7] px-5 py-24 md:px-8 md:py-32">
       <div className="mx-auto max-w-[1240px]">
@@ -485,45 +516,72 @@ function Library({ onPractise, onCase }: { onPractise: (id: TreatmentId, surpris
           <Reveal><p className="lp-eyebrow mb-4">Procedure library</p><H2><Count to={ALL.length} /> <Words text="procedures." /><br /><Words silver text="One beating heart." delay={0.15} /></H2></Reveal>
           <Reveal delay={0.08}><Lead>From a coronary stent to open-heart valve surgery. Each runs step by step with real instruments and live vital signs. Complication drills add an emergency that strikes even when you do everything right.</Lead></Reveal>
         </div>
-        <Reveal delay={0.1} className="mt-10 flex flex-wrap items-center gap-3">
-          <div role="tablist" aria-label="Procedure groups" className="flex flex-wrap gap-2">
-            {GROUPS.map((x) => (
-              <button key={x.id} role="tab" aria-selected={g === x.id} onClick={() => setG(x.id)}
-                className={`relative h-10 rounded-full px-4 text-[14px] font-medium transition-colors duration-300 ${g === x.id ? 'text-white' : 'bg-white text-[#3c4047] hover:bg-[#eceef1]'}`}>
-                {g === x.id && <motion.span layoutId="lp-tab" className="absolute inset-0 rounded-full bg-[#15171b]" transition={{ duration: 0.4, ease: EASE }} />}
-                <span className="relative">{x.t} <span className={g === x.id ? 'text-white/60' : 'text-[#8b9099]'}>{x.ids.length}</span></span>
-              </button>
-            ))}
-          </div>
+        <div className="mt-10 flex flex-wrap items-center gap-3">
+          <label className="relative flex h-11 min-w-[260px] flex-1 items-center sm:max-w-[360px]">
+            <Search size={16} aria-hidden className="pointer-events-none absolute left-4 text-[#5f636b]" />
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search procedures, conditions…" aria-label="Search procedures"
+              className="h-11 w-full rounded-full border border-[#dfe2e6] bg-white pl-10 pr-4 text-[14px] text-[#111111] placeholder:text-[#6b7079] focus:border-[#111111] focus:outline-none" />
+          </label>
+          <button role="switch" aria-checked={drills} onClick={() => setDrills(!drills)} className="flex h-11 items-center gap-2.5 whitespace-nowrap rounded-full border border-[#dfe2e6] bg-white px-4 text-[14px] font-medium text-[#3c4047]">
+            <span aria-hidden className={`relative h-[18px] w-[30px] rounded-full transition-colors duration-300 ${drills ? 'bg-[#111111]' : 'bg-[#d5d8dd]'}`}>
+              <span className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white shadow transition-[left] duration-300 ${drills ? 'left-[14px]' : 'left-[2px]'}`} />
+            </span>
+            Complication drills only
+          </button>
           <div className="flex-1" />
-          <More onClick={onCase}>Or start a patient case</More>
-        </Reveal>
-        <motion.div layout className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" initial="hide" whileInView="show" viewport={{ root: useContext(Root) ?? undefined, once: true, amount: 0.1 }}
+          <span className="whitespace-nowrap"><More onClick={onCase}>Or start a patient case</More></span>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <div role="tablist" aria-label="Procedure groups" className="flex flex-wrap gap-2">
+            {GROUPS.map((x) => {
+              const n = x.ids.filter(match).length;
+              return (
+                <button key={x.id} role="tab" aria-selected={g === x.id} onClick={() => setG(x.id)}
+                  className={`relative h-10 rounded-full px-4 text-[14px] font-medium transition-colors duration-300 ${g === x.id ? 'text-white' : 'bg-white text-[#3c4047] hover:bg-[#eceef1]'}`}>
+                  {g === x.id && <motion.span layoutId="lp-tab" className="absolute inset-0 rounded-full bg-[#111111]" transition={{ duration: 0.4, ease: EASE }} />}
+                  <span className="relative">{x.t} <span className={g === x.id ? 'text-white/70' : 'text-[#6b7079]'}>{n}</span></span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <p className="mt-4 text-[13px] text-[#5f636b]" aria-live="polite" data-testid="library-count">Showing {list.length} of {ALL.length} {ALL.length === 1 ? 'procedure' : 'procedures'}{drills ? ' with a complication drill' : ''}{ql ? ` matching “${q.trim()}”` : ''}</p>
+        <motion.div layout className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" initial="hide" whileInView="show" viewport={{ root: root ?? undefined, once: true, amount: 0.1 }}
           transition={{ staggerChildren: 0.05 }}>
           <AnimatePresence mode="popLayout" initial={false}>
             {list.map((id) => {
-              const p = PROCEDURES[id]; const drill = g === 'drills' ? SURPRISE_FOR[id] : undefined;
+              const p = PROCEDURES[id]; const drill = drills ? SURPRISE_FOR[id] : undefined;
               const tools = new Set(p.steps.map((s) => s.tool).filter(Boolean)).size;
+              const href = `#${drill ? 'drill' : 'practice'}/${id}`;
               return (
-                <motion.button layout key={(drill ? 'd-' : '') + id} onClick={() => onPractise(id, !!drill)} variants={{ hide: { opacity: 0, y: 24 }, show: { opacity: 1, y: 0 } }} exit={{ opacity: 0, scale: 0.97 }}
-                  transition={{ duration: 0.6, ease: EASE }} aria-label={drill ? `Drill: ${p.name}, ${drill.name.toLowerCase()}` : `Practise ${p.name}`}
-                  className="lp-card group flex flex-col p-6 text-left transition-shadow duration-500 hover:shadow-[0_1px_2px_rgba(16,18,22,.05),0_30px_60px_-30px_rgba(16,18,22,.3)]">
+                <motion.a layout key={(drill ? 'd-' : '') + id} href={href}
+                  onClick={(e) => { e.preventDefault(); try { history.replaceState(null, '', href); } catch { /* ignore */ } onPractise(id, !!drill); }}
+                  variants={{ hide: { opacity: 0, y: 24 }, show: { opacity: 1, y: 0 } }} exit={{ opacity: 0, scale: 0.97 }}
+                  transition={{ duration: 0.6, ease: EASE }} aria-label={drill ? `Drill: ${p.name}, ${drill.name.toLowerCase()}` : `Practice ${p.name}`}
+                  className="lp-bento group flex flex-col p-6 text-left">
                   <span className="flex items-center justify-between gap-3">
                     {drill
-                      ? <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fff1f0] px-2.5 py-1 text-[11px] font-semibold text-[#c4161c]"><span className="h-1.5 w-1.5 rounded-full bg-[#ff3b30]" aria-hidden />Emergency drill</span>
-                      : <span className="rounded-full bg-[#f1f2f4] px-2.5 py-1 text-[11px] font-semibold text-[#5d626b]">{CONDITIONS[TREATMENT_FOR[id]].name}</span>}
+                      ? <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fff1f0] px-2.5 py-1 text-[11px] font-semibold text-[#b0141a]"><span className="h-1.5 w-1.5 rounded-full bg-[#d70015]" aria-hidden />Emergency drill</span>
+                      : <span className="rounded-full bg-[#f1f2f4] px-2.5 py-1 text-[11px] font-semibold text-[#4a4f57]">{CONDITIONS[TREATMENT_FOR[id]].name}</span>}
                     <span className="lp-metal flex h-8 w-8 items-center justify-center rounded-full opacity-0 transition-all duration-500 group-hover:opacity-100"><ArrowUpRight size={15} aria-hidden /></span>
                   </span>
-                  <span className="mt-4 text-[19px] font-semibold tracking-[-0.01em]">{p.name}</span>
-                  <span className="mt-1.5 line-clamp-2 text-[14px] leading-snug text-[#5d626b]">{drill ? `${drill.name}. Recognise it from the monitor, then rescue the patient.` : p.summary}</span>
-                  <span className="mt-5 flex items-center gap-4 border-t border-[#eef0f2] pt-4 text-[12px] font-medium text-[#8b9099]">
-                    <span>{p.steps.length} steps</span><span>{tools} instruments</span><span className="ml-auto text-[#15171b]">{drill ? 'Start drill' : 'Practise'}</span>
+                  <span className="mt-4 text-[19px] font-semibold tracking-[-0.01em] text-[#111111]">{p.name}</span>
+                  <span className="mt-1.5 line-clamp-2 text-[14px] leading-snug text-[#5d626b]">{drill ? `${drill.name}. Recognize it from the monitor, then rescue the patient.` : p.summary}</span>
+                  <span className="mt-5 flex items-center gap-4 border-t border-[#eef0f2] pt-4 text-[12px] font-medium text-[#5f636b]">
+                    <span>{p.steps.length} {p.steps.length === 1 ? 'step' : 'steps'}</span><span>{tools} {tools === 1 ? 'instrument' : 'instruments'}</span>
+                    <span className="ml-auto text-[#111111]">{drill ? 'Start drill' : 'Practice'}</span>
                   </span>
-                </motion.button>
+                </motion.a>
               );
             })}
           </AnimatePresence>
         </motion.div>
+        {!list.length && (
+          <div className="mt-6 rounded-[20px] border border-dashed border-[#d5d8dd] p-8 text-center text-[15px] text-[#3c4047]">
+            No procedure matches{ql ? ` “${q.trim()}”` : ''}{drills ? ' with a complication drill' : ''}.
+            <button className="ml-2 font-semibold text-[#111111] underline-offset-4 hover:underline" onClick={() => { setQ(''); setDrills(false); setG('all'); }}>Show all</button>
+          </div>
+        )}
       </div>
     </section>
   );
@@ -540,12 +598,112 @@ function HowStep({ n, t, d, cta, onClick, delay }: { n: number; t: string; d: st
   );
 }
 
-function MiniCard({ icon: I, t, d, cta, onClick }: { icon: typeof Layers; t: string; d: string; cta: string; onClick: () => void }) {
+const RHYTHMS: [ConditionId, string][] = [['normal', 'Sinus'], ['af', 'AFib'], ['vf', 'VFib'], ['chb', 'Block']];
+
+/** Live heart rate with a pulse on every real beat (QRS from the engine), and rhythm previews on the live heart. */
+function LiveBadge({ hr }: { hr: number }) {
+  const cond = useApp((s) => s.cond); const reduce = useReducedMotion();
+  const icon = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (reduce) return;
+    let raf = 0, seen = -1;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      if (world.frames === seen) return; seen = world.frames; // only new simulation frames
+      if (engine.out.events.includes('qrs')) icon.current?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.28)' }, { transform: 'scale(1)' }], { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [reduce]);
+  const emergency = cond === 'vf';
   return (
-    <Reveal className="lp-card flex items-center gap-5 p-6">
-      <span className="lp-metal flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl"><I size={20} aria-hidden /></span>
-      <div className="min-w-0 flex-1"><p className="text-[17px] font-semibold">{t}</p><p className="text-[14px] text-[#5d626b]">{d}</p></div>
-      <button className="lp-btn-ghost !min-h-10 !px-4 !text-[13px]" onClick={onClick}>{cta}</button>
+    <div className="w-[230px]">
+      <div className="flex items-center gap-3">
+        <span ref={icon} className="inline-flex"><HeartPulse size={18} className={emergency ? 'text-[#d70015]' : 'text-[#111111]'} aria-hidden /></span>
+        <div><p className="text-[12px] font-medium text-[#5f636b]">Live heart</p>
+          <p className="text-[15px] font-semibold tabular-nums text-[#111111]" data-testid="live-rate">{hr > 0 ? `${hr} bpm` : 'No organized beat'} · {lc(CONDITIONS[cond].rhythm)}</p></div>
+      </div>
+      <div className="mt-2.5 flex gap-1" role="group" aria-label="Preview a rhythm on the live heart">
+        {RHYTHMS.map(([c, t]) => (
+          <button key={c} aria-pressed={cond === c} onClick={() => useApp.getState().setCond(c)}
+            className={`h-7 flex-1 rounded-full text-[12px] font-semibold transition-colors ${cond === c ? (c === 'vf' ? 'bg-[#d70015] text-white' : 'bg-[#111111] text-white') : 'bg-[#f1f2f4] text-[#3c4047] hover:bg-[#e6e8eb]'}`}>{t}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+const lc = (x: string) => x.charAt(0).toLowerCase() + x.slice(1);
+
+/**
+ * A still, muted picture of the heart until the live one is drawing. It stays (and the canvas stops drawing on this
+ * page) when frames come too slowly, with a button to show the live heart anyway.
+ */
+function HeroStill() {
+  const [state, setState] = useState<'wait' | 'live' | 'still'>(() => (world.sim && world.frames > 30 ? 'live' : 'wait'));
+  useEffect(() => {
+    if (state !== 'wait') return;
+    const t0 = performance.now(); let f0 = -1, tf = 0;
+    const id = window.setInterval(() => {
+      const now = performance.now();
+      if (!world.sim) { if (now - t0 > 12000) setState('still'); return; }
+      if (f0 < 0) { f0 = world.frames; tf = now; return; }
+      if (now - tf < 1500) return;
+      const fps = ((world.frames - f0) * 1000) / (now - tf);
+      if (fps < 12) { setState('still'); useApp.setState({ landingStill: true }); } else setState('live');
+    }, 250);
+    return () => window.clearInterval(id);
+  }, [state]);
+  const stillFlag = useApp((s) => s.landingStill);
+  useEffect(() => { if (state === 'still' && !stillFlag && world.sim) setState('live'); }, [stillFlag, state]);
+  const show = state !== 'live';
+  return (
+    <AnimatePresence>
+      {show && (
+        <motion.div key="still" aria-hidden={state === 'wait'} className={`pointer-events-none absolute inset-0 z-0 ${state === 'still' ? 'bg-[#f5f5f7]' : ''}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.8 }}>
+          <img src={img('heart')} alt={state === 'still' ? 'A still picture of the heart' : ''} width={640} height={640} decoding="async"
+            className="absolute left-1/2 top-[8vh] w-[min(62vw,420px)] -translate-x-1/2 opacity-60 [filter:grayscale(.25)] md:left-auto md:right-[10vw] md:top-[16vh] md:w-[min(34vw,520px)] md:translate-x-0" />
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+function BentoQuiz({ className = '' }: { className?: string }) {
+  return (
+    <Reveal className={className}>
+      <article className="lp-bento flex h-full flex-col p-6">
+        <span className="lp-metal flex h-11 w-11 items-center justify-center rounded-2xl"><BookOpenCheck size={19} aria-hidden /></span>
+        <p className="mt-4 text-[19px] font-semibold text-[#111111]">Quiz</p>
+        <p className="mt-1.5 text-[15px] leading-relaxed text-[#5d626b]">{QUESTIONS.length} questions on anatomy, blood flow, rhythms, conditions and instruments, each answer with its reason.</p>
+        <div className="mt-auto pt-5"><More onClick={() => { useApp.setState({ quiz: null }); useApp.getState().setSheet('quiz'); }}>Start a quiz</More></div>
+      </article>
+    </Reveal>
+  );
+}
+
+/** Progress from this browser (a small summary kept in localStorage; rebuilt once from IndexedDB if missing). */
+function BentoProgress({ className = '' }: { className?: string }) {
+  const [p, setP] = useState<ProgressSummary | null>(() => readProgress());
+  useEffect(() => {
+    if (p) return;
+    void listAttempts().then((l) => { const sum = summarise(l); writeProgress(sum); setP(sum); });
+  }, [p]);
+  const done = p ? Object.keys(p.best).length : 0;
+  return (
+    <Reveal className={className}>
+      <article className="lp-bento flex h-full flex-col p-6" data-testid="progress-card">
+        <span className="lp-metal flex h-11 w-11 items-center justify-center rounded-2xl"><LineChart size={19} aria-hidden /></span>
+        <p className="mt-4 text-[19px] font-semibold text-[#111111]">Progress</p>
+        {p && p.cases > 0 ? (
+          <dl className="mt-3 grid grid-cols-3 gap-3">
+            {([[p.cases, p.cases === 1 ? 'case' : 'cases'], [p.treated, 'treated'], [p.bestScore ?? '–', 'best score']] as const).map(([n, l]) => (
+              <div key={l}><dd className="text-[24px] font-semibold tabular-nums tracking-[-0.02em] text-[#111111]">{n}</dd><dt className="text-[12px] text-[#5f636b]">{l}</dt></div>
+            ))}
+          </dl>
+        ) : <p className="mt-1.5 text-[15px] leading-relaxed text-[#5d626b]">No cases yet. Every case and quiz is saved in this browser only, with CSV and JSON export.</p>}
+        {p && p.cases > 0 && <p className="mt-2 text-[13px] text-[#5f636b]">Procedures practiced: {done} of {ALL.length}{p.lastDate ? ` · last ${new Date(p.lastDate).toLocaleDateString()}` : ''}</p>}
+        <div className="mt-auto pt-5"><More onClick={() => useApp.getState().setSheet('progress')}>See progress</More></div>
+      </article>
     </Reveal>
   );
 }
@@ -573,18 +731,21 @@ function ClosingHeart() {
 }
 
 function Marquee({ items }: { items: string[] }) {
-  const row = [...items, ...items];
+  // two identical rows scroll as one strip; screen readers get the first as a list and skip the repeat
+  const row = (hidden: boolean) => (
+    <ul className="flex shrink-0 gap-3 pr-3" {...(hidden ? { 'aria-hidden': true } : { 'aria-label': `The ${items.length} instruments` })}>
+      {items.map((n) => <li key={n} className="whitespace-nowrap rounded-full border border-[#e4e6ea] bg-[#f7f8f9] px-5 py-2.5 text-[14px] font-medium text-[#3c4047]">{n}</li>)}
+    </ul>
+  );
   return (
-    <div className="group relative mt-16 overflow-hidden [mask-image:linear-gradient(90deg,transparent,#000_12%,#000_88%,transparent)]" aria-hidden>
-      <div className="flex w-max animate-[marquee_60s_linear_infinite] gap-3 group-hover:[animation-play-state:paused]">
-        {row.map((n, i) => <span key={i} className="whitespace-nowrap rounded-full border border-[#e4e6ea] bg-[#f7f8f9] px-5 py-2.5 text-[14px] font-medium text-[#3c4047]">{n}</span>)}
-      </div>
+    <div className="group relative mt-16 overflow-hidden [mask-image:linear-gradient(90deg,transparent,#000_12%,#000_88%,transparent)]">
+      <div className="flex w-max animate-[marquee_60s_linear_infinite] group-hover:[animation-play-state:paused]" data-testid="marquee">{row(false)}{row(true)}</div>
     </div>
   );
 }
 
 function CopyLink() {
-  const url = `${location.origin}${location.pathname}`;
+  const url = canonicalUrl();
   const [done, setDone] = useState(false);
   const copy = async () => {
     try { await navigator.clipboard.writeText(url); } catch {
