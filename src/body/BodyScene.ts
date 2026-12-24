@@ -100,7 +100,7 @@ function skinMaterial(shared: U): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { ...shared, uSel: { value: -1 } } as THREE.ShaderMaterial['uniforms'],
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: `attribute float aPart; uniform float uSel; varying vec3 vN, vV, vP; varying float vSel;
+    vertexShader: `attribute float aPart; uniform float uSel; varying vec3 vN, vV, vP; varying float vSel; varying float vDepth;
       // a sculpted, deeper face: offsets along the surface around the model's own landmarks (metres)
       float g2(vec2 d, vec2 r){ vec2 q = d / r; return exp(-dot(q, q)); }
       float faceDepth(vec3 p){
@@ -120,10 +120,17 @@ function skinMaterial(shared: U): THREE.ShaderMaterial {
         d -= 0.0026 * g2(vec2(ax - 0.022 - 0.35 * (1.551 - p.y), p.y - 1.5350), vec2(0.0035, 0.0170));   // deep folds from nose to mouth
         d -= 0.0014 * g2(vec2(ax - 0.026, p.y - 1.5110), vec2(0.0035, 0.0080));  // lines from the mouth corners
         d -= 0.0008 * g2(vec2(p.x, p.y - 1.5320), vec2(0.004, 0.0040));         // the groove above the lip
+        d += 0.0007 * g2(vec2(ax - 0.0045, p.y - 1.5315), vec2(0.0016, 0.0042)); // philtrum ridges
+        d += 0.0022 * g2(vec2(p.x, p.y - 1.5800), vec2(0.0045, 0.0200));        // a straight, defined nose bridge
+        d -= 0.0016 * g2(vec2(ax - 0.0145, p.y - 1.5505), vec2(0.0028, 0.0060)); // creases around the nostrils
+        d -= 0.0010 * g2(vec2(p.x, p.y - 1.5245), vec2(0.0200, 0.0011));        // the line between the lips
+        d += 0.0008 * g2(vec2(p.x, p.y - 1.5270), vec2(0.0170, 0.0022));        // upper lip edge
+        d -= 0.0024 * g2(vec2(ax - 0.044, p.y - 1.4965), vec2(0.020, 0.0030));   // a crisp line under the jaw
         return d * f;
       }
       void main(){
-        vec3 pos = position + normal * faceDepth(position);
+        float fd = faceDepth(position); vDepth = fd;
+        vec3 pos = position + normal * fd;
         // the surface turns with the new shape: tilt the normal by the offset's slope
         vec3 g = vec3(faceDepth(position + vec3(0.0005, 0.0, 0.0)), faceDepth(position + vec3(0.0, 0.0005, 0.0)), faceDepth(position + vec3(0.0, 0.0, 0.0005))) - faceDepth(position);
         g /= 0.0005; vec3 nn = normalize(normal - (g - dot(g, normal) * normal));
@@ -131,7 +138,7 @@ function skinMaterial(shared: U): THREE.ShaderMaterial {
         vSel = abs(aPart - uSel) < 0.5 ? 1.0 : 0.0; gl_Position = projectionMatrix * mv; }`,
     // the body: a see-through shell. The head: real, opaque skin (a face, not a skull), with soft studio light,
     // a light blush, lips and brows placed from the model's own landmarks (nose tip y 1.559 m, mouth 1.525 m).
-    fragmentShader: `uniform float uFade, uSee, uCapY, uHeadOnly, uHeadY; varying vec3 vN, vV, vP; varying float vSel;
+    fragmentShader: `uniform float uFade, uSee, uCapY, uHeadOnly, uHeadY; varying vec3 vN, vV, vP; varying float vSel; varying float vDepth;
       float blob(vec2 d, vec2 r){ vec2 q = d / r; return exp(-dot(q, q)); }
       float sideWin(vec3 p){ float c = 0.056 + 0.06 * (1.62 - p.y); return step(c, p.x) * step(p.x, c + 0.014) * step(1.51, p.y) * step(p.y, 1.62) * step(0.0, p.z); }
       void main(){ if (uSee > 0.5 && vP.y > uCapY) discard;
@@ -163,8 +170,9 @@ function skinMaterial(shared: U): THREE.ShaderMaterial {
         skin *= 1.0 - 0.34 * lines * front;
         skin *= 1.0 - 0.28 * blob(vec2(ax - 0.036, vP.y - 1.597), vec2(0.026, 0.017)) * front;          // eye sockets
         skin *= 1.0 - 0.18 * smoothstep(0.0, -0.7, n.y);                                                  // under the nose, chin and jaw
-        vec3 face = skin * (0.22 + 0.92 * w) + vec3(0.30, 0.06, 0.04) * (1.0 - w) * w * 0.9;   // warm light scattered at the shadow edge
-        face += vec3(0.16) * pow(max(dot(n, H), 0.0), 28.0) + vec3(0.10, 0.07, 0.06) * fr;      // soft sheen, rim
+        skin *= clamp(1.0 + 32.0 * vDepth, 0.72, 1.14);   // hollows darker, ridges catch the light
+        vec3 face = skin * (0.12 + 1.02 * w) + vec3(0.30, 0.06, 0.04) * (1.0 - w) * w * 0.9;   // warm light scattered at the shadow edge
+        face += vec3(0.20) * pow(max(dot(n, H), 0.0), 34.0) + vec3(0.14, 0.11, 0.10) * fr;      // sheen on the ridges, rim
         // the inside of the skin, seen through the model's openings: dark in the mouth, skin-toned under the nose and
         // around the eyes so the openings read as closed
         if (!gl_FrontFacing) face = mix(skin * vec3(0.32, 0.16, 0.14) * (0.4 + 0.6 * w), skin * 0.78,
