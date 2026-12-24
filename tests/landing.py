@@ -1,7 +1,7 @@
 # Landing page: the live heart lifted out in the opening, the live preview views, the procedure library,
 # the top bar, and every button that leads into the simulator or opens a sheet. Mouse only.
 # Usage: python3 tests/landing.py   (needs `npx vite preview --port 4173`)
-import asyncio, json
+import asyncio, json, re
 from playwright.async_api import async_playwright
 
 URL = 'http://localhost:4173/'
@@ -28,9 +28,11 @@ async def main():
         async def home():
             await pg.get_by_role('button', name='CARDIOVERSE home').click(); await pg.wait_for_timeout(4000)
             return await ev(f"{ST}.screen === 'start' && document.getElementById('landing').scrollTop === 0 && window.__sim.world.transition > 0.95")
+        TABS = ['Anatomy', 'Blood flow', 'Structure', 'Electrical system']
         async def to_step(i):
-            await ev(f"(() => {{ const el = document.getElementById('landing'), pv = document.getElementById('simulation'); el.scrollTo(0, el.scrollTop + pv.getBoundingClientRect().top + (pv.offsetHeight - el.clientHeight) * {(i + 0.5) / 4}); }})()")
-            await pg.wait_for_timeout(1500)
+            await ev("(() => { const el = document.getElementById('landing'), pv = document.getElementById('simulation'); el.scrollTo(0, el.scrollTop + pv.getBoundingClientRect().top - 56); })()")
+            await pg.wait_for_timeout(700)
+            await L.get_by_role('tab', name=re.compile('^' + TABS[i])).click(); await pg.wait_for_timeout(1500)
 
         res['hero_heart_lifted'] = await ev(f"{ST}.screen === 'start' && window.__sim.world.transition > 0.95")
 
@@ -40,6 +42,8 @@ async def main():
         for i, w in enumerate(want):
             await to_step(i); ok = ok and await ev(f"(() => {{ const v = {ST}.view; return !!({w}); }})()")
         res['preview_views'] = ok
+        # the section scrolls like any other: nothing pins it
+        res['preview_not_pinned'] = await ev("document.getElementById('simulation').offsetHeight <= innerHeight * 1.2")
         await ev("document.getElementById('landing').scrollTo(0, 0)"); await pg.wait_for_timeout(1200)
         res['views_clean_in_hero'] = await ev(f"(() => {{ const v = {ST}.view; return !v.labels && !v.xray && !v.explode && !v.elec; }})()")
 
