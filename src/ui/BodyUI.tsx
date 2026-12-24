@@ -11,8 +11,8 @@ import { GLASS } from './style';
 type Preset = { id: string; label: string; on: LayerKey[]; see?: boolean };
 const ALL: LayerKey[] = ['skin', 'muscles', 'skeleton', 'organs', 'brain', 'arteries', 'veins', 'flow', 'heart'];
 const PRESETS: Preset[] = [
+  { id: 'full', label: 'Muscles', on: ['skin', 'muscles', 'skeleton', 'organs', 'brain', 'arteries', 'veins', 'flow', 'heart'] },
   { id: 'all', label: 'All systems', on: ['skin', 'muscles', 'skeleton', 'organs', 'brain', 'arteries', 'veins', 'flow', 'heart'], see: true },
-  { id: 'full', label: 'Muscles', on: ['muscles', 'skeleton', 'organs', 'brain', 'arteries', 'veins', 'flow', 'heart'] },
   { id: 'skin', label: 'Skin', on: ['skin', 'skeleton', 'organs', 'brain', 'arteries', 'veins', 'flow', 'heart'] },
   { id: 'skeleton', label: 'Skeleton', on: ['skeleton'] },
   { id: 'organs', label: 'Organs', on: ['organs', 'brain', 'heart', 'skeleton'] },

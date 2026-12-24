@@ -337,7 +337,7 @@ export const useApp = create<AppState>((set, get) => ({
   msg: { t: 'The body', b: 'Drag to turn, scroll to zoom. Click any muscle, bone, organ or vessel for details. Pick what to show along the top, or click the heart to open it.' },
   sheet: null, quality: savedQuality(), xr: false, quiz: null, guide: null, toolCard: null,
   openToolCard: (id) => { useApp.setState({ toolCard: id }); useApp.getState().setSheet('tools'); },
-  space: 'body', layers: { ...DEFAULT_LAYERS }, seeThrough: true, pick: null,
+  space: 'body', layers: { ...DEFAULT_LAYERS }, seeThrough: false, pick: null,
 
   go: (screen) => set({ screen, ...(screen === 'start' ? {} : { toast: null, landingCovered: false }) }),
   toast: null, landingCovered: false, landingStill: false, landingSection: 'top',
