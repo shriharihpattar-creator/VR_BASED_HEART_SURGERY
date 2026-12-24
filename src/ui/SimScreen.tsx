@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { Pause, Play, RotateCcw, Minus, Plus, Volume2, VolumeX, LocateFixed, HeartPulse, PersonStanding, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { Pause, Play, RotateCcw, Minus, Plus, Volume2, VolumeX, LocateFixed, HeartPulse, ChevronLeft, ChevronRight, X, ScanLine, Slice, SquareDashed, Boxes, Zap, Droplets, Tags, Route, User, BicepsFlexed, Bone, Activity, Brain, CircleDot, Heart, Stethoscope, BookOpenCheck, ChartLine, Waypoints, ClipboardCheck, Syringe, Lightbulb, FileText, LogOut, Scissors, Cable, ArrowLeft } from 'lucide-react';
 import { SCENES } from '../data/scenes';
 import { SearchBox } from './SearchBox';
 import { LAYER_LABELS } from '../body/BodyScene';
@@ -7,48 +7,96 @@ import { PartCard } from './PartCard';
 import { useApp, type ViewKey } from '../app/store';
 import { bus } from '../app/bus';
 import { CONDITIONS, DIAGNOSES, TREATMENTS, type ConditionId } from '../engine/conditions';
-import { PROCEDURES } from '../procedures/defs';
+import { OPEN_SURGERY, PROCEDURES } from '../procedures/defs';
 import { Monitor } from './Monitor';
 import type { SliceId } from '../heart/HeartSim';
 import { ProcRail, ToolTray, ImagingCards, StrokeBanner, NewCaseSheet, Debrief } from './ProcUI';
 
-const VIEWS: [ViewKey, string, string][] = [['xray', 'X-ray', 'X'], ['slice', 'Slice', 'C'], ['cut', 'Cutaway', 'V'], ['explode', 'Exploded', 'U'], ['elec', 'Electrical', 'E'], ['flow', 'Blood flow', 'B'], ['labels', 'Labels', 'L']];
+type Icon = typeof ScanLine;
+const VIEWS: [ViewKey, string, string, Icon][] = [['xray', 'X-ray', 'X', ScanLine], ['slice', 'Slice', 'C', Slice], ['cut', 'Cutaway', 'V', SquareDashed], ['explode', 'Exploded', 'U', Boxes],
+  ['elec', 'Electrical', 'E', Zap], ['flow', 'Blood flow', 'B', Droplets], ['labels', 'Labels', 'L', Tags]];
 const SLICES: [SliceId, string][] = [['free', 'Free'], ['a4c', 'Four-chamber'], ['plax', 'Long axis'], ['saxMid', 'Short axis'], ['saxAv', 'Valve level']];
-const STOPS: [string, string, string][] = [['RA', 'Right atrium', '1'], ['RV', 'Right ventricle', '2'], ['LA', 'Left atrium', '3'], ['LV', 'Left ventricle', '4']];
+const STOPS: [string, string, string, string][] = [['RA', 'Right atrium', 'RA', '1'], ['RV', 'Right ventricle', 'RV', '2'], ['LA', 'Left atrium', 'LA', '3'], ['LV', 'Left ventricle', 'LV', '4']];
+const LAYER_ICONS: Partial<Record<string, Icon>> = { skin: User, muscles: BicepsFlexed, skeleton: Bone, organs: Activity, brain: Brain, arteries: CircleDot, veins: CircleDot, flow: Droplets, heart: Heart };
+const GROUP_OF = (id: string) => (OPEN_SURGERY.has(id) ? 'Open-heart surgery' : ['cardioversion', 'defib', 'drain'].includes(id) ? 'Rhythm and emergency' : 'Catheter');
 
-function Chip({ on, label, k, onClick }: { on?: boolean; label: string; k?: string; onClick: () => void }) {
+/** A small keyboard hint. */
+const Key = ({ k }: { k: string }) =>
+  <span aria-hidden className="ml-auto shrink-0 rounded-[5px] border border-[#dfe2e6] bg-white px-1.5 text-[10.5px] font-semibold leading-[16px] text-[#8b9099]">{k}</span>;
+
+/** A tool button in the side panel: icon, name and key, all the same size, in a two-column grid. */
+function Tile({ icon: I, label, k, on, onClick, wide, dot }: { icon?: Icon; label: string; k?: string; on?: boolean; onClick: () => void; wide?: boolean; dot?: string }) {
   return (
-    <button className="chip" aria-pressed={!!on} onClick={onClick}>
-      {label}{k && <span className="kbd" aria-hidden>{k}</span>}
+    <button aria-pressed={on === undefined ? undefined : !!on} onClick={onClick}
+      className={`flex h-10 min-w-0 items-center gap-2 rounded-[11px] border px-2.5 text-left text-[13px] font-medium transition-colors duration-200 ${wide ? 'col-span-2' : ''}
+        ${on ? 'border-[#15171b] bg-white font-semibold text-[#15171b] shadow-[0_1px_2px_rgba(16,18,22,.08)]' : 'border-[#eceef1] bg-[#fafafb] text-[#5d626b] hover:border-[#d5d9de] hover:bg-white hover:text-[#15171b]'}`}>
+      {dot ? <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full transition-opacity ${on ? '' : 'opacity-40'}`} style={{ background: dot }} /> : I && <I size={15} strokeWidth={on ? 2.2 : 1.8} aria-hidden className={`shrink-0 ${on ? 'text-[#15171b]' : 'text-[#8b9099]'}`} />}
+      <span className="truncate">{label}</span>
+      {k && <Key k={k} />}
     </button>
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+/** A full-width row in a list (scenes, procedures). */
+function Row({ icon: I, label, on, onClick, hint }: { icon: Icon; label: string; on?: boolean; onClick: () => void; hint?: string }) {
   return (
-    <section className="mb-5">
-      <h2 className="mb-2 text-[12px] font-semibold text-ink-2">{title}</h2>
-      <div className="flex flex-wrap gap-2">{children}</div>
+    <button aria-pressed={on === undefined ? undefined : !!on} onClick={onClick} title={hint}
+      className={`group flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] transition-colors duration-200 ${on ? 'bg-[#15171b] font-medium text-white' : 'text-[#2b2e33] hover:bg-[#f1f2f4]'}`}>
+      <I size={15} strokeWidth={1.9} aria-hidden className={`shrink-0 ${on ? 'text-white' : 'text-[#8b9099] group-hover:text-[#5d626b]'}`} />
+      <span className="truncate">{label}</span>
+      <ChevronRight size={14} aria-hidden className={`ml-auto shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 ${on ? 'text-white/70' : 'text-[#c3c7cd]'}`} />
+    </button>
+  );
+}
+
+/** A titled group in the side panel. `grid` lays its children out two to a row. */
+function Section({ title, children, grid = true, aside }: { title: string; children: React.ReactNode; grid?: boolean; aside?: React.ReactNode }) {
+  return (
+    <section className="border-t border-[#eef0f2] py-4 first:border-t-0 first:pt-0">
+      <h2 className="mb-2.5 flex items-center text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8b9099]">{title}<span className="ml-auto normal-case tracking-normal">{aside}</span></h2>
+      <div className={grid ? 'grid grid-cols-2 gap-1.5' : 'space-y-0.5'}>{children}</div>
     </section>
+  );
+}
+
+const PANEL = 'pointer-events-auto absolute bottom-24 left-4 top-16 z-20 flex w-[332px] flex-col overflow-hidden rounded-[22px] border border-[#e9ebee] bg-white/95 shadow-[0_1px_2px_rgba(16,18,22,.05),0_24px_48px_-28px_rgba(16,18,22,.28)]';
+
+/** The panel's header: where you are, and the way back. */
+function PanelHead({ title, sub, back }: { title: string; sub: string; back?: { label: string; onClick: () => void } }) {
+  return (
+    <div className="border-b border-[#eef0f2] px-4 pb-3 pt-4">
+      {back && (
+        <button className="mb-2 inline-flex items-center gap-1.5 text-[12px] font-medium text-[#5d626b] transition-colors hover:text-[#15171b]" onClick={back.onClick}>
+          <ArrowLeft size={13} aria-hidden /> {back.label}
+        </button>
+      )}
+      <p className="text-[17px] font-semibold tracking-[-0.01em] text-[#15171b]">{title}</p>
+      <p className="text-[12px] text-[#8b9099]">{sub}</p>
+    </div>
   );
 }
 
 function BodyRail() {
   const s = useApp();
   return (
-    <aside className="glass pointer-events-auto absolute bottom-24 left-4 top-16 z-20 w-[300px] overflow-y-auto rounded-card p-5 shadow-card" aria-label="Body controls">
-      <SearchBox />
-      <Section title="Layers">{LAYER_LABELS.map(([k, l]) => <Chip key={k} on={s.layers[k]} label={l} onClick={() => s.toggleLayer(k)} />)}</Section>
-      <section className="mb-5">
-        <h2 className="mb-2 text-[12px] font-semibold text-ink-2">Heart</h2>
-        <button className="pill pill-primary inline-flex items-center gap-2" onClick={() => s.setSpace('heart')}><HeartPulse size={16} aria-hidden /> Open the heart</button>
-      </section>
-      <section className="text-[13px] leading-relaxed text-ink-2">
-        <h2 className="mb-2 text-[12px] font-semibold text-ink-2">Blood flow</h2>
-        <p className="flex items-center gap-2"><span className="inline-block h-2.5 w-2.5 rounded-full bg-[#d0242a]" /> Oxygen-rich blood (arteries, pulmonary veins)</p>
-        <p className="mt-1 flex items-center gap-2"><span className="inline-block h-2.5 w-2.5 rounded-full bg-[#2f5fd6]" /> Low-oxygen blood (veins, pulmonary arteries)</p>
-        <p className="mt-2">The bright wave running out along the arteries is the pulse from each heartbeat. Click any part to see what it is and how it works.</p>
-      </section>
+    <aside className={PANEL} aria-label="Body controls">
+      <PanelHead title="Human body" sub="Z-Anatomy model · click any part" />
+      <div className="flex-1 overflow-y-auto px-4 pb-4 pt-3">
+        <div className="mb-3"><SearchBox /></div>
+        <Section title="Layers">
+          {LAYER_LABELS.map(([k, l]) => <Tile key={k} icon={LAYER_ICONS[k]} dot={k === 'arteries' ? '#d0242a' : k === 'veins' ? '#2f5fd6' : undefined} label={l} on={s.layers[k]} onClick={() => s.toggleLayer(k)} />)}
+        </Section>
+        <Section title="Heart" grid={false}>
+          <button className="pill pill-primary w-full" onClick={() => s.setSpace('heart')}><HeartPulse size={16} aria-hidden /> Open the heart</button>
+        </Section>
+        <Section title="Blood flow" grid={false}>
+          <div className="space-y-1.5 text-[12.5px] leading-relaxed text-[#5d626b]">
+            <p className="flex items-center gap-2"><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#d0242a]" /> Oxygen-rich blood (arteries, pulmonary veins)</p>
+            <p className="flex items-center gap-2"><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#2f5fd6]" /> Low-oxygen blood (veins, pulmonary arteries)</p>
+            <p className="pt-1">The bright wave running out along the arteries is the pulse from each heartbeat.</p>
+          </div>
+        </Section>
+      </div>
     </aside>
   );
 }
@@ -57,60 +105,75 @@ function BodyRail() {
 function SlicePanel() {
   const s = useApp();
   return (
-    <section className="mb-5 rounded-[14px] p-3" style={{ background: 'rgba(0,0,0,0.035)' }} aria-label="Slice">
-      <h2 className="mb-2 text-[12px] font-semibold text-ink-2">Slice: echo views</h2>
-      <div className="flex flex-wrap gap-1.5">{SLICES.map(([id, l]) => <Chip key={id} on={s.sliceView === id} label={l} onClick={() => s.setSliceView(id)} />)}</div>
-      <label className="mt-3 block text-[12px] text-ink-2">
-        <span className="flex justify-between"><span>Cut position</span><span className="font-semibold tabular-nums text-ink">{s.sliceMm > 0 ? '+' : ''}{s.sliceMm} mm</span></span>
-        <input type="range" min={-40} max={40} step={1} value={s.sliceMm} onChange={(e) => s.setSliceMm(+e.target.value)} className="mt-1 w-full accent-[#0071e3]" aria-label="Cut position in millimetres" />
+    <div className="col-span-2 mt-1 rounded-[14px] border border-[#eceef1] bg-[#f7f8f9] p-3" aria-label="Slice">
+      <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8b9099]">Echo views</p>
+      <div className="flex flex-wrap gap-1.5">{SLICES.map(([id, l]) => (
+        <button key={id} aria-pressed={s.sliceView === id} onClick={() => s.setSliceView(id)}
+          className={`h-8 rounded-[9px] px-2.5 text-[12.5px] font-medium transition-colors ${s.sliceView === id ? 'bg-[#15171b] text-white' : 'bg-white text-[#2b2e33] ring-1 ring-[#e6e8eb] hover:ring-[#cdd1d7]'}`}>{l}</button>
+      ))}</div>
+      <label className="mt-3 block text-[12px] text-[#5d626b]">
+        <span className="flex justify-between"><span>Cut position</span><span className="font-semibold tabular-nums text-[#15171b]">{s.sliceMm > 0 ? '+' : ''}{s.sliceMm} mm</span></span>
+        <input type="range" min={-40} max={40} step={1} value={s.sliceMm} onChange={(e) => s.setSliceMm(+e.target.value)} className="mt-1 w-full accent-[#15171b]" aria-label="Cut position in millimetres" />
       </label>
-      <p className="mt-1 text-[11.5px] text-ink-2">{s.sliceView === 'free' ? 'W and S move the cut; A, D, Q and E turn it.' : 'W and S move the cut. The heart turns so you look straight at it.'}</p>
-    </section>
+      <p className="mt-1 text-[11.5px] text-[#8b9099]">{s.sliceView === 'free' ? 'W and S move the cut; A, D, Q and E turn it.' : 'W and S move the cut. The heart turns so you look straight at it.'}</p>
+    </div>
   );
 }
 
 function Rail() {
   const s = useApp();
-  const insideChips = (
-    <Section title="Go inside">
-      {STOPS.map(([id, l, k]) => <Chip key={id} on={s.inside === id} label={l} k={k} onClick={() => bus.emit({ type: 'inside', id })} />)}
-      <Chip on={s.tour} label="Blood tour" k="T" onClick={() => { if (s.tour) bus.emit({ type: 'outside' }); else { useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); } }} />
-      {s.inside && <Chip label="Back outside" k="O" onClick={() => bus.emit({ type: 'outside' })} />}
-    </Section>
-  );
+  const explore = s.mode === 'explore';
+  const groups = ['Catheter', 'Open-heart surgery', 'Rhythm and emergency'];
   return (
-    <aside className="glass pointer-events-auto absolute bottom-24 left-4 top-16 z-20 w-[300px] overflow-y-auto rounded-card p-5 shadow-card" aria-label="Controls">
-      <button className="mb-4 inline-flex items-center gap-2 text-[15px] font-semibold text-accent hover:underline" onClick={() => s.setSpace('body')}><PersonStanding size={16} aria-hidden /> Back to the body</button>
-      {s.mode === 'explore' && <SearchBox />}
-      {s.mode === 'explore' && <Section title="Guided scenes">{SCENES.map((sc) => <Chip key={sc.id} on={s.scene?.id === sc.id} label={sc.title} onClick={() => (s.scene?.id === sc.id ? s.endScene() : s.startScene(sc.id))} />)}</Section>}
-      <Section title="View">{VIEWS.map(([k, l, key]) => <Chip key={k} on={s.view[k]} label={l} k={key} onClick={() => s.toggleView(k)} />)}</Section>
-      {s.view.slice && !s.proc && !s.inside && <SlicePanel />}
-      {insideChips}
-      {s.mode === 'explore' ? (
-        <>
-          <Section title="Condition">
-            {(Object.keys(CONDITIONS) as ConditionId[]).map((c) => <Chip key={c} on={s.cond === c} label={CONDITIONS[c].short} onClick={() => s.setCond(c)} />)}
+    <aside className={PANEL} aria-label="Controls">
+      <PanelHead title={explore ? 'The heart' : 'Training case'} sub={explore ? 'Live, beating · click any part' : s.cs ? (s.cs.tm === 'learn' ? 'Learn mode' : s.cs.tm === 'practice' ? 'Practice mode' : 'Exam mode') : ''}
+        back={{ label: 'Back to the body', onClick: () => s.setSpace('body') }} />
+      <div className="flex-1 overflow-y-auto px-4 pb-4 pt-3">
+        {explore && <div className="mb-3"><SearchBox /></div>}
+
+        {!explore && s.cs && (
+          <Section title={s.cs.stage === 'diag' ? 'Your diagnosis' : s.cs.stage === 'treat' ? 'Choose the treatment' : 'Case'} grid={false}>
+            {s.cs.stage === 'explore' && <Row icon={ClipboardCheck} label="Diagnose" onClick={s.openDiagnosis} hint="D" />}
+            {s.cs.stage === 'diag' && DIAGNOSES.map(([id, l]) => <Row key={id} icon={Stethoscope} label={l} onClick={() => s.diagnose(id)} />)}
+            {s.cs.stage === 'treat' && TREATMENTS.map(([id, l]) => <Row key={id} icon={Syringe} label={l} onClick={() => s.treat(id)} />)}
+            {s.cs.stage !== 'done' && s.cs.tm !== 'exam' && <Row icon={Lightbulb} label={s.cs.tm === 'learn' ? 'Hint' : 'Hint (−8)'} onClick={s.hint} hint="H" />}
+            {s.cs.stage === 'done' && <Row icon={FileText} label="Debrief" onClick={() => s.setSheet('debrief')} />}
+            <Row icon={Stethoscope} label="New case" onClick={() => s.setSheet('newcase')} hint="N" />
+            <Row icon={LogOut} label="Exit training" onClick={s.exitCase} />
           </Section>
-          <Section title="Training">
-            <Chip label="Start a case" k="N" onClick={() => s.setSheet('newcase')} />
-            <Chip label="Quiz" k="K" onClick={() => { useApp.setState({ quiz: null }); s.setSheet('quiz'); }} />
-            <Chip label="Progress" k="P" onClick={() => s.setSheet('progress')} />
-          </Section>
-          <Section title="Practise a procedure">
-            {TREATMENTS.map(([id]) => <Chip key={id} label={PROCEDURES[id].name} onClick={() => s.practise(id)} />)}
-          </Section>
-        </>
-      ) : s.cs && (
-        <Section title={s.cs.stage === 'diag' ? 'Your diagnosis' : s.cs.stage === 'treat' ? 'Choose the treatment' : `Training case · ${s.cs.tm === 'learn' ? 'Learn' : s.cs.tm === 'practice' ? 'Practice' : 'Exam'}`}>
-          {s.cs.stage === 'explore' && <Chip label="Diagnose" k="D" onClick={s.openDiagnosis} />}
-          {s.cs.stage === 'diag' && DIAGNOSES.map(([id, l]) => <Chip key={id} label={l} onClick={() => s.diagnose(id)} />)}
-          {s.cs.stage === 'treat' && TREATMENTS.map(([id, l]) => <Chip key={id} label={l} onClick={() => s.treat(id)} />)}
-          {s.cs.stage !== 'done' && s.cs.tm !== 'exam' && <Chip label={s.cs.tm === 'learn' ? 'Hint' : 'Hint (−8)'} k="H" onClick={s.hint} />}
-          {s.cs.stage === 'done' && <Chip label="Debrief" onClick={() => s.setSheet('debrief')} />}
-          <Chip label="New case" k="N" onClick={() => s.setSheet('newcase')} />
-          <Chip label="Exit training" onClick={s.exitCase} />
+        )}
+
+        <Section title="View">
+          {VIEWS.map(([k, l, key, I]) => <Tile key={k} icon={I} label={l} k={key} on={s.view[k]} onClick={() => s.toggleView(k)} />)}
+          {s.view.slice && !s.proc && !s.inside && <SlicePanel />}
         </Section>
-      )}
+
+        <Section title="Go inside" aside={s.inside ? <button className="text-[11.5px] font-medium text-[#15171b] hover:underline" onClick={() => bus.emit({ type: 'outside' })}>Back outside</button> : null}>
+          {STOPS.map(([id, l, , k]) => <Tile key={id} label={l} k={k} on={s.inside === id} onClick={() => bus.emit({ type: 'inside', id })} />)}
+          <Tile wide icon={Route} label="Blood tour" k="T" on={s.tour} onClick={() => { if (s.tour) bus.emit({ type: 'outside' }); else { useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); } }} />
+        </Section>
+
+        {explore && (
+          <>
+            <Section title="Guided scenes" grid={false}>
+              {SCENES.map((sc) => <Row key={sc.id} icon={Waypoints} label={sc.title} on={s.scene?.id === sc.id} onClick={() => (s.scene?.id === sc.id ? s.endScene() : s.startScene(sc.id))} />)}
+            </Section>
+            <Section title="Condition" aside={<span className="text-[11.5px] text-[#8b9099]">{CONDITIONS[s.cond].short}</span>}>
+              {(Object.keys(CONDITIONS) as ConditionId[]).map((c) => <Tile key={c} label={CONDITIONS[c].short} on={s.cond === c} onClick={() => s.setCond(c)} />)}
+            </Section>
+            <Section title="Training">
+              <Tile wide icon={Stethoscope} label="Start a patient case" k="N" onClick={() => s.setSheet('newcase')} />
+              <Tile icon={BookOpenCheck} label="Quiz" k="K" onClick={() => { useApp.setState({ quiz: null }); s.setSheet('quiz'); }} />
+              <Tile icon={ChartLine} label="Progress" k="P" onClick={() => s.setSheet('progress')} />
+            </Section>
+            {groups.map((g) => (
+              <Section key={g} title={g === 'Catheter' ? 'Practise · catheter' : g === 'Open-heart surgery' ? 'Practise · open-heart' : 'Practise · rhythm and emergency'} grid={false}>
+                {TREATMENTS.filter(([id]) => GROUP_OF(id) === g).map(([id]) => <Row key={id} icon={g === 'Open-heart surgery' ? Scissors : g === 'Catheter' ? Cable : Zap} label={PROCEDURES[id].name} onClick={() => s.practise(id)} />)}
+              </Section>
+            ))}
+          </>
+        )}
+      </div>
     </aside>
   );
 }
@@ -119,19 +182,26 @@ function PlaybackBar() {
   const s = useApp();
   const seg = (v: 0.25 | 1 | 2, l: string) => (
     <button key={v} onClick={() => s.setSpeed(v)} aria-pressed={s.speed === v}
-      className={`h-8 rounded-pill px-3 text-[14px] font-semibold transition-colors duration-300 ${s.speed === v ? 'bg-surface text-ink shadow-card' : 'text-ink-2 hover:text-ink'}`}>{l}</button>
+      className={`h-7 rounded-[8px] px-2.5 text-[12.5px] font-semibold transition-colors duration-200 ${s.speed === v ? 'bg-white text-[#15171b] shadow-[0_1px_2px_rgba(16,18,22,.12)]' : 'text-[#5d626b] hover:text-[#15171b]'}`}>{l}</button>
   );
-  const icon = 'flex h-10 w-10 items-center justify-center rounded-full hover:bg-raised transition-colors duration-300';
+  const icon = 'flex h-9 w-9 items-center justify-center rounded-[10px] text-[#2b2e33] transition-colors duration-200 hover:bg-[#f1f2f4]';
+  const sep = <span aria-hidden className="mx-1 h-6 w-px bg-[#e6e8eb]" />;
   return (
-    <div className="glass pointer-events-auto absolute bottom-6 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-pill px-3 py-2 shadow-card" role="toolbar" aria-label="Heartbeat controls">
-      <button className={icon} onClick={s.togglePause} aria-label={s.paused ? 'Play' : 'Pause'}>{s.paused ? <Play size={18} /> : <Pause size={18} />}</button>
-      <button className={icon} onClick={s.restart} aria-label="Restart the beat"><RotateCcw size={18} /></button>
-      <div className="mx-1 flex rounded-pill bg-raised p-1" role="group" aria-label="Speed">{seg(0.25, '0.25×')}{seg(1, '1×')}{seg(2, '2×')}</div>
-      <button className={icon} onClick={() => s.setHr(-6)} aria-label="Lower the base heart rate"><Minus size={18} /></button>
-      <span className="w-[96px] text-center text-[14px] font-semibold tabular-nums" title="Base (sinus) heart rate you set. The monitor shows the measured rate, which a disease can change.">Set {s.hr} bpm</span>
-      <button className={icon} onClick={() => s.setHr(6)} aria-label="Raise the base heart rate"><Plus size={18} /></button>
-      <button className={icon} onClick={s.toggleSound} aria-pressed={s.sound} aria-label={s.sound ? 'Sound off' : 'Sound on'}>{s.sound ? <Volume2 size={18} /> : <VolumeX size={18} />}</button>
-      <button className={icon} onClick={() => bus.emit({ type: 'resetView' })} aria-label="Reset view"><LocateFixed size={18} /></button>
+    <div className="pointer-events-auto absolute bottom-6 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-[16px] border border-[#e9ebee] bg-white/95 px-2 py-1.5 shadow-[0_1px_2px_rgba(16,18,22,.05),0_18px_40px_-24px_rgba(16,18,22,.3)]" role="toolbar" aria-label="Heartbeat controls">
+      <button className={icon} onClick={s.togglePause} aria-label={s.paused ? 'Play' : 'Pause'}>{s.paused ? <Play size={17} /> : <Pause size={17} />}</button>
+      <button className={icon} onClick={s.restart} aria-label="Restart the beat"><RotateCcw size={17} /></button>
+      {sep}
+      <div className="flex rounded-[10px] bg-[#f1f2f4] p-1" role="group" aria-label="Speed">{seg(0.25, '0.25×')}{seg(1, '1×')}{seg(2, '2×')}</div>
+      {sep}
+      <button className={icon} onClick={() => s.setHr(-6)} aria-label="Lower the base heart rate"><Minus size={17} /></button>
+      <span className="w-[76px] text-center leading-tight" title="Base (sinus) heart rate you set. The monitor shows the measured rate, which a disease can change.">
+        <span className="block text-[15px] font-semibold tabular-nums text-[#15171b]">{s.hr}</span>
+        <span className="block text-[10.5px] font-medium uppercase tracking-[0.1em] text-[#8b9099]">bpm set</span>
+      </span>
+      <button className={icon} onClick={() => s.setHr(6)} aria-label="Raise the base heart rate"><Plus size={17} /></button>
+      {sep}
+      <button className={icon} onClick={s.toggleSound} aria-pressed={s.sound} aria-label={s.sound ? 'Sound off' : 'Sound on'}>{s.sound ? <Volume2 size={17} /> : <VolumeX size={17} />}</button>
+      <button className={icon} onClick={() => bus.emit({ type: 'resetView' })} aria-label="Reset view"><LocateFixed size={17} /></button>
     </div>
   );
 }
@@ -154,10 +224,10 @@ function SceneSteps() {
 function InfoCard() {
   const msg = useApp((s) => s.msg); const mode = useApp((s) => s.mode); const scene = useApp((s) => s.scene);
   return (
-    <div className="card pointer-events-auto p-6" aria-live="polite">
+    <div className="pointer-events-auto rounded-[22px] border border-[#e9ebee] bg-white/95 p-5 shadow-[0_1px_2px_rgba(16,18,22,.05),0_24px_48px_-28px_rgba(16,18,22,.28)]" aria-live="polite">
       <AnimatePresence mode="wait">
         <motion.div key={msg.t + msg.b} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.24 }}>
-          <p className="text-[12px] font-semibold text-ink-2">{mode === 'case' ? 'Training' : 'Information'}</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#8b9099]">{mode === 'case' ? 'Training' : 'Information'}</p>
           <h2 className="mt-1 text-[20px] font-semibold leading-tight">{msg.t}</h2>
           <p className="mt-2 text-[15px] leading-relaxed text-ink-strong">{msg.b}</p>
         </motion.div>

@@ -21,13 +21,14 @@ function SimBar() {
     go('start');
   };
   const link = (label: string, active: boolean, onClick: () => void) => (
-    <button onClick={onClick} className={`hidden px-3 h-11 text-[14px] transition-colors duration-300 sm:block ${active ? 'text-ink font-semibold' : 'text-ink-2 hover:text-ink'}`}>{label}</button>
+    <button onClick={onClick} aria-current={active ? 'page' : undefined} className={`relative hidden h-12 px-3 text-[13.5px] transition-colors duration-300 sm:block ${active ? 'font-semibold text-[#15171b]' : 'text-[#5d626b] hover:text-[#15171b]'}`}>{label}{active && <span aria-hidden className="absolute inset-x-3 bottom-2.5 h-px bg-[#15171b]" />}</button>
   );
   return (
-    <header className="glass fixed inset-x-0 top-0 z-30 h-11 border-b border-line/60">
-      <nav className="mx-auto flex h-11 max-w-[1240px] items-center gap-1 px-4" aria-label="Main">
-        <button onClick={goHome} aria-label="CARDIOVERSE home" className="mr-4 flex items-center gap-2 text-[15px] font-semibold tracking-tight">
-          <HeartPulse size={18} className="text-critical" aria-hidden /> CARDIOVERSE
+    <header className="fixed inset-x-0 top-0 z-30 h-12 border-b border-[#e9ebee] bg-white/95">
+      <nav className="flex h-12 items-center gap-1 px-4" aria-label="Main">
+        <button onClick={goHome} aria-label="CARDIOVERSE home" className="mr-5 flex items-center gap-2.5">
+          <span className="lp-metal flex h-7 w-7 items-center justify-center rounded-[9px]"><HeartPulse size={14} className="text-[#15171b]" aria-hidden /></span>
+          <span className="text-[14px] font-semibold tracking-[0.08em] text-[#15171b]">CARDIOVERSE</span>
         </button>
         {link('Heart', screen === 'sim' && mode === 'explore', () => { if (mode === 'case') exitCase(); go('sim'); })}
         {link('Training', screen === 'sim' && mode === 'case', () => { go('sim'); setSheet('newcase'); })}
@@ -36,8 +37,8 @@ function SimBar() {
         {link('Help', false, () => setSheet('help'))}
         {link('Credits', false, () => setSheet('credits'))}
         <div className="flex-1" />
-        <button className="mr-2 flex h-8 w-8 items-center justify-center rounded-full text-ink-2 hover:bg-raised hover:text-ink" aria-label="Settings" onClick={() => setSheet('settings')}><Settings size={17} /></button>
-        <button className="pill pill-primary !min-h-8 !px-4" onClick={vr.enter} disabled={vr.state === 'checking'}
+        <button className="mr-2 flex h-8 w-8 items-center justify-center rounded-[9px] text-[#5d626b] transition-colors hover:bg-[#f1f2f4] hover:text-[#15171b]" aria-label="Settings" onClick={() => setSheet('settings')}><Settings size={17} /></button>
+        <button className="pill pill-primary !min-h-8 !px-4 !text-[13px]" onClick={vr.enter} disabled={vr.state === 'checking'}
           title={vr.reason}>
           <Glasses size={16} aria-hidden /> {vr.state === 'presenting' ? 'Exit VR' : 'Enter VR'}
         </button>
