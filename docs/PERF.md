@@ -79,6 +79,10 @@ so on that connection the 2.2 MB heart mesh was the main wait on a first visit. 
 - The landing page shows the live heart as soon as it draws two frames (it used to keep the still picture up for a
   1.5 s frame-rate check), the white veil fades in 0.5 s (was 1.6 s after a 0.25 s delay), and the heart's rise
   starts when it is ready, from part-way up. A device drawing under 12 fps still falls back to the picture afterwards.
+- Cold load measured again on the same laptop after the change: heart mesh 606 KB in 3.0 s, page script 587 KB in
+  4.2 s, heart on screen at 5.2 s, i.e. 0.6 s after the script ran (the script is now the wait, not the heart).
+  So `index.html` now draws the still heart and the "Loading the 3D heart…" note before any script arrives, at the
+  same place the landing page puts them, and `main.tsx` fades that out once the page is up.
 - A deployed update no longer reloads the page under the user (it showed the heart disappearing and coming back);
   the new version opens on the next visit.
 - After 400 ms without the heart, a quiet "Loading the 3D heart…" note shows inside the heart frame; if the download

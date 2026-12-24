@@ -23,3 +23,8 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
+// the pre-script shell in index.html: fade it out once the page has drawn (the landing shows the same picture there)
+{
+  const shell = document.getElementById('boot-shell');
+  if (shell) requestAnimationFrame(() => setTimeout(() => { shell.style.opacity = '0'; setTimeout(() => shell.remove(), 500); }, 250));
+}

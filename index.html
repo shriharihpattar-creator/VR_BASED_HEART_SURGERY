@@ -18,6 +18,22 @@
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
   </head>
   <body>
+    <!-- shown at once, before the scripts arrive (they can take seconds on a slow connection): the same still heart and
+         note the landing page shows while the 3D heart loads, at the same place; main.tsx fades it out once the page is up -->
+    <style>
+      #boot-shell { position: fixed; inset: 0; z-index: 100; background: #f6f5f8; pointer-events: none; transition: opacity .45s ease; font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; }
+      #boot-shell img { position: absolute; left: 50%; top: 8vh; width: min(62vw, 420px); height: auto; transform: translateX(-50%); opacity: .6; filter: grayscale(.25); }
+      #boot-shell p { position: absolute; left: 50%; top: calc(8vh + min(62vw, 420px) + 8px); transform: translateX(-50%); margin: 0; display: flex; align-items: center; gap: 8px; white-space: nowrap;
+        border: 1px solid #e4e6ea; background: rgba(255,255,255,.9); border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 500; color: #3c4047; }
+      #boot-shell p i { width: 6px; height: 6px; border-radius: 50%; background: #111111; animation: bs 1.2s ease-in-out infinite; }
+      @keyframes bs { 50% { opacity: .35; } }
+      @media (min-width: 768px) {
+        #boot-shell img { left: auto; right: 10vw; top: 16vh; width: min(34vw, 520px); transform: none; }
+        #boot-shell p { left: auto; right: calc(10vw + min(17vw, 260px)); top: calc(16vh + min(34vw, 520px) + 8px); transform: translateX(50%); }
+      }
+      @media (prefers-reduced-motion: reduce) { #boot-shell, #boot-shell p i { transition: none; animation: none; } }
+    </style>
+    <div id="boot-shell" aria-hidden="true"><img src="./landing/heart.webp" width="640" height="640" alt="" fetchpriority="high" /><p><i></i>Loading the 3D heart…</p></div>
     <div id="root"></div>
     <noscript>CARDIOVERSE needs JavaScript and WebGL.</noscript>
     <script type="module" src="/src/main.tsx"></script>
