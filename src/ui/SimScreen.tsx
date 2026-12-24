@@ -24,19 +24,19 @@ const KIND_NAME = { vf: 'VF', block: 'heart block', tamp: 'tamponade' } as const
 const GROUP_OF = (id: string) => (OPEN_SURGERY.has(id) ? 'Open-heart surgery' : ['cardioversion', 'defib', 'drain'].includes(id) ? 'Rhythm and emergency' : 'Catheter');
 
 /** A small keyboard hint. */
-const Key = ({ k }: { k: string }) =>
-  <span aria-hidden className="ml-auto shrink-0 rounded-[5px] border border-[#dfe2e6] bg-white px-1.5 text-[10.5px] font-semibold leading-[16px] text-[#6b7079]">{k}</span>;
+const Key = ({ k, on }: { k: string; on?: boolean }) =>
+  <span aria-hidden className={`ml-auto shrink-0 rounded-[5px] border px-1.5 text-[10.5px] font-semibold leading-[16px] ${on ? 'border-white/30 bg-white/10 text-white/85' : 'border-[#dfe2e6] bg-white text-[#6b7079]'}`}>{k}</span>;
 
 /** A tool button in the side panel: icon, name and key, all the same size, in a two-column grid. */
 function Tile({ icon: I, label, k, on, onClick, wide, dot }: { icon?: Icon; label: string; k?: string; on?: boolean; onClick: () => void; wide?: boolean; dot?: string }) {
   return (
     <button aria-pressed={on === undefined ? undefined : !!on} onClick={onClick}
-      className={`flex min-h-10 min-w-0 items-center gap-1.5 rounded-[11px] border px-2 py-1 text-left text-[13px] font-medium leading-[1.15] transition-colors duration-200 ${wide ? 'col-span-2' : ''}
-        ${on ? 'border-[#111111] bg-white font-semibold text-[#111111] shadow-[0_1px_2px_rgba(16,18,22,.08)]' : 'border-[#eceef1] bg-[#fafafb] text-[#5d626b] hover:border-[#d5d9de] hover:bg-white hover:text-[#111111]'}`}>
-      {dot ? <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full transition-opacity ${on ? '' : 'opacity-40'}`} style={{ background: dot }} /> : I && <I size={15} strokeWidth={on ? 2.2 : 1.8} aria-hidden className={`shrink-0 ${on ? 'text-[#111111]' : 'text-[#6b7079]'}`} />}
+      className={`ix ix-lift ix-pop group flex min-h-10 min-w-0 items-center gap-1.5 rounded-[11px] border px-2 py-1 text-left text-[13px] font-medium leading-[1.15] ${wide ? 'col-span-2' : ''}
+        ${on ? 'border-[#111111] bg-[linear-gradient(180deg,#2a2d33,#111111)] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,.12)]' : 'ix-light border-[#e6e8eb] bg-white text-[#3c4047] hover:border-[#c9cdd3] hover:text-[#111111]'}`}>
+      {dot ? <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full transition-opacity ${on ? 'ring-2 ring-white/70' : 'opacity-40'}`} style={{ background: dot }} /> : I && <I size={15} strokeWidth={on ? 2.2 : 1.8} aria-hidden className={`shrink-0 transition-transform duration-200 group-hover:scale-110 ${on ? 'text-white' : 'text-[#6b7079]'}`} />}
       {/* labels wrap instead of being cut off ("Right ventricle" on a narrow sidebar) */}
       <span className="min-w-0 flex-1 break-words">{label}</span>
-      {k && <span className="ml-auto shrink-0"><Key k={k} /></span>}
+      {k && <span className="ml-auto shrink-0"><Key k={k} on={on} /></span>}
     </button>
   );
 }
@@ -45,7 +45,7 @@ function Tile({ icon: I, label, k, on, onClick, wide, dot }: { icon?: Icon; labe
 function Row({ icon: I, label, on, onClick, hint }: { icon: Icon; label: string; on?: boolean; onClick: () => void; hint?: string }) {
   return (
     <button aria-pressed={on === undefined ? undefined : !!on} onClick={onClick} title={hint}
-      className={`group flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] transition-colors duration-200 ${on ? 'bg-[#111111] font-medium text-white' : 'text-[#2b2e33] hover:bg-[#f1f2f4]'}`}>
+      className={`ix group flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] ${on ? 'bg-[linear-gradient(180deg,#2a2d33,#111111)] font-medium text-white' : 'ix-light text-[#2b2e33] hover:bg-[#f1f2f4]'}`}>
       <I size={15} strokeWidth={1.9} aria-hidden className={`shrink-0 ${on ? 'text-white' : 'text-[#6b7079] group-hover:text-[#5d626b]'}`} />
       <span className="truncate">{label}</span>
       <ChevronRight size={14} aria-hidden className={`ml-auto shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 ${on ? 'text-white/70' : 'text-[#c3c7cd]'}`} />
@@ -189,9 +189,11 @@ function PlaybackBar() {
   const s = useApp();
   const seg = (v: 0.25 | 1 | 2, l: string) => (
     <button key={v} onClick={() => s.setSpeed(v)} aria-pressed={s.speed === v}
-      className={`h-7 rounded-[8px] px-2.5 text-[12.5px] font-semibold transition-colors duration-200 ${s.speed === v ? 'bg-white text-[#111111] shadow-[0_1px_2px_rgba(16,18,22,.12)]' : 'text-[#5d626b] hover:text-[#111111]'}`}>{l}</button>
+      className={`ix ix-light relative h-7 rounded-[8px] px-2.5 text-[12.5px] font-semibold ${s.speed === v ? 'text-[#111111]' : 'text-[#5d626b] hover:text-[#111111]'}`}>
+      {s.speed === v && <motion.span layoutId="speed-thumb" aria-hidden className="absolute inset-0 -z-10 rounded-[8px] bg-white shadow-[0_1px_2px_rgba(16,18,22,.14)]" transition={{ type: 'spring', stiffness: 500, damping: 36 }} />}
+      {l}</button>
   );
-  const icon = 'flex h-9 w-9 items-center justify-center rounded-[10px] text-[#2b2e33] transition-colors duration-200 hover:bg-[#f1f2f4]';
+  const icon = 'ix ix-light flex h-9 w-9 items-center justify-center rounded-[10px] text-[#2b2e33] hover:bg-[#f1f2f4] hover:text-[#111111] [&_svg]:transition-transform [&_svg]:duration-200 hover:[&_svg]:scale-110';
   const sep = <span aria-hidden className="mx-1 h-6 w-px bg-[#e6e8eb]" />;
   return (
     <div className="pointer-events-auto absolute bottom-6 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-[16px] border border-[#e9ebee] bg-white/95 px-2 py-1.5 shadow-[0_1px_2px_rgba(16,18,22,.05),0_18px_40px_-24px_rgba(16,18,22,.3)]" role="toolbar" aria-label="Heartbeat controls">

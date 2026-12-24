@@ -5,6 +5,9 @@ import '@fontsource-variable/inter';
 import './index.css';
 import App from './App';
 import { useApp } from './app/store';
+import { installPressFeedback } from './ui/press';
+
+installPressFeedback();
 
 performance.mark('cv:boot');
 

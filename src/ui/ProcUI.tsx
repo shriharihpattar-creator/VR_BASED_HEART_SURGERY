@@ -159,20 +159,20 @@ export function ToolTray() {
   const glow = (t: ToolId) => p.tool === t && p.held !== t && (cs.tm === 'learn' || p.showGuide);
   const tab = (g: 'cath' | 'open', label: string) => (
     <button role="tab" aria-selected={grp === g} onClick={() => setGrp(g)}
-      className={`chip !h-6 !px-3 !text-[11px] ${grp === g ? '!bg-ink !text-white' : ''} ${guided && need && groupOf(need) === g && grp !== g ? 'ring-2 ring-[#30d158] ring-offset-1' : ''}`}>{label}</button>
+      className={`chip !h-6 !min-h-0 !px-3 !text-[11px] ${grp === g ? '!bg-ink !text-white' : ''} ${guided && need && groupOf(need) === g && grp !== g ? 'ix-hint' : ''}`}>{label}</button>
   );
   return (
     <div className="glass pointer-events-auto absolute bottom-3 left-[328px] right-[408px] z-20 rounded-[20px] px-2 py-2 shadow-card" role="toolbar" aria-label="Instrument tray">
       <div className="mb-1.5 flex justify-center gap-1" role="tablist" aria-label="Tray section">
         {tab('cath', 'Catheter lab')}{tab('open', 'Surgical')}
-        <button className="chip !h-6 !px-2.5 !text-[11px] inline-flex items-center gap-1" onClick={() => useApp.getState().openToolCard(p.held ?? p.tool ?? (grp === 'open' ? 'scissors' : 'sheath'))}
+        <button className="chip !h-6 !min-h-0 !px-2.5 !text-[11px] inline-flex items-center gap-1" onClick={() => useApp.getState().openToolCard(p.held ?? p.tool ?? (grp === 'open' ? 'scissors' : 'sheath'))}
           aria-label="Tool cards: what each instrument is and how it works"><Info size={12} aria-hidden /> Tool cards</button>
       </div>
       <div className="flex flex-wrap justify-center gap-1">
         {TRAY.filter((t) => groupOf(t) === grp).map((t) => (
           <button key={t} title={`${TOOLS[t].name}: ${TOOLS[t].what} ${TOOLS[t].how} (right-click for its card)`} aria-label={TOOLS[t].name} aria-pressed={p.held === t} onClick={() => (p.held === t ? useApp.getState().putBackTool() : useApp.getState().pickTool(t))}
             onContextMenu={(e) => { e.preventDefault(); useApp.getState().openToolCard(t); }}
-            className={`chip !h-7 !px-2 !text-[11.5px] ${glow(t) ? 'ring-2 ring-[#30d158] ring-offset-1' : ''}`}>{TOOL_SHORT[t] ?? TOOLS[t].name}</button>
+            className={`chip ix-pop !h-7 !min-h-0 !px-2 !text-[11.5px] ${glow(t) ? 'ix-hint' : ''}`}>{TOOL_SHORT[t] ?? TOOLS[t].name}</button>
         ))}
       </div>
     </div>
