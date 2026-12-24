@@ -8,25 +8,25 @@ import { engine } from '../engine/engine';
 import type { LayerKey } from '../body/BodyScene';
 import { GLASS } from './style';
 
-type Preset = { id: string; label: string; on: LayerKey[] };
+type Preset = { id: string; label: string; on: LayerKey[]; see?: boolean };
 const ALL: LayerKey[] = ['skin', 'muscles', 'skeleton', 'organs', 'brain', 'arteries', 'veins', 'flow', 'heart'];
 const PRESETS: Preset[] = [
-  { id: 'full', label: 'Full body', on: ['muscles', 'skeleton', 'organs', 'brain', 'arteries', 'veins', 'flow', 'heart'] },
+  { id: 'all', label: 'All systems', on: ['skin', 'muscles', 'skeleton', 'organs', 'brain', 'arteries', 'veins', 'flow', 'heart'], see: true },
+  { id: 'full', label: 'Muscles', on: ['muscles', 'skeleton', 'organs', 'brain', 'arteries', 'veins', 'flow', 'heart'] },
   { id: 'skin', label: 'Skin', on: ['skin', 'skeleton', 'organs', 'brain', 'arteries', 'veins', 'flow', 'heart'] },
-  { id: 'muscles', label: 'Muscles', on: ['muscles', 'heart'] },
   { id: 'skeleton', label: 'Skeleton', on: ['skeleton'] },
   { id: 'organs', label: 'Organs', on: ['organs', 'brain', 'heart', 'skeleton'] },
   { id: 'vessels', label: 'Blood vessels', on: ['arteries', 'veins', 'flow', 'heart', 'skeleton'] },
 ];
 
 export function LayerPills() {
-  const layers = useApp((s) => s.layers);
-  const active = PRESETS.find((p) => ALL.every((k) => layers[k] === p.on.includes(k)))?.id;
+  const layers = useApp((s) => s.layers); const see = useApp((s) => s.seeThrough);
+  const active = PRESETS.find((p) => !!p.see === see && ALL.every((k) => layers[k] === p.on.includes(k)))?.id;
   return (
     <nav className={`pointer-events-auto absolute left-1/2 top-16 z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-full p-1 ${GLASS}`} aria-label="Body layers">
       {PRESETS.map((p) => (
         <button key={p.id} aria-pressed={active === p.id}
-          onClick={() => useApp.setState({ layers: Object.fromEntries(ALL.map((k) => [k, p.on.includes(k)])) as Record<LayerKey, boolean> })}
+          onClick={() => useApp.setState({ seeThrough: !!p.see, layers: Object.fromEntries(ALL.map((k) => [k, p.on.includes(k)])) as Record<LayerKey, boolean> })}
           className={`ix h-8 rounded-full px-3.5 text-[13px] font-medium transition-colors ${active === p.id ? 'bg-white text-[#111111] shadow-[0_1px_3px_rgba(16,18,22,.14)]' : 'ix-light text-[#5f636b] hover:text-[#111111]'}`}>
           {p.label}
         </button>

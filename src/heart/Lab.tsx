@@ -21,7 +21,7 @@ export function Lab() {
   // the body view sits in a dark studio (as anatomy figures are usually shown), the heart in the bright lab
   const studio = useMemo(() => {
     const c = document.createElement('canvas'); c.width = 64; c.height = 64; const g = c.getContext('2d')!;
-    const gr = g.createRadialGradient(32, 26, 2, 32, 32, 46); gr.addColorStop(0, '#3d4046'); gr.addColorStop(0.55, '#2a2c31'); gr.addColorStop(1, '#17181b');
+    const gr = g.createRadialGradient(32, 26, 2, 32, 32, 46); gr.addColorStop(0, '#74777c'); gr.addColorStop(0.55, '#5a5d62'); gr.addColorStop(1, '#3a3c40');
     g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
   }, []);

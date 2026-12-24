@@ -68,7 +68,9 @@ export function BodyView() {
     return () => { alive = false; world.body = null; };
   }, []);
 
+  const see = useApp((s) => s.seeThrough);
   useEffect(() => { body?.applyLayers(layers); }, [body, layers]);
+  useEffect(() => { body?.setSeeThrough(see); }, [body, see]);
   useEffect(() => { if (!pick || pick.kind === 'heart') body?.select(null); }, [body, pick]);
 
   const _v = useRef(new THREE.Vector3());

@@ -16,7 +16,7 @@ export const LAYER_LABELS: [LayerKey, string][] = [
   ['skin', 'Skin'], ['muscles', 'Muscles'], ['skeleton', 'Skeleton'], ['organs', 'Organs'], ['brain', 'Brain'],
   ['arteries', 'Arteries'], ['veins', 'Veins'], ['flow', 'Blood flow'], ['heart', 'Heart'],
 ];
-export const DEFAULT_LAYERS: Record<LayerKey, boolean> = { skin: false, muscles: true, skeleton: true, organs: true, brain: true, arteries: true, veins: true, flow: true, heart: true };
+export const DEFAULT_LAYERS: Record<LayerKey, boolean> = { skin: true, muscles: true, skeleton: true, organs: true, brain: true, arteries: true, veins: true, flow: true, heart: true };
 
 export interface PickRef { kind: 'layer' | 'vessel' | 'heart'; layer?: string; id: number; name: string; text: string | null; groups: string[]; system: string; point: THREE.Vector3 }
 
@@ -57,7 +57,7 @@ function anatomyMaterial(kind: string, shared: U): THREE.MeshStandardMaterial {
     const mus = kind === 'muscle';
     sh.vertexShader = 'attribute float aPart; uniform float uSel; varying float vSel; varying vec3 vObjP;' + (mus ? ' attribute float aBulk; attribute vec3 aFib; attribute float aAO; varying float vBulk; varying vec3 vFib; varying float vAO;' : '') + '\n' + sh.vertexShader
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSel = abs(aPart - uSel) < 0.5 ? 1.0 : 0.0; vObjP = position;' + (mus ? ' transformed += objectNormal * aBulk; vBulk = aBulk; vFib = aFib; vAO = aAO;' : ''));
-    sh.fragmentShader = 'uniform float uFade; varying float vSel; varying vec3 vObjP;' + (mus ? ' varying float vBulk; varying vec3 vFib; varying float vAO;' : '') + '\n' + sh.fragmentShader
+    sh.fragmentShader = 'uniform float uFade, uSee, uCapY; varying float vSel; varying vec3 vObjP;' + (mus ? ' varying float vBulk; varying vec3 vFib; varying float vAO;' : '') + '\n' + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${kind === 'muscle' ? `{ vec3 f = normalize(vFib); vec3 q = vObjP*520.0 - f*dot(vObjP, f)*500.0;
           vec3 i = floor(q), u = fract(q); u = u*u*(3.0-2.0*u);
@@ -68,10 +68,13 @@ function anatomyMaterial(kind: string, shared: U): THREE.MeshStandardMaterial {
           diffuseColor.rgb *= (0.88 + 0.2*n) * (1.0 - 0.45*line);
           float ndv = abs(dot(normalize(vNormal), normalize(vViewPosition)));
           diffuseColor.rgb *= mix(0.3, 1.0, smoothstep(0.05, 0.7, ndv));
-          diffuseColor.rgb *= mix(0.22, 1.0, smoothstep(0.1, 0.75, vAO)); }`
+          diffuseColor.rgb *= mix(0.22, 1.0, smoothstep(0.1, 0.75, vAO));
+          // see-through view (all systems at once): pale pink, mostly clear, denser towards the outline
+          if (uSee > 0.5) { float fr = pow(1.0 - ndv, 2.0); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.32, 0.28), 0.45); diffuseColor.a *= 0.05 + 0.5*fr; } }`
         : `{ vec3 q = vObjP * 420.0; float g = fract(sin(dot(floor(q), vec3(12.9898, 78.233, 37.719))) * 43758.5453); diffuseColor.rgb *= 0.93 + 0.1 * g; }`}
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SEL.r.toFixed(3)}, ${SEL.g.toFixed(3)}, ${SEL.b.toFixed(3)}), vSel * 0.5);
-        diffuseColor.a *= uFade;`)
+        diffuseColor.a *= uFade;
+        ${kind === 'brain' ? '' : 'if (uSee > 0.5 && vObjP.y > uCapY) discard;   // the top of the head is opened to show the brain'}`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vSel * vec3(0.0, 0.10, 0.25);');
   };
   m.customProgramCacheKey = () => 'anat-' + kind;
@@ -82,16 +85,17 @@ function skinMaterial(shared: U): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { ...shared, uSel: { value: -1 } } as THREE.ShaderMaterial['uniforms'],
     transparent: true, depthWrite: false,
-    vertexShader: `attribute float aPart; uniform float uSel; varying vec3 vN, vV; varying float vSel;
-      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz;
+    vertexShader: `attribute float aPart; uniform float uSel; varying vec3 vN, vV; varying float vSel; varying float vY;
+      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; vY = position.y;
         vSel = abs(aPart - uSel) < 0.5 ? 1.0 : 0.0; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform float uFade; varying vec3 vN, vV; varying float vSel;
-      void main(){ vec3 n = normalize(vN), v = normalize(vV); float ndv = abs(dot(n, v));
+    fragmentShader: `uniform float uFade, uSee, uCapY; varying vec3 vN, vV; varying float vSel; varying float vY;
+      void main(){ if (uSee > 0.5 && vY > uCapY) discard;
+        vec3 n = normalize(vN), v = normalize(vV); float ndv = abs(dot(n, v));
         float fr = pow(1.0 - ndv, 2.4);
         float lit = 0.55 + 0.45 * max(dot(n, normalize(vec3(-0.3, 0.8, 0.6))), 0.0);
         vec3 col = vec3(0.95, 0.78, 0.68) * lit + fr * 0.25;
         col = mix(col, vec3(0.04, 0.52, 1.0), vSel * 0.55);
-        float a = (0.10 + 0.6 * fr + vSel * 0.25) * uFade;
+        float a = (0.10 + 0.6 * fr + vSel * 0.25) * uFade * (uSee > 0.5 ? 0.3 : 1.0);
         gl_FragColor = vec4(col, a);
         #include <colorspace_fragment>
       }`,
@@ -324,7 +328,8 @@ export class BodyScene {
   readonly idx: BodyIndex;
   readonly layers: Partial<Record<string, THREE.Mesh>> = {};
   vessels: VesselSystem | null = null;
-  private shared = { uFade: { value: 1 } };
+  private shared = { uFade: { value: 1 }, uSee: { value: 0 }, uCapY: { value: 99 } };
+  private see = false;
   private loading = new Map<string, Promise<void>>();
   private base: string;
   private sel: PickRef | null = null;
@@ -407,6 +412,7 @@ export class BodyScene {
     mesh.renderOrder = info.kind === 'skin' ? 10 : 1;
     mesh.raycast = function (r, i) { for (let p: THREE.Object3D | null = this; p; p = p.parent) if (!p.visible) return; acceleratedRaycast.call(this, r, i); };
     this.layers[name] = mesh; this.root.add(mesh);
+    if (this.see || this.shared.uFade.value < 0.999) this.setFade(this.shared.uFade.value);
     this.geos[name] = { hi: g };
     idleRun(() => (g as unknown as { computeBoundsTree: () => void }).computeBoundsTree());
     if (this.low) this.applyDetail(name, mesh);
@@ -434,14 +440,23 @@ export class BodyScene {
     }
   }
 
+  /** All systems at once: see-through muscles and skin, and the top of the head opened to show the brain. */
+  setSeeThrough(on: boolean) {
+    this.see = on; this.shared.uSee.value = on ? 1 : 0;
+    const b = this.idx.layers.brain; if (b) this.shared.uCapY.value = b.lo[1] + 0.62 * (b.hi[1] - b.lo[1]);
+    this.setFade(this.shared.uFade.value);
+  }
+
   /** 1 = fully shown, 0 = gone (used while the heart lifts out of the chest). */
   setFade(f: number) {
     this.shared.uFade.value = f;
     for (const m of Object.values(this.layers)) {
-      if (!m) continue; const mat = m.material as THREE.Material;
-      const wantT = m.userData.layer === 'skin' || f < 0.999;
+      if (!m) continue; const mat = m.material as THREE.Material; const L = m.userData.layer;
+      const clearMuscle = this.see && L === 'muscles';
+      const wantT = L === 'skin' || clearMuscle || f < 0.999;
       if (mat.transparent !== wantT) { mat.transparent = wantT; mat.needsUpdate = true; }
-      mat.depthWrite = m.userData.layer !== 'skin' && f > 0.5;
+      mat.depthWrite = L !== 'skin' && !clearMuscle && f > 0.5;
+      m.renderOrder = L === 'skin' ? 10 : clearMuscle ? 9 : 1;
     }
     this.vessels?.setFade(f);
     this.root.visible = f > 0.001;
