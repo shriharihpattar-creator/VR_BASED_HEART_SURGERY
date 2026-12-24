@@ -57,7 +57,7 @@ function anatomyMaterial(kind: string, shared: U): THREE.MeshStandardMaterial {
     const mus = kind === 'muscle';
     sh.vertexShader = 'attribute float aPart; uniform float uSel; varying float vSel; varying vec3 vObjP;' + (mus ? ' attribute float aBulk; attribute vec3 aFib; attribute float aAO; varying float vBulk; varying vec3 vFib; varying float vAO;' : '') + '\n' + sh.vertexShader
       .replace('#include <begin_vertex>', '#include <begin_vertex>\n vSel = abs(aPart - uSel) < 0.5 ? 1.0 : 0.0; vObjP = position;' + (mus ? ' transformed += objectNormal * aBulk; vBulk = aBulk; vFib = aFib; vAO = aAO;' : ''));
-    sh.fragmentShader = 'uniform float uFade, uSee, uCapY; varying float vSel; varying vec3 vObjP;' + (mus ? ' varying float vBulk; varying vec3 vFib; varying float vAO;' : '') + '\n' + sh.fragmentShader
+    sh.fragmentShader = 'uniform float uFade, uSee, uCapY, uFace; varying float vSel; varying vec3 vObjP;' + (mus ? ' varying float vBulk; varying vec3 vFib; varying float vAO;' : '') + '\n' + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
         ${kind === 'muscle' ? `{ vec3 f = normalize(vFib); vec3 q = vObjP*520.0 - f*dot(vObjP, f)*500.0;
           vec3 i = floor(q), u = fract(q); u = u*u*(3.0-2.0*u);
@@ -74,7 +74,7 @@ function anatomyMaterial(kind: string, shared: U): THREE.MeshStandardMaterial {
         : `{ vec3 q = vObjP * 420.0; float g = fract(sin(dot(floor(q), vec3(12.9898, 78.233, 37.719))) * 43758.5453); diffuseColor.rgb *= 0.93 + 0.1 * g; }`}
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${SEL.r.toFixed(3)}, ${SEL.g.toFixed(3)}, ${SEL.b.toFixed(3)}), vSel * 0.5);
         diffuseColor.a *= uFade;
-        ${kind === 'brain' ? '' : 'if (uSee > 0.5 && vObjP.y > uCapY) discard;   // the top of the head is opened to show the brain'}`)
+        ${kind === 'brain' ? '' : 'if (uSee > 0.5 && vObjP.y > uCapY) discard;   // the top of the head is opened to show the brain\n        if (uFace > 0.5 && vObjP.y > 1.47 && vObjP.y < uCapY + (uSee > 0.5 ? 0.0 : 1.0)) discard;   // inside the face: hidden by the skin (and would show through the nostrils and lips)'}`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += vSel * vec3(0.0, 0.10, 0.25);');
   };
   m.customProgramCacheKey = () => 'anat-' + kind;
@@ -84,22 +84,71 @@ function anatomyMaterial(kind: string, shared: U): THREE.MeshStandardMaterial {
 function skinMaterial(shared: U): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: { ...shared, uSel: { value: -1 } } as THREE.ShaderMaterial['uniforms'],
-    transparent: true, depthWrite: false,
-    vertexShader: `attribute float aPart; uniform float uSel; varying vec3 vN, vV; varying float vSel; varying float vY;
-      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; vY = position.y;
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: `attribute float aPart; uniform float uSel; varying vec3 vN, vV, vP; varying float vSel;
+      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; vP = position;
         vSel = abs(aPart - uSel) < 0.5 ? 1.0 : 0.0; gl_Position = projectionMatrix * mv; }`,
-    fragmentShader: `uniform float uFade, uSee, uCapY; varying vec3 vN, vV; varying float vSel; varying float vY;
-      void main(){ if (uSee > 0.5 && vY > uCapY) discard;
-        vec3 n = normalize(vN), v = normalize(vV); float ndv = abs(dot(n, v));
+    // the body: a see-through shell. The head: real, opaque skin (a face, not a skull), with soft studio light,
+    // a light blush, lips and brows placed from the model's own landmarks (nose tip y 1.559 m, mouth 1.525 m).
+    fragmentShader: `uniform float uFade, uSee, uCapY; varying vec3 vN, vV, vP; varying float vSel;
+      float blob(vec2 d, vec2 r){ vec2 q = d / r; return exp(-dot(q, q)); }
+      void main(){ if (uSee > 0.5 && vP.y > uCapY) discard;
+        float head = smoothstep(1.465, 1.50, vP.y);
+        if (!gl_FrontFacing && head < 0.5) discard;   // inside faces only for the head (nostrils, lips)
+        vec3 n = normalize(vN) * (gl_FrontFacing ? 1.0 : -1.0), v = normalize(vV); float ndv = abs(dot(n, v));
         float fr = pow(1.0 - ndv, 2.4);
         float lit = 0.55 + 0.45 * max(dot(n, normalize(vec3(-0.3, 0.8, 0.6))), 0.0);
-        vec3 col = vec3(0.95, 0.78, 0.68) * lit + fr * 0.25;
+        vec3 shell = vec3(0.95, 0.78, 0.68) * lit + fr * 0.25;
+        // face
+        vec3 L = normalize(vec3(-0.35, 0.55, 0.75)), H = normalize(L + v);
+        float w = clamp((dot(n, L) + 0.4) / 1.4, 0.0, 1.0);
+        vec3 skin = vec3(0.80, 0.53, 0.42);
+        float front = smoothstep(0.06, 0.085, vP.z);
+        float ax = abs(vP.x);
+        skin = mix(skin, vec3(0.86, 0.42, 0.40), 0.28 * blob(vec2(ax - 0.045, vP.y - 1.553), vec2(0.02, 0.016)) * front);   // cheeks
+        skin = mix(skin, vec3(0.60, 0.22, 0.24), 0.6 * blob(vec2(vP.x, vP.y - 1.5245), vec2(0.021, 0.0055)) * front);        // lips
+        float brow = smoothstep(0.0055, 0.002, abs(vP.y - (1.6085 + 0.03 * (ax - 0.03) - 2.6 * (ax - 0.03) * (ax - 0.03)))) * smoothstep(0.010, 0.016, ax) * smoothstep(0.058, 0.05, ax);
+        skin = mix(skin, vec3(0.07, 0.04, 0.025), 0.88 * brow * smoothstep(0.05, 0.07, vP.z));
+        vec3 face = skin * (0.28 + 0.85 * w) + vec3(0.30, 0.06, 0.04) * (1.0 - w) * w * 0.9;   // warm light scattered at the shadow edge
+        face += vec3(0.16) * pow(max(dot(n, H), 0.0), 28.0) + vec3(0.10, 0.07, 0.06) * fr;      // soft sheen, rim
+        // the inside of the skin, seen through the model's openings: dark in the mouth, skin-toned under the nose and
+        // around the eyes so the openings read as closed
+        if (!gl_FrontFacing) face = mix(skin * vec3(0.32, 0.16, 0.14) * (0.4 + 0.6 * w), skin * 0.78,
+          max(blob(vec2(vP.x, vP.y - 1.539), vec2(0.016, 0.011)), blob(vec2(ax - 0.0384, vP.y - 1.5938), vec2(0.022, 0.012))));
+        vec3 col = mix(shell, face, head);
         col = mix(col, vec3(0.04, 0.52, 1.0), vSel * 0.55);
-        float a = (0.10 + 0.6 * fr + vSel * 0.25) * uFade * (uSee > 0.5 ? 0.3 : 1.0);
+        float a = mix((0.10 + 0.6 * fr + vSel * 0.25) * (uSee > 0.5 ? 0.3 : 1.0), 1.0, head) * uFade;
         gl_FragColor = vec4(col, a);
         #include <colorspace_fragment>
       }`,
   });
+}
+
+/** An eye for the face (the skin model has open eye sockets): white, hazel iris, pupil, catch-light; looks ahead. */
+function eyeball(x: number, shared: U): THREE.Mesh {
+  const r = 0.0118;
+  const m = new THREE.Mesh(new THREE.SphereGeometry(r, 32, 24), new THREE.ShaderMaterial({
+    uniforms: { uFade: shared.uFade } as THREE.ShaderMaterial['uniforms'],
+    vertexShader: `varying vec3 vL, vN, vV; void main(){ vL = normalize(position); vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `uniform float uFade; varying vec3 vL, vN, vV;
+      void main(){ if (uFade < 0.5) discard;
+        float c = vL.z, ang = acos(clamp(c, -1.0, 1.0));
+        vec3 col = mix(vec3(0.93, 0.90, 0.87), vec3(0.85, 0.62, 0.58), smoothstep(0.9, 1.6, ang) * 0.5);   // sclera, pinker to the sides
+        float iris = smoothstep(0.50, 0.46, ang), pupil = smoothstep(0.20, 0.17, ang);
+        float a = atan(vL.y, vL.x); float fib = 0.75 + 0.25 * sin(a * 38.0) * sin(a * 17.0 + 1.3);
+        vec3 ic = mix(vec3(0.30, 0.17, 0.07), vec3(0.52, 0.40, 0.16), smoothstep(0.18, 0.45, ang)) * fib;
+        ic *= mix(1.0, 0.45, smoothstep(0.38, 0.47, ang));                                                  // darker limbal ring
+        col = mix(col, ic, iris); col = mix(col, vec3(0.02), pupil);
+        vec3 n = normalize(vN), v = normalize(vV), L = normalize(vec3(-0.35, 0.55, 0.75));
+        col *= 0.45 + 0.6 * max(dot(n, L), 0.0);
+        col += vec3(1.0) * pow(max(dot(n, normalize(L + v)), 0.0), 220.0) * 1.4;                            // catch-light
+        gl_FragColor = vec4(col, 1.0);
+        #include <colorspace_fragment>
+      }`,
+  }));
+  m.position.set(x, 1.5938, 0.0748 - r * 0.92); m.rotation.y = -x * 2.2;   // a slight inward turn so both look at the viewer
+  m.raycast = () => {}; m.renderOrder = 11;
+  return m;
 }
 
 /* --------------------------------------------------------------- vessels */
@@ -120,7 +169,9 @@ export class VesselSystem {
   readonly meshes: Record<'art' | 'ven' | 'other', THREE.Mesh> = {} as never;
   readonly points: THREE.Points;
   readonly info: VesselInfo[];
-  private U = { uWave: { value: -1 }, uFade: { value: 1 }, uSelV: { value: -1 }, uScale: { value: 900 } };
+  private U = { uWave: { value: -1 }, uFade: { value: 1 }, uSelV: { value: -1 }, uScale: { value: 900 }, uFaceCut: { value: 0 }, uCapY: { value: 99 } };
+  /** Hide the vessels inside the head while the face's skin is shown (they would show through its openings). */
+  setFaceCut(on: boolean, capY: number) { this.U.uFaceCut.value = on ? 1 : 0; this.U.uCapY.value = capY; }
   private sp: { off: number; n: number; v: number; k: VesselInfo['k']; len: number; rm: number }[] = [];
   private cum: Float32Array;
   private data: Float32Array;
@@ -208,12 +259,13 @@ export class VesselSystem {
     const solid = g === 'other';
     return new THREE.ShaderMaterial({
       uniforms: this.U as unknown as THREE.ShaderMaterial['uniforms'], transparent: true, depthWrite: solid,
-      vertexShader: `attribute float aD, aV, aP; attribute vec3 color; varying vec3 vN, vV, vC; varying float vD, vSel, vP;
+      vertexShader: `attribute float aD, aV, aP; attribute vec3 color; varying vec3 vN, vV, vC; varying float vD, vSel, vP, vY;
         uniform float uSelV;
-        void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; vC = color;
+        void main(){ vY = position.y; vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = -mv.xyz; vC = color;
           vD = aD; vP = aP; vSel = abs(aV - uSelV) < 0.5 ? 1.0 : 0.0; gl_Position = projectionMatrix * mv; }`,
-      fragmentShader: `uniform float uWave, uFade; varying vec3 vN, vV, vC; varying float vD, vSel, vP;
-        void main(){ vec3 n = normalize(vN), v = normalize(vV); float ndv = abs(dot(n, v)); float fr = pow(1.0 - ndv, 2.0);
+      fragmentShader: `uniform float uWave, uFade, uFaceCut, uCapY; varying vec3 vN, vV, vC; varying float vD, vSel, vP, vY;
+        void main(){ if (uFaceCut > 0.5 && vY > 1.47 && vY < uCapY) discard;
+          vec3 n = normalize(vN), v = normalize(vV); float ndv = abs(dot(n, v)); float fr = pow(1.0 - ndv, 2.0);
           float lit = 0.5 + 0.5 * max(dot(n, normalize(vec3(-0.3, 0.8, 0.6))), 0.0);
           float spec = pow(max(dot(reflect(-normalize(vec3(-0.3, 0.8, 0.6)), n), v), 0.0), 24.0);
           float w = vD - uWave; float pulse = vP * exp(-w * w / 0.0025) * step(0.0, uWave);
@@ -328,7 +380,7 @@ export class BodyScene {
   readonly idx: BodyIndex;
   readonly layers: Partial<Record<string, THREE.Mesh>> = {};
   vessels: VesselSystem | null = null;
-  private shared = { uFade: { value: 1 }, uSee: { value: 0 }, uCapY: { value: 99 } };
+  private shared = { uFade: { value: 1 }, uSee: { value: 0 }, uCapY: { value: 99 }, uFace: { value: 0 } };
   private see = false;
   private loading = new Map<string, Promise<void>>();
   private base: string;
@@ -412,6 +464,13 @@ export class BodyScene {
     mesh.renderOrder = info.kind === 'skin' ? 10 : 1;
     mesh.raycast = function (r, i) { for (let p: THREE.Object3D | null = this; p; p = p.parent) if (!p.visible) return; acceleratedRaycast.call(this, r, i); };
     this.layers[name] = mesh; this.root.add(mesh);
+    if (info.kind === 'skin') {
+      for (const x of [-0.0384, 0.0384]) mesh.add(eyeball(x, this.shared));
+      // the skin model has an opening between the nose and the lip: close it with a little skin
+      const patch = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.56, 0.32, 0.25), roughness: 0.7 }));
+      patch.scale.set(0.0085, 0.0125, 0.007); patch.position.set(0, 1.5355, 0.0915); patch.raycast = () => {}; patch.renderOrder = 11;
+      mesh.add(patch);
+    }
     if (this.see || this.shared.uFade.value < 0.999) this.setFade(this.shared.uFade.value);
     this.geos[name] = { hi: g };
     idleRun(() => (g as unknown as { computeBoundsTree: () => void }).computeBoundsTree());
@@ -433,6 +492,8 @@ export class BodyScene {
       if (L[k]) void this.ensureLayer(k);
       const m = this.layers[k]; if (m) m.visible = L[k];
     }
+    this.shared.uFace.value = L.skin ? 1 : 0;
+    this.vessels?.setFaceCut(L.skin, this.see ? this.shared.uCapY.value : 99);
     if (this.vessels) {
       this.vessels.meshes.art.visible = L.arteries; this.vessels.meshes.ven.visible = L.veins;
       this.vessels.meshes.other.visible = L.organs;
@@ -444,6 +505,7 @@ export class BodyScene {
   setSeeThrough(on: boolean) {
     this.see = on; this.shared.uSee.value = on ? 1 : 0;
     const b = this.idx.layers.brain; if (b) this.shared.uCapY.value = b.lo[1] + 0.62 * (b.hi[1] - b.lo[1]);
+    this.vessels?.setFaceCut(this.shared.uFace.value > 0.5, on ? this.shared.uCapY.value : 99);
     this.setFade(this.shared.uFade.value);
   }
 
@@ -455,7 +517,7 @@ export class BodyScene {
       const clearMuscle = this.see && L === 'muscles';
       const wantT = L === 'skin' || clearMuscle || f < 0.999;
       if (mat.transparent !== wantT) { mat.transparent = wantT; mat.needsUpdate = true; }
-      mat.depthWrite = L !== 'skin' && !clearMuscle && f > 0.5;
+      mat.depthWrite = (L === 'skin' || !clearMuscle) && f > 0.5;   // the skin writes depth: the face is solid
       m.renderOrder = L === 'skin' ? 10 : clearMuscle ? 9 : 1;
     }
     this.vessels?.setFade(f);
