@@ -6,17 +6,17 @@ import './index.css';
 import App from './App';
 import { useApp } from './app/store';
 
-// A new version was deployed: its service worker takes over as soon as it has downloaded. If the page is
-// just showing the landing page (no case, no sheet, not in VR), reload into the new version straight away;
-// otherwise keep going and the new version opens next time.
-if ('serviceWorker' in navigator) {
-  const hadController = !!navigator.serviceWorker.controller;
-  let reloaded = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    const s = useApp.getState();
-    if (!hadController || reloaded || s.screen !== 'start' || s.sheet || s.xr) return;
-    reloaded = true; location.reload();
-  });
+performance.mark('cv:boot');
+
+// Offline support: the service worker is registered only after the heart is on screen (or after 8 s), so its
+// precache download does not compete with the first load. A new version takes over in the background and opens on the
+// next visit: the page is no longer reloaded under the user (that made the heart disappear and come back late).
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  const register = () => navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL }).catch(() => {});
+  let done = false;
+  const go = () => { if (done) return; done = true; const ric = (window as unknown as { requestIdleCallback?: (f: () => void) => void }).requestIdleCallback; if (ric) ric(register); else setTimeout(register, 500); };
+  const stop = useApp.subscribe((s) => { if (s.heartLoad.state !== 'loading') { stop(); setTimeout(go, 1500); } });
+  setTimeout(go, 8000);
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

@@ -71,19 +71,35 @@ export function HeartView() {
   const scaleTo = useRef<number | null>(null);
   const xrCam = () => (gl.xr.isPresenting ? gl.xr.getCamera() : camera);
 
+  const attempt = useApp((s) => s.heartLoad.attempt);
   useEffect(() => {
-    let alive = true;
-    loadHeart(import.meta.env.BASE_URL)
+    let alive = true; let idle = 0;
+    performance.mark('cv:heart-fetch-start');
+    const prog = (p: number | null) => { const h = useApp.getState().heartLoad; if (h.state === 'loading' && (p == null || h.progress == null || p - h.progress > 0.02 || p === 1)) useApp.setState({ heartLoad: { ...h, progress: p } }); };
+    loadHeart(import.meta.env.BASE_URL, prog)
       .then(({ D, buf }) => {
-        if (!alive) return; const s = new HeartSim(D, buf); s.limitPicking(); world.sim = s;
-        const info = D.mesh.normal; const [pv, pn, pa] = info.parts;
-        session.geo = buildGeometry(D, { pos: new Float32Array(buf, pv[0], info.nv * 3), nrm: new Int8Array(buf, pn[0], info.nv * 3), attr: new Uint8Array(buf, pa[0], info.nv * 4) });
-        procRef.current = new ProcScene(s, session.geo); imagerRef.current = new Imager();
+        if (!alive) return;
+        performance.mark('cv:heart-fetched');
+        const s = new HeartSim(D, buf); s.limitPicking(); world.sim = s;
+        performance.mark('cv:heart-built');
+        // the procedures (routes, instruments, X-ray/ICE imaging) are not needed for the first picture of the heart:
+        // build them when the page is idle, or at once if a procedure starts first
+        const buildProcedures = () => {
+          if (session.geo || !alive) return;
+          const info = D.mesh.normal; const [pv, pn, pa] = info.parts;
+          session.geo = buildGeometry(D, { pos: new Float32Array(buf, pv[0], info.nv * 3), nrm: new Int8Array(buf, pn[0], info.nv * 3), attr: new Uint8Array(buf, pa[0], info.nv * 4) });
+          procRef.current = new ProcScene(s, session.geo); imagerRef.current = new Imager();
+          performance.mark('cv:procedures-ready');
+        };
+        session.ensureProcedures = buildProcedures;
+        const ric = (window as unknown as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
+        idle = ric ? ric(buildProcedures, { timeout: 2500 }) : window.setTimeout(buildProcedures, 1200);
+        useApp.setState({ heartLoad: { ...useApp.getState().heartLoad, state: 'ready', progress: 1 } });
         setSim(s);
       })
-      .catch((e) => useApp.getState().setMsg('Could not load the heart', String(e)));
-    return () => { alive = false; };
-  }, []);
+      .catch((e) => { if (alive) useApp.setState({ heartLoad: { ...useApp.getState().heartLoad, state: 'error', error: String(e) } }); });
+    return () => { alive = false; const cic = (window as unknown as { cancelIdleCallback?: (h: number) => void }).cancelIdleCallback; if (cic) cic(idle); else window.clearTimeout(idle); };
+  }, [attempt]);
 
   useEffect(() => { gl.localClippingEnabled = true; }, [gl]);
 
@@ -92,7 +108,7 @@ export function HeartView() {
     if (!sim) return;
     scene.add(sim.world);
     (window as unknown as { __RC?: unknown }).__RC = THREE.Raycaster;
-    (window as unknown as { __sim?: unknown }).__sim = { sim, engine, useApp, bus, world, xr: xrStore, vrOrigin, scene, session, proc: procRef.current, gl, attempts: { listAttempts, saveAttempt, toCSV }, replay: { replay, scriptedReference }, imaging, frameStats,
+    (window as unknown as { __sim?: unknown }).__sim = { sim, engine, useApp, bus, world, xr: xrStore, vrOrigin, scene, session, get proc() { session.ensureProcedures(); return procRef.current; }, gl, attempts: { listAttempts, saveAttempt, toCSV }, replay: { replay, scriptedReference }, imaging, frameStats,
       defs: { tools: Object.fromEntries(Object.entries(TOOLS).map(([k, v]) => [k, v.name])), procNames: Object.fromEntries(Object.entries(PROCEDURES).map(([k, v]) => [k, v.name])) },
       project: (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(camera); const r = gl.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; } };
     // compile every view's shaders while the page is idle, so switching views later never stalls
@@ -266,7 +282,9 @@ export function HeartView() {
 
   const inputs = useMemo<SimInputs>(() => ({ view: { xray: false, slice: false, elec: false, flow: true, labels: false }, inside: null, cond: 'normal', treated: false, stentProgress: 0, fluid: 0, clotGone: false, device: null }), []);
 
+  const firstFrame = useRef(false);
   useFrame((state, dtRaw) => {
+    if (sim && !firstFrame.current) { firstFrame.current = true; performance.mark('cv:heart-first-frame'); }
     // inside a chamber the far walls fade into the dark red of blood
     const sim0 = world.sim; const ins = !!useApp.getState().inside && !!sim0;
     if (ins) { if (!(state.scene.fog instanceof THREE.FogExp2)) state.scene.fog = new THREE.FogExp2(INSIDE_FOG_COLOR, 1); (state.scene.fog as THREE.FogExp2).density = insideFog(sim0!.root.scale.x); }

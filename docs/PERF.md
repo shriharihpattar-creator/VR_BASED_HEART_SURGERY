@@ -44,6 +44,41 @@ draws a few frames per second), so they cannot show the difference; the per-imag
 the size of the gain is **UNKNOWN** until measured; the direction (no forced pipeline flush) is expected from how
 WebGL read-back works, not measured.
 
+## Change made: the landing-page heart arrives sooner
+
+Measured with a fresh browser profile, network throttled to 20 Mbit/s and 40 ms latency, local preview server,
+software GPU (so the CPU-bound parts are slower than on a real laptop; compare before and after, not absolute times).
+Marks: `performance.getEntriesByType('mark')`, names starting `cv:`.
+
+| Moment (ms after navigation) | Before | After |
+| --- | --- | --- |
+| Heart mesh download starts | 1,708 (after the scripts, Canvas and HeartView mounted) | 73 (preloaded from index.html) |
+| Heart mesh download ends | 3,485 | 1,547 |
+| Body models start (about 5 MB) | 1,712 (in parallel with the heart) | 3,800 (after the heart) |
+| First frame with the heart | about 5,160 | 3,416 |
+| Service-worker precache download (27 MB) | from the window load event, during the first load | after the heart is on screen + 1.5 s, at idle |
+
+What changed:
+- `index.html` preloads `heart_mesh.bin` and `heart_data.json` (high priority); the page's own `fetch` reuses the
+  preloaded response (Verified: one page request per file).
+- The body (about 5 MB) waits for the heart (at most 6 s), instead of sharing the bandwidth with it.
+- Procedure geometry, instrument scene and X-ray/ICE imaging are built when the page is idle (or at once when a
+  procedure starts) instead of before the first picture.
+- While the heart is loading, the landing canvas does not draw (nothing to show yet), so the main thread is free.
+- The service worker registers after the heart is on screen; meshes and pictures are precached without Workbox's
+  cache-busting query so they can come from the browser's HTTP cache instead of a second download.
+  **Assumption:** on GitHub Pages (Cache-Control max-age=600) the precache reuses the cached copy; not testable here.
+- A deployed update no longer reloads the page under the user (it showed the heart disappearing and coming back);
+  the new version opens on the next visit.
+- After 400 ms without the heart, a quiet "Loading the 3D heart…" note shows inside the heart frame; if the download
+  fails, "Couldn't load the 3D heart. Try again" retries without reloading the page. The hero badge and rhythm buttons
+  are absolutely positioned and the still picture has fixed dimensions, so nothing shifts when the heart appears.
+- Not changed: the heart mesh is already gzip-compressed (4.9 MB raw → 2.2 MB); the hero uses no textures (all
+  surface detail is procedural), so KTX2/Basis would not help; meshopt re-encoding is the next step (est. a further
+  30-50%, needs a new mesh format and decoder).
+- Remaining main-thread cost on the software GPU: one long task of about 1.4 s while the room reflection map (PMREM)
+  and the first shaders compile. **UNKNOWN** on real GPUs (expected far shorter).
+
 ## Looked at, not changed (and why)
 
 - **Triangles at Light** are over budget in every view (table above). The heart mesh is the main subject of the app;

@@ -975,12 +975,22 @@ class FlowSystem {
   }
 }
 
-/** Fetch and decode the heart data and mesh (gzip handled whether or not the server already decoded it). */
-export async function loadHeart(base: string): Promise<{ D: HeartData; buf: ArrayBuffer }> {
+/** Fetch and decode the heart data and mesh (gzip handled whether or not the server already decoded it).
+ *  The two files are preloaded from index.html, so these requests normally pick up downloads already in flight. */
+export async function loadHeart(base: string, onProgress?: (p: number | null) => void): Promise<{ D: HeartData; buf: ArrayBuffer }> {
+  // one arrayBuffer() call, not a chunked read: with the preload the bytes are usually already here, and reading
+  // chunk by chunk waits for a free main-thread turn per chunk while the page is busy drawing (seconds on slow GPUs)
+  const mesh = async () => {
+    onProgress?.(null);
+    const r = await fetch(base + 'models/heart_mesh.bin', { priority: 'high' } as RequestInit);
+    if (!r.ok) throw new Error('heart mesh ' + r.status);
+    return r.arrayBuffer();
+  };
   const [D, raw] = await Promise.all([
-    fetch(base + 'models/heart_data.json').then((r) => { if (!r.ok) throw new Error('heart data ' + r.status); return r.json(); }),
-    fetch(base + 'models/heart_mesh.bin').then((r) => { if (!r.ok) throw new Error('heart mesh ' + r.status); return r.arrayBuffer(); }),
+    fetch(base + 'models/heart_data.json', { priority: 'high' } as RequestInit).then((r) => { if (!r.ok) throw new Error('heart data ' + r.status); return r.json(); }),
+    mesh(),
   ]);
+  performance.mark('cv:heart-downloaded');
   const head = new Uint8Array(raw, 0, 2);
   let buf = raw;
   if (head[0] === 0x1f && head[1] === 0x8b) {

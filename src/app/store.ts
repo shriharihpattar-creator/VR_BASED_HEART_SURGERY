@@ -112,6 +112,9 @@ interface AppState {
   landingCovered: boolean;
   /** The landing page shows a still picture instead of drawing the live heart (slow GPU or network). */
   landingStill: boolean;
+  /** Loading the 3D heart: progress 0..1 (null = unknown size), error text, and a counter that retries. */
+  heartLoad: { state: 'loading' | 'ready' | 'error'; progress: number | null; error?: string; attempt: number };
+  retryHeart(): void;
   /** The Attending Coach panel is open (shortcut H). */
   coach: boolean;
   setCoach(on: boolean): void;
@@ -285,6 +288,7 @@ function finishCase() {
 }
 
 function startProcedure(id: TreatmentId) {
+  session.ensureProcedures();
   const st = useApp.getState(); const cs = st.cs; const geo = session.geo; if (!cs || !geo) return;
   session.offset = caseSeconds(cs); guideFor = -1;
   session.run = new ProcedureRun(id, geo, onEffect, { fluid: engine.ov.fluid, surprise: cs.surprise ? SURPRISE_FOR[id] : undefined });
@@ -336,6 +340,8 @@ export const useApp = create<AppState>((set, get) => ({
   go: (screen) => set({ screen, ...(screen === 'start' ? {} : { toast: null, landingCovered: false }) }),
   toast: null, landingCovered: false, landingStill: false, landingSection: 'top',
   coach: false, setCoach: (on) => set({ coach: on }),
+  heartLoad: { state: 'loading', progress: null, attempt: 0 },
+  retryHeart: () => set({ heartLoad: { state: 'loading', progress: null, attempt: get().heartLoad.attempt + 1 } }),
   notify: (t, b) => set({ toast: { t, b, id: performance.now() } }),
   setSpace: (space) => {
     if (space === get().space) return;

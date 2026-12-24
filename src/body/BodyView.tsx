@@ -48,6 +48,10 @@ export function BodyView() {
     let alive = true;
     const base = import.meta.env.BASE_URL;
     (async () => {
+      // the heart is the first thing on screen: start the body (about 5 MB) once it is in, or after 6 s at most
+      for (let t = 0; t < 60 && !world.sim && alive; t++) await new Promise((r) => setTimeout(r, 100));
+      if (!alive) return;
+      performance.mark('cv:body-fetch-start');
       const idx = await loadBodyIndex(base);
       const b = new BodyScene(idx, base);
       const L = useApp.getState().layers;
@@ -59,7 +63,7 @@ export function BodyView() {
       b.setVessels(await loadVessels(base), quest ? 7000 : 18000, skip);
       if (!alive) return;
       b.applyLayers(useApp.getState().layers);
-      world.body = b; setBody(b);
+      world.body = b; setBody(b); performance.mark('cv:body-ready');
     })().catch((e) => useApp.getState().setMsg('Could not load the body', String(e)));
     return () => { alive = false; world.body = null; };
   }, []);

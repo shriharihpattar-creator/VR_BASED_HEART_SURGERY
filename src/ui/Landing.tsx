@@ -654,14 +654,26 @@ function HeroStill() {
     return () => window.clearInterval(id);
   }, [state]);
   const stillFlag = useApp((s) => s.landingStill);
+  const load = useApp((s) => s.heartLoad);
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = window.setTimeout(() => setSlow(true), 400); return () => window.clearTimeout(t); }, []);
   useEffect(() => { if (state === 'still' && !stillFlag && world.sim) setState('live'); }, [stillFlag, state]);
   const show = state !== 'live';
   return (
     <AnimatePresence>
       {show && (
         <motion.div key="still" aria-hidden={state === 'wait'} className={`pointer-events-none absolute inset-0 z-0 ${state === 'still' ? 'bg-[#f5f5f7]' : ''}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.8 }}>
-          <img src={img('heart')} alt={state === 'still' ? 'A still picture of the heart' : ''} width={640} height={640} decoding="async"
+          <img src={img('heart')} alt={state === 'still' ? 'A still picture of the heart' : ''} width={640} height={640} decoding="async" fetchPriority="high"
             className="absolute left-1/2 top-[8vh] w-[min(62vw,420px)] -translate-x-1/2 opacity-60 [filter:grayscale(.25)] md:left-auto md:right-[10vw] md:top-[16vh] md:w-[min(34vw,520px)] md:translate-x-0" />
+          {/* inside the heart's frame: a quiet progress note after 400 ms, and a retry if the download failed */}
+          {load.state !== 'ready' && (slow || load.state === 'error') && (
+            <div className="absolute left-1/2 top-[calc(8vh+min(62vw,420px)+8px)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#e4e6ea] bg-white/90 px-3 py-1.5 text-[12px] font-medium text-[#3c4047] md:left-auto md:right-[calc(10vw+min(17vw,260px))] md:top-[calc(16vh+min(34vw,520px)+8px)] md:translate-x-1/2"
+              role="status" aria-live="polite" data-testid="heart-loading">
+              {load.state === 'error'
+                ? <>Couldn't load the 3D heart. <button className="pointer-events-auto font-semibold text-[#111111] underline underline-offset-2" onClick={() => useApp.getState().retryHeart()}>Try again</button></>
+                : <><span aria-hidden className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#111111]" />Loading the 3D heart{load.progress != null ? ` · ${Math.round(load.progress * 100)}%` : '…'}</>}
+            </div>
+          )}
         </motion.div>
       )}
     </AnimatePresence>

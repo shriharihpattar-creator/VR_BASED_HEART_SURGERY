@@ -13,7 +13,7 @@ export default defineConfig({
     react(), tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
-      injectRegister: 'script-defer',
+      injectRegister: false, // registered in src/main.tsx once the heart is on screen
       includeAssets: ['apple-touch-icon.png'],
       manifest: {
         name: 'CARDIOVERSE · VR heart simulator', short_name: 'CARDIOVERSE',
@@ -28,6 +28,9 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,json,bin,glb,png,webp,svg,woff2,ico,webmanifest}'],
         maximumFileSizeToCacheInBytes: 40 * 1024 * 1024,
+        // meshes and pictures rarely change: precache them without the cache-busting query, so the service worker
+        // reuses what the page already downloaded instead of fetching ~20 MB a second time
+        dontCacheBustURLsMatching: /\.(?:bin|webp|woff2)$/,
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
         skipWaiting: true,
