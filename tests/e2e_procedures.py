@@ -40,6 +40,8 @@ async def run_proc(pg, proc, outdir, log):
     drill = proc.startswith('drill:'); proc = proc[6:] if drill else proc
     name = await pg.evaluate(f'window.__procNames["{proc}"]')
     if drill: name = f'{name} · {DRILL[proc]}'   # the Complication drills row: same procedure plus a surprise emergency
+    tab = pg.get_by_role('tab', name='Practice', exact=True)   # the procedures are on the side panel's Practice tab
+    if await tab.count(): await tab.first.click(); await pg.wait_for_timeout(300)
     await pg.get_by_role('button', name=name, exact=True).first.click()
     await pg.wait_for_timeout(600)
     shot_mid = False; t0 = time.time(); last = None; same = 0

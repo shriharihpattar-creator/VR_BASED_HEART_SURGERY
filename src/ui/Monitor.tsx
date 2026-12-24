@@ -1,4 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Minimize2, Maximize2 } from 'lucide-react';
+import { DEVICE } from './style';
 import { engine, ECG_RATE, ECG_SECONDS } from '../engine/engine';
 import { effective } from '../engine/physiology';
 import { useApp, getHeartState } from '../app/store';
@@ -94,10 +96,30 @@ export function Monitor() {
     return () => cancelAnimationFrame(raf);
   }, []);
 
+  // folded: only the three numbers (the canvas keeps drawing, hidden, because VR shows it as a texture)
+  const [small, setSmall] = useState(false);
+  const [nums, setNums] = useState<{ hr: string; bp: string; sp: string }>({ hr: '--', bp: '--/--', sp: '--' });
+  useEffect(() => {
+    if (!small) return;
+    const tick = () => { const v = engine.vitals(getHeartState());
+      setNums({ hr: v.hr === null ? '---' : String(Math.round(v.hr)), bp: v.sbp === null ? '--/--' : `${Math.round(v.sbp)}/${Math.round(v.dbp!)}`, sp: v.spo2 === null ? '--' : String(Math.round(v.spo2)) }); };
+    tick(); const id = setInterval(tick, 400); return () => clearInterval(id);
+  }, [small]);
   return (
-    <div className="card overflow-hidden p-2" aria-label="Patient monitor">
-      <canvas ref={ref} width={760} height={540} className="block w-full rounded-[20px]" role="img"
+    <div className={`group relative overflow-hidden ${DEVICE}`} aria-label="Patient monitor">
+      <canvas ref={ref} width={760} height={540} className={small ? 'hidden' : 'block w-full rounded-[15px]'} role="img"
         aria-label={`Patient monitor: ECG lead II, arterial pressure and pulse oximeter traces over ${ECG_SECONDS} seconds at ${ECG_RATE} samples per second, with heart rate, blood pressure and oxygen saturation measured from them`} />
+      {small && (
+        <div className="flex items-end gap-5 px-3 pb-2 pt-2.5 pr-10 tabular-nums" aria-live="off">
+          <p><span className="block text-[11px] font-semibold text-[#4dff9a]">HR</span><span className="text-[24px] font-bold leading-none text-[#4dff9a]">{nums.hr}</span></p>
+          <p><span className="block text-[11px] font-semibold text-[#ff6b6b]">ABP</span><span className="text-[20px] font-bold leading-none text-[#ff6b6b]">{nums.bp}</span></p>
+          <p><span className="block text-[11px] font-semibold text-[#5ad1ff]">SpO₂</span><span className="text-[24px] font-bold leading-none text-[#5ad1ff]">{nums.sp}</span></p>
+        </div>
+      )}
+      <button onClick={() => setSmall((v) => !v)} aria-label={small ? 'Show the full monitor' : 'Fold the monitor to its numbers'} title={small ? 'Show the full monitor' : 'Fold the monitor'}
+        className={`absolute right-2.5 grid h-7 w-7 place-items-center rounded-full bg-white/10 text-white/80 transition-opacity hover:bg-white/20 hover:text-white focus-visible:opacity-100 ${small ? 'top-1/2 -translate-y-1/2' : 'bottom-2.5 opacity-0 group-hover:opacity-100'}`}>
+        {small ? <Maximize2 size={13} aria-hidden /> : <Minimize2 size={13} aria-hidden />}
+      </button>
     </div>
   );
 }

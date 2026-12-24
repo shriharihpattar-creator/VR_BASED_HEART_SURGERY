@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Pause, Play, RotateCcw, Minus, Plus, Volume2, VolumeX, LocateFixed, HeartPulse, ChevronLeft, ChevronRight, X, ScanLine, Slice, SquareDashed, Boxes, Zap, Droplets, Tags, Route, User, BicepsFlexed, Bone, Activity, Brain, CircleDot, Heart, Stethoscope, BookOpenCheck, ChartLine, Waypoints, ClipboardCheck, Syringe, Lightbulb, FileText, LogOut, Scissors, Cable, ArrowLeft, TriangleAlert } from 'lucide-react';
+import { Pause, Play, RotateCcw, Minus, Plus, Volume2, VolumeX, LocateFixed, HeartPulse, ChevronLeft, ChevronRight, X, ScanLine, Slice, SquareDashed, Boxes, Zap, Droplets, Tags, Route, User, BicepsFlexed, Bone, Activity, Brain, CircleDot, Heart, Stethoscope, BookOpenCheck, ChartLine, Waypoints, ClipboardCheck, Syringe, Lightbulb, FileText, LogOut, Scissors, Cable, ArrowLeft, TriangleAlert, ChevronDown, ChevronUp } from 'lucide-react';
 import { SURPRISES } from '../procedures/surprises';
 import { SCENES } from '../data/scenes';
 import { SearchBox } from './SearchBox';
@@ -13,6 +14,7 @@ import { Monitor } from './Monitor';
 import type { SliceId } from '../heart/HeartSim';
 import { ProcRail, ToolTray, ImagingCards, StrokeBanner, NewCaseSheet, Debrief } from './ProcUI';
 import { CoachPanel } from '../coach/CoachPanel';
+import { GLASS } from './style';
 
 type Icon = typeof ScanLine;
 const VIEWS: [ViewKey, string, string, Icon][] = [['xray', 'X-ray', 'X', ScanLine], ['slice', 'Slice', 'C', Slice], ['cut', 'Cutaway', 'V', SquareDashed], ['explode', 'Exploded', 'U', Boxes],
@@ -23,20 +25,18 @@ const LAYER_ICONS: Partial<Record<string, Icon>> = { skin: User, muscles: Biceps
 const KIND_NAME = { vf: 'VF', block: 'heart block', tamp: 'tamponade' } as const;
 const GROUP_OF = (id: string) => (OPEN_SURGERY.has(id) ? 'Open-heart surgery' : ['cardioversion', 'defib', 'drain'].includes(id) ? 'Rhythm and emergency' : 'Catheter');
 
-/** A small keyboard hint. */
-const Key = ({ k, on }: { k: string; on?: boolean }) =>
-  <span aria-hidden className={`ml-auto shrink-0 rounded-[5px] border px-1.5 text-[10.5px] font-semibold leading-[16px] ${on ? 'border-white/30 bg-white/10 text-white/85' : 'border-[#dfe2e6] bg-white text-[#6b7079]'}`}>{k}</span>;
-
-/** A tool button in the side panel: icon, name and key, all the same size, in a two-column grid. */
+/** A toggle or action in the side panel. On: raised white with a dark dot; off: recessed grey. The keyboard shortcut is
+ *  in the tooltip (and announced via aria-keyshortcuts) instead of a badge on every button. */
 function Tile({ icon: I, label, k, on, onClick, wide, dot }: { icon?: Icon; label: string; k?: string; on?: boolean; onClick: () => void; wide?: boolean; dot?: string }) {
   return (
-    <button aria-pressed={on === undefined ? undefined : !!on} onClick={onClick}
-      className={`ix ix-lift ix-pop group flex min-h-10 min-w-0 items-center gap-1.5 rounded-[11px] border px-2 py-1 text-left text-[13px] font-medium leading-[1.15] ${wide ? 'col-span-2' : ''}
-        ${on ? 'border-[#111111] bg-[linear-gradient(180deg,#2a2d33,#111111)] font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,.12)]' : 'ix-light border-[#e6e8eb] bg-white text-[#3c4047] hover:border-[#c9cdd3] hover:text-[#111111]'}`}>
-      {dot ? <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full transition-opacity ${on ? 'ring-2 ring-white/70' : 'opacity-40'}`} style={{ background: dot }} /> : I && <I size={15} strokeWidth={on ? 2.2 : 1.8} aria-hidden className={`shrink-0 transition-transform duration-200 group-hover:scale-110 ${on ? 'text-white' : 'text-[#6b7079]'}`} />}
+    <button aria-pressed={on === undefined ? undefined : !!on} onClick={onClick} title={k ? `${label} (${k})` : undefined} aria-keyshortcuts={k}
+      className={`ix ix-pop group flex min-h-10 min-w-0 items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-left text-[13px] leading-[1.15] transition-[background-color,color,box-shadow] duration-200 ${wide ? 'col-span-2' : ''}
+        ${on ? 'bg-white font-medium text-[#111111] shadow-[0_1px_2px_rgba(16,18,22,.08),0_0_0_1px_rgba(17,17,17,.1)]' : 'ix-light bg-[#f2f2f4] text-[#5f636b] hover:bg-[#eaeaee] hover:text-[#111111]'}`}>
+      {dot ? <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full transition-opacity ${on ? '' : 'opacity-35'}`} style={{ background: dot }} />
+        : I && <I size={15} strokeWidth={on ? 2.1 : 1.8} aria-hidden className={`shrink-0 transition-colors ${on ? 'text-[#111111]' : 'text-[#8a8f98] group-hover:text-[#5f636b]'}`} />}
       {/* labels wrap instead of being cut off ("Right ventricle" on a narrow sidebar) */}
       <span className="min-w-0 flex-1 break-words">{label}</span>
-      {k && <span className="ml-auto shrink-0"><Key k={k} on={on} /></span>}
+      {on !== undefined && <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full transition-all duration-200 ${on ? 'scale-100 bg-[#111111]' : 'scale-0 bg-transparent'}`} />}
     </button>
   );
 }
@@ -45,8 +45,8 @@ function Tile({ icon: I, label, k, on, onClick, wide, dot }: { icon?: Icon; labe
 function Row({ icon: I, label, on, onClick, hint }: { icon: Icon; label: string; on?: boolean; onClick: () => void; hint?: string }) {
   return (
     <button aria-pressed={on === undefined ? undefined : !!on} onClick={onClick} title={hint}
-      className={`ix group flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] ${on ? 'bg-[linear-gradient(180deg,#2a2d33,#111111)] font-medium text-white' : 'ix-light text-[#2b2e33] hover:bg-[#f1f2f4]'}`}>
-      <I size={15} strokeWidth={1.9} aria-hidden className={`shrink-0 ${on ? 'text-white' : 'text-[#6b7079] group-hover:text-[#5d626b]'}`} />
+      className={`ix group flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] ${on ? 'bg-[#111111] font-medium text-white' : 'ix-light text-[#2b2e33] hover:bg-[#f2f2f4]'}`}>
+      <I size={15} strokeWidth={1.9} aria-hidden className={`shrink-0 ${on ? 'text-white' : 'text-[#8a8f98] group-hover:text-[#5f636b]'}`} />
       <span className="truncate">{label}</span>
       <ChevronRight size={14} aria-hidden className={`ml-auto shrink-0 transition-transform duration-200 group-hover:translate-x-0.5 ${on ? 'text-white/70' : 'text-[#c3c7cd]'}`} />
     </button>
@@ -56,26 +56,28 @@ function Row({ icon: I, label, on, onClick, hint }: { icon: Icon; label: string;
 /** A titled group in the side panel. `grid` lays its children out two to a row. */
 function Section({ title, children, grid = true, aside }: { title: string; children: React.ReactNode; grid?: boolean; aside?: React.ReactNode }) {
   return (
-    <section className="border-t border-[#eef0f2] py-4 first:border-t-0 first:pt-0">
-      <h2 className="mb-2.5 flex items-center text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6b7079]">{title}<span className="ml-auto normal-case tracking-normal">{aside}</span></h2>
+    <section className="pb-4 pt-1 last:pb-1">
+      <h2 className="mb-2 flex items-center text-[12.5px] font-semibold text-[#111111]/55">{title}<span className="ml-auto font-medium">{aside}</span></h2>
       <div className={grid ? 'grid grid-cols-2 gap-1.5' : 'space-y-0.5'}>{children}</div>
     </section>
   );
 }
 
-const PANEL = 'pointer-events-auto absolute bottom-24 left-4 top-16 z-20 flex w-[332px] flex-col overflow-hidden rounded-[22px] border border-[#e9ebee] bg-white/95 shadow-[0_1px_2px_rgba(16,18,22,.05),0_24px_48px_-28px_rgba(16,18,22,.28)]';
+const PANEL = `pointer-events-auto absolute left-4 top-16 z-20 flex max-h-[calc(100%-10rem)] w-[300px] flex-col overflow-hidden rounded-[20px] ${GLASS}`;
 
 /** The panel's header: where you are, and the way back. */
 function PanelHead({ title, sub, back }: { title: string; sub: string; back?: { label: string; onClick: () => void } }) {
   return (
-    <div className="border-b border-[#eef0f2] px-4 pb-3 pt-4">
+    <div className="flex items-center gap-3 px-4 pb-3 pt-4">
       {back && (
-        <button className="mb-2 inline-flex items-center gap-1.5 text-[12px] font-medium text-[#5d626b] transition-colors hover:text-[#111111]" onClick={back.onClick}>
-          <ArrowLeft size={13} aria-hidden /> {back.label}
+        <button className="ix ix-light grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#f2f2f4] text-[#3c4047] transition-colors hover:bg-[#e8e8ec] hover:text-[#111111]" onClick={back.onClick} aria-label={back.label} title={back.label}>
+          <ArrowLeft size={16} aria-hidden />
         </button>
       )}
-      <p className="text-[17px] font-semibold tracking-[-0.01em] text-[#111111]">{title}</p>
-      <p className="text-[12px] text-[#6b7079]">{sub}</p>
+      <div className="min-w-0">
+        <p className="text-[16px] font-semibold tracking-[-0.01em] text-[#111111]">{title}</p>
+        <p className="truncate text-[12px] text-[#5f636b]">{sub}</p>
+      </div>
     </div>
   );
 }
@@ -84,22 +86,19 @@ function BodyRail() {
   const s = useApp();
   return (
     <aside className={PANEL} aria-label="Body controls">
-      <PanelHead title="Human body" sub="Z-Anatomy model · click any part" />
-      <div className="flex-1 overflow-y-auto px-4 pb-4 pt-3">
+      <PanelHead title="Human body" sub="Click any part to learn about it" />
+      <div className="flex-1 overflow-y-auto px-4 pb-4">
         <div className="mb-3"><SearchBox /></div>
         <Section title="Layers">
           {LAYER_LABELS.map(([k, l]) => <Tile key={k} icon={LAYER_ICONS[k]} dot={k === 'arteries' ? '#d0242a' : k === 'veins' ? '#2f5fd6' : undefined} label={l} on={s.layers[k]} onClick={() => s.toggleLayer(k)} />)}
         </Section>
-        <Section title="Heart" grid={false}>
-          <button className="pill pill-primary w-full" onClick={() => s.setSpace('heart')}><HeartPulse size={16} aria-hidden /> Open the heart</button>
-        </Section>
-        <Section title="Blood flow" grid={false}>
-          <div className="space-y-1.5 text-[12.5px] leading-relaxed text-[#5d626b]">
-            <p className="flex items-center gap-2"><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#d0242a]" /> Oxygen-rich blood (arteries, pulmonary veins)</p>
-            <p className="flex items-center gap-2"><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#2f5fd6]" /> Low-oxygen blood (veins, pulmonary arteries)</p>
-            <p className="pt-1">The bright wave running out along the arteries is the pulse from each heartbeat.</p>
+        <Section title="Blood colors" grid={false}>
+          <div className="space-y-1.5 text-[12.5px] leading-relaxed text-[#5f636b]">
+            <p className="flex items-center gap-2"><span className="h-2 w-2 shrink-0 rounded-full bg-[#d0242a]" /> Oxygen-rich: arteries, pulmonary veins</p>
+            <p className="flex items-center gap-2"><span className="h-2 w-2 shrink-0 rounded-full bg-[#2f5fd6]" /> Low-oxygen: veins, pulmonary arteries</p>
           </div>
         </Section>
+        <button className="pill pill-primary w-full" onClick={() => s.setSpace('heart')}><HeartPulse size={16} aria-hidden /> Open the heart</button>
       </div>
     </aside>
   );
@@ -109,11 +108,11 @@ function BodyRail() {
 function SlicePanel() {
   const s = useApp();
   return (
-    <div className="col-span-2 mt-1 rounded-[14px] border border-[#eceef1] bg-[#f7f8f9] p-3" aria-label="Slice">
-      <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6b7079]">Echo views</p>
+    <div className="col-span-2 mt-1 rounded-[12px] bg-[#f2f2f4] p-3" aria-label="Slice">
+      <p className="mb-2 text-[12.5px] font-semibold text-[#111111]/55">Echo views</p>
       <div className="flex flex-wrap gap-1.5">{SLICES.map(([id, l]) => (
         <button key={id} aria-pressed={s.sliceView === id} onClick={() => s.setSliceView(id)}
-          className={`h-8 rounded-[9px] px-2.5 text-[12.5px] font-medium transition-colors ${s.sliceView === id ? 'bg-[#111111] text-white' : 'bg-white text-[#2b2e33] ring-1 ring-[#e6e8eb] hover:ring-[#cdd1d7]'}`}>{l}</button>
+          className={`h-8 rounded-[9px] px-2.5 text-[12.5px] font-medium transition-colors ${s.sliceView === id ? 'bg-[#111111] text-white' : 'bg-white text-[#3c4047] hover:text-[#111111]'}`}>{l}</button>
       ))}</div>
       <label className="mt-3 block text-[12px] text-[#5d626b]">
         <span className="flex justify-between"><span>Cut position</span><span className="font-semibold tabular-nums text-[#111111]">{s.sliceMm > 0 ? '+' : ''}{s.sliceMm} mm</span></span>
@@ -124,17 +123,51 @@ function SlicePanel() {
   );
 }
 
+type Tab = 'explore' | 'learn' | 'practice';
+const TABS: [Tab, string][] = [['explore', 'Explore'], ['learn', 'Learn'], ['practice', 'Practice']];
+const tabKey = 'cv.railTab';
+function readTab(): Tab { try { const t = sessionStorage.getItem(tabKey); return t === 'learn' || t === 'practice' ? t : 'explore'; } catch { return 'explore'; } }
+
 function Rail() {
   const s = useApp();
   const explore = s.mode === 'explore';
   const groups = ['Catheter', 'Open-heart surgery', 'Rhythm and emergency'];
+  const [tab, setTab] = useState<Tab>(readTab);
+  const pick = (t: Tab) => { setTab(t); try { sessionStorage.setItem(tabKey, t); } catch { /* private mode */ } };
+  // a guided scene that is running belongs to the Learn tab: show it there
+  useEffect(() => { if (s.scene && tab !== 'learn') pick('learn'); }, [s.scene]); // eslint-disable-line react-hooks/exhaustive-deps
+  const caseSub = s.cs ? `${s.cs.tm === 'learn' ? 'Learn mode' : s.cs.tm === 'practice' ? 'Practice mode' : 'Exam mode'}${s.cs.level ? `, level ${s.cs.level}` : ''}${s.cs.timeLimit ? `, ${Math.round(s.cs.timeLimit / 60)} min limit` : ''}${s.cs.seed != null ? `, seed ${s.cs.seed}` : ''}` : '';
+  const viewAndInside = (
+    <>
+      <Section title="View">
+        {VIEWS.map(([k, l, key, I]) => <Tile key={k} icon={I} label={l} k={key} on={s.view[k]} onClick={() => s.toggleView(k)} />)}
+        {s.view.slice && !s.proc && !s.inside && <SlicePanel />}
+      </Section>
+      <Section title="Go inside" aside={s.inside ? <button className="text-[12px] font-medium text-[#111111] hover:underline" onClick={() => bus.emit({ type: 'outside' })}>Back outside</button> : null}>
+        {STOPS.map(([id, l, , k]) => <Tile key={id} label={l} k={k} on={s.inside === id} onClick={() => bus.emit({ type: 'inside', id })} />)}
+        <Tile wide icon={Route} label="Blood tour" k="T" on={s.tour} onClick={() => { if (s.tour) bus.emit({ type: 'outside' }); else { useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); } }} />
+      </Section>
+    </>
+  );
   return (
     <aside className={PANEL} aria-label="Controls">
-      <PanelHead title={explore ? 'The heart' : 'Training case'} sub={explore ? 'Live, beating · click any part' : s.cs ? `${s.cs.tm === 'learn' ? 'Learn mode' : s.cs.tm === 'practice' ? 'Practice mode' : 'Exam mode'}${s.cs.level ? ` · level ${s.cs.level}` : ''}${s.cs.timeLimit ? ` · ${Math.round(s.cs.timeLimit / 60)} min limit` : ''}${s.cs.seed != null ? ` · seed ${s.cs.seed}` : ''}` : ''}
+      <PanelHead title={explore ? 'The heart' : 'Training case'} sub={explore ? 'Live and beating. Click any part.' : caseSub}
         back={{ label: 'Back to the body', onClick: () => s.setSpace('body') }} />
-      <div className="flex-1 overflow-y-auto px-4 pb-4 pt-3">
-        {explore && <div className="mb-3"><SearchBox /></div>}
-
+      {explore && (
+        <div className="px-4 pb-3">
+          <SearchBox />
+          <div role="tablist" aria-label="Panel" className="mt-3 grid grid-cols-3 rounded-[11px] bg-[#f2f2f4] p-1">
+            {TABS.map(([id, l]) => (
+              <button key={id} role="tab" aria-selected={tab === id} onClick={() => pick(id)}
+                className={`relative h-8 rounded-[8px] text-[13px] font-medium transition-colors ${tab === id ? 'text-[#111111]' : 'text-[#5f636b] hover:text-[#111111]'}`}>
+                {tab === id && <motion.span layoutId="rail-tab" aria-hidden className="absolute inset-0 -z-0 rounded-[8px] bg-white shadow-[0_1px_2px_rgba(16,18,22,.12)]" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+                <span className="relative">{l}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="flex-1 overflow-y-auto px-4 pb-4 pt-1">
         {!explore && s.cs && (
           <Section title={s.cs.stage === 'diag' ? 'Your diagnosis' : s.cs.stage === 'treat' ? 'Choose the treatment' : 'Case'} grid={false}>
             {s.cs.stage === 'explore' && <Row icon={ClipboardCheck} label="Diagnose" onClick={s.openDiagnosis} hint="D" />}
@@ -146,35 +179,31 @@ function Rail() {
             <Row icon={LogOut} label="Exit training" onClick={s.exitCase} />
           </Section>
         )}
-
-        <Section title="View">
-          {VIEWS.map(([k, l, key, I]) => <Tile key={k} icon={I} label={l} k={key} on={s.view[k]} onClick={() => s.toggleView(k)} />)}
-          {s.view.slice && !s.proc && !s.inside && <SlicePanel />}
-        </Section>
-
-        <Section title="Go inside" aside={s.inside ? <button className="text-[11.5px] font-medium text-[#111111] hover:underline" onClick={() => bus.emit({ type: 'outside' })}>Back outside</button> : null}>
-          {STOPS.map(([id, l, , k]) => <Tile key={id} label={l} k={k} on={s.inside === id} onClick={() => bus.emit({ type: 'inside', id })} />)}
-          <Tile wide icon={Route} label="Blood tour" k="T" on={s.tour} onClick={() => { if (s.tour) bus.emit({ type: 'outside' }); else { useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); } }} />
-        </Section>
-
-        {explore && (
+        {(!explore || tab === 'explore') && viewAndInside}
+        {explore && tab === 'explore' && (
+          <Section title="Condition" aside={<span className="text-[#5f636b]">{CONDITIONS[s.cond].short}</span>}>
+            {(Object.keys(CONDITIONS) as ConditionId[]).map((c) => <Tile key={c} label={CONDITIONS[c].short} on={s.cond === c} onClick={() => s.setCond(c)} />)}
+          </Section>
+        )}
+        {explore && tab === 'learn' && (
           <>
             <Section title="Guided scenes" grid={false}>
               {SCENES.map((sc) => <Row key={sc.id} icon={Waypoints} label={sc.title} on={s.scene?.id === sc.id} onClick={() => (s.scene?.id === sc.id ? s.endScene() : s.startScene(sc.id))} />)}
             </Section>
-            <Section title="Condition" aside={<span className="text-[11.5px] text-[#6b7079]">{CONDITIONS[s.cond].short}</span>}>
-              {(Object.keys(CONDITIONS) as ConditionId[]).map((c) => <Tile key={c} label={CONDITIONS[c].short} on={s.cond === c} onClick={() => s.setCond(c)} />)}
-            </Section>
-            <Section title="Training">
-              <Tile wide icon={Stethoscope} label="Start a patient case" k="N" onClick={() => s.setSheet('newcase')} />
+            <Section title="Check yourself">
               <Tile icon={BookOpenCheck} label="Quiz" k="K" onClick={() => { useApp.setState({ quiz: null }); s.setSheet('quiz'); }} />
               <Tile icon={ChartLine} label="Progress" k="P" onClick={() => s.setSheet('progress')} />
             </Section>
-            <Section title="Complication drills" grid={false} aside={<span className="text-[11.5px] text-[#c4161c]">emergency</span>}>
+          </>
+        )}
+        {explore && tab === 'practice' && (
+          <>
+            <button className="pill pill-primary mb-4 w-full" onClick={() => s.setSheet('newcase')} title="Start a patient case (N)" aria-keyshortcuts="N"><Stethoscope size={16} aria-hidden /> Start a patient case</button>
+            <Section title="Complication drills" grid={false} aside={<span className="text-[#c4161c]">emergency</span>}>
               {SURPRISES.map((x) => <Row key={x.proc} icon={TriangleAlert} label={`${PROCEDURES[x.proc].name} · ${KIND_NAME[x.kind]}`} hint={x.name} onClick={() => s.practise(x.proc, { surprise: true })} />)}
             </Section>
             {groups.map((g) => (
-              <Section key={g} title={g === 'Catheter' ? 'Practice · catheter' : g === 'Open-heart surgery' ? 'Practice · open-heart' : 'Practice · rhythm and emergency'} grid={false}>
+              <Section key={g} title={g === 'Catheter' ? 'Catheter procedures' : g === 'Open-heart surgery' ? 'Open-heart surgery' : 'Rhythm and emergency'} grid={false}>
                 {TREATMENTS.filter(([id]) => GROUP_OF(id) === g).map(([id]) => <Row key={id} icon={g === 'Open-heart surgery' ? Scissors : g === 'Catheter' ? Cable : Zap} label={PROCEDURES[id].name} onClick={() => s.practise(id)} />)}
               </Section>
             ))}
@@ -194,18 +223,18 @@ function PlaybackBar() {
       {l}</button>
   );
   const icon = 'ix ix-light flex h-9 w-9 items-center justify-center rounded-[10px] text-[#2b2e33] hover:bg-[#f1f2f4] hover:text-[#111111] [&_svg]:transition-transform [&_svg]:duration-200 hover:[&_svg]:scale-110';
-  const sep = <span aria-hidden className="mx-1 h-6 w-px bg-[#e6e8eb]" />;
+  const sep = <span aria-hidden className="mx-1 h-6 w-px bg-black/[0.07]" />;
   return (
-    <div className="pointer-events-auto absolute bottom-6 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-[16px] border border-[#e9ebee] bg-white/95 px-2 py-1.5 shadow-[0_1px_2px_rgba(16,18,22,.05),0_18px_40px_-24px_rgba(16,18,22,.3)]" role="toolbar" aria-label="Heartbeat controls">
+    <div className={`pointer-events-auto absolute bottom-6 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-[16px] px-2 py-1.5 ${GLASS}`} role="toolbar" aria-label="Heartbeat controls">
       <button className={icon} onClick={s.togglePause} aria-label={s.paused ? 'Play' : 'Pause'}>{s.paused ? <Play size={17} /> : <Pause size={17} />}</button>
       <button className={icon} onClick={s.restart} aria-label="Restart the beat"><RotateCcw size={17} /></button>
       {sep}
-      <div className="flex rounded-[10px] bg-[#f1f2f4] p-1" role="group" aria-label="Speed">{seg(0.25, '0.25×')}{seg(1, '1×')}{seg(2, '2×')}</div>
+      <div className="flex rounded-[10px] bg-[#f2f2f4] p-1" role="group" aria-label="Speed">{seg(0.25, '0.25×')}{seg(1, '1×')}{seg(2, '2×')}</div>
       {sep}
       <button className={icon} onClick={() => s.setHr(-6)} aria-label="Lower the base heart rate"><Minus size={17} /></button>
       <span className="w-[84px] text-center leading-tight" title="Sinus (SA node) rate you set, in beats per minute. The monitor's HR is the measured ventricular rate: in complete heart block the ventricles beat slowly on their own (about 40/min) while the atria keep this rate; atrial fibrillation and other rhythms also change it.">
         <span className="block text-[15px] font-semibold tabular-nums text-[#111111]">{s.hr}</span>
-        <span className="block text-[10.5px] font-medium uppercase tracking-[0.1em] text-[#5f636b]">sinus rate</span>
+        <span className="block text-[11px] font-medium text-[#5f636b]">beats/min</span>
       </span>
       <button className={icon} onClick={() => s.setHr(6)} aria-label="Raise the base heart rate"><Plus size={17} /></button>
       {sep}
@@ -219,8 +248,8 @@ function PlaybackBar() {
 function SceneSteps() {
   const s = useApp(); const sc = s.scene!; const scene = SCENES.find((x) => x.id === sc.id)!; const n = scene.steps.length;
   return (
-    <div className="mt-4 flex items-center gap-2 border-t border-black/5 pt-3">
-      <span className="mr-auto text-[12px] font-semibold text-ink-2">{scene.title} · step {sc.i + 1} of {n}</span>
+    <div className="mt-3 flex items-center gap-2 border-t border-black/[0.06] pt-3">
+      <span className="mr-auto text-[12px] font-semibold text-ink-2">{scene.title}, step {sc.i + 1} of {n}</span>
       <button className="chip !h-8 !px-2.5" onClick={() => s.sceneStep(-1)} disabled={sc.i === 0} aria-label="Previous step"><ChevronLeft size={16} aria-hidden /></button>
       {sc.i < n - 1
         ? <button className="pill pill-primary !h-8 inline-flex items-center gap-1 !px-3 text-[13px]" onClick={() => s.sceneStep(1)} aria-label="Next step">Next <ChevronRight size={15} aria-hidden /></button>
@@ -231,14 +260,22 @@ function SceneSteps() {
 }
 
 function InfoCard() {
-  const msg = useApp((s) => s.msg); const mode = useApp((s) => s.mode); const scene = useApp((s) => s.scene);
+  const msg = useApp((s) => s.msg); const scene = useApp((s) => s.scene);
+  // can be folded to its title to give the heart more room; new information unfolds it again
+  const [open, setOpen] = useState(true);
+  useEffect(() => { setOpen(true); }, [msg.t, msg.b]);
   return (
-    <div className="pointer-events-auto rounded-[22px] border border-[#e9ebee] bg-white/95 p-5 shadow-[0_1px_2px_rgba(16,18,22,.05),0_24px_48px_-28px_rgba(16,18,22,.28)]" aria-live="polite">
-      <AnimatePresence mode="wait">
-        <motion.div key={msg.t + msg.b} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.24 }}>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6b7079]">{mode === 'case' ? 'Training' : 'Information'}</p>
-          <h2 className="mt-1 text-[20px] font-semibold leading-tight">{msg.t}</h2>
-          <p className="mt-2 text-[15px] leading-relaxed text-ink-strong">{msg.b}</p>
+    <div className={`pointer-events-auto rounded-[20px] px-4 py-3.5 ${GLASS}`} aria-live="polite">
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div key={msg.t + msg.b} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}>
+          <div className="flex items-start gap-2">
+            <h2 className="min-w-0 flex-1 pt-0.5 text-[16px] font-semibold leading-snug text-[#111111]">{msg.t}</h2>
+            <button onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-label={open ? 'Fold the information card' : 'Unfold the information card'}
+              className="ix ix-light -mr-1 grid h-7 w-7 shrink-0 place-items-center rounded-full text-[#5f636b] hover:bg-[#f2f2f4] hover:text-[#111111]">
+              {open ? <ChevronUp size={16} aria-hidden /> : <ChevronDown size={16} aria-hidden />}
+            </button>
+          </div>
+          {open && <p className="mt-1.5 text-[13.5px] leading-relaxed text-[#424245]">{msg.b}</p>}
         </motion.div>
       </AnimatePresence>
       {scene && <SceneSteps />}
@@ -268,10 +305,10 @@ export function SimScreen() {
       <Debrief />
       <CoachPanel />
       <Slide from="right" delay={0.85}>
-        <div className="pointer-events-none absolute right-4 top-16 z-20 flex w-[380px] flex-col gap-4">
+        <div className="pointer-events-none absolute right-4 top-16 z-20 flex w-[320px] flex-col gap-4">
           {pick ? <PartCard /> : <InfoCard />}
         </div>
-        <div className="pointer-events-auto absolute bottom-24 right-4 z-20 w-[380px]"><Monitor /></div>
+        <div className="pointer-events-auto absolute bottom-24 right-4 z-20 w-[320px]"><Monitor /></div>
       </Slide>
       {!inProc && <Slide from="up" delay={0.95}><PlaybackBar /></Slide>}
       <Entering />

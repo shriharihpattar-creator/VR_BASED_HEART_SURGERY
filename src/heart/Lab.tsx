@@ -33,6 +33,14 @@ export function Lab() {
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
   }, []);
 
+  const shadowTex = useMemo(() => {
+    const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d')!;
+    const gr = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+    gr.addColorStop(0, 'rgba(70,45,50,0.30)'); gr.addColorStop(0.4, 'rgba(70,45,50,0.14)'); gr.addColorStop(1, 'rgba(60,40,45,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 256);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  }, []);
+
   return (
     <group visible={!inside}>
       <hemisphereLight args={['#ffffff', '#cfc4bf', 0.35]} />
@@ -43,14 +51,11 @@ export function Lab() {
         <circleGeometry args={[3.2, 64]} />
         <meshBasicMaterial map={floorTex} transparent />
       </mesh>
+      {/* the heart floats over a soft shadow, instead of standing on a tall column */}
       <group visible={space === 'heart'}>
-      <mesh position={[0, 0.45, -0.7]}>
-        <cylinderGeometry args={[0.16, 0.22, 0.9, 48]} />
-        <meshStandardMaterial color="#d2d2d7" metalness={0.6} roughness={0.25} />
-      </mesh>
-      <mesh position={[0, 0.905, -0.7]} rotation-x={Math.PI / 2}>
-        <torusGeometry args={[0.17, 0.005, 8, 64]} />
-        <meshStandardMaterial color="#b7b7bd" metalness={0.9} roughness={0.2} />
+      <mesh position={[0, 0.9, -0.7]} rotation-x={-Math.PI / 2} renderOrder={-1}>
+        <circleGeometry args={[0.24, 48]} />
+        <meshBasicMaterial map={shadowTex} transparent depthWrite={false} />
       </mesh>
       </group>
     </group>

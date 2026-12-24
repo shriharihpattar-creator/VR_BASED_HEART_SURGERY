@@ -7,6 +7,7 @@ import { useApp, type TrainMode } from '../app/store';
 import { session } from '../procedures/session';
 import { OPEN_SURGERY, TOOLS, lower, TRAY, type ToolId } from '../procedures/defs';
 import { imaging } from '../procedures/Imaging';
+import { GLASS, DEVICE } from './style';
 import { CONDITIONS, TREATMENT_FOR, TREATMENT_WHY, TREATMENTS, CASES, DIAGNOSES } from '../engine/conditions';
 import { downloadCSV, downloadJSON, listAttempts, type Attempt } from '../app/attempts';
 import type { Assessment } from '../assessment/types';
@@ -62,7 +63,7 @@ export function ProcRail() {
   const needTool = p.tool && p.held !== p.tool;
   const secs = Math.max(0, Math.round(((now || performance.now()) - cs.t0) / 1000));
   return (
-    <aside className="glass pointer-events-auto absolute bottom-24 left-4 top-16 z-20 w-[300px] overflow-y-auto rounded-card p-5 shadow-card" aria-label="Procedure">
+    <aside className={`pointer-events-auto absolute left-4 top-16 z-20 max-h-[calc(100%-10rem)] w-[300px] overflow-y-auto rounded-[20px] p-5 ${GLASS}`} aria-label="Procedure">
       <div className="flex items-center justify-between">
         <p className="text-[12px] font-semibold text-accent">{cs.tm === 'learn' ? 'Learn' : cs.tm === 'practice' ? 'Practice' : 'Exam'} · {p.name}</p>
         {cs.timeLimit ? (() => { const left = Math.max(0, cs.timeLimit - secs); return (
@@ -162,7 +163,7 @@ export function ToolTray() {
       className={`chip !h-6 !min-h-0 !px-3 !text-[11px] ${grp === g ? '!bg-ink !text-white' : ''} ${guided && need && groupOf(need) === g && grp !== g ? 'ix-hint' : ''}`}>{label}</button>
   );
   return (
-    <div className="glass pointer-events-auto absolute bottom-3 left-[328px] right-[408px] z-20 rounded-[20px] px-2 py-2 shadow-card" role="toolbar" aria-label="Instrument tray">
+    <div className={`pointer-events-auto absolute bottom-3 left-[332px] right-[352px] z-20 rounded-[20px] px-2 py-2 ${GLASS}`} role="toolbar" aria-label="Instrument tray">
       <div className="mb-1.5 flex justify-center gap-1" role="tablist" aria-label="Tray section">
         {tab('cath', 'Catheter lab')}{tab('open', 'Surgical')}
         <button className="chip !h-6 !min-h-0 !px-2.5 !text-[11px] inline-flex items-center gap-1" onClick={() => useApp.getState().openToolCard(p.held ?? p.tool ?? (grp === 'open' ? 'scissors' : 'sheath'))}
@@ -198,18 +199,18 @@ function XrayInfo() {
   const near = v.off != null && Math.abs(v.off) <= v.tol;
   const fill = v.off == null ? 0 : Math.max(0.04, 1 - Math.min(1, Math.abs(v.off) / 40));
   return (
-    <div className="mt-1.5 space-y-1.5 px-1 pb-0.5 text-[12px] leading-tight" aria-live="polite">
-      <div className="flex items-baseline justify-between gap-2"><span className="text-ink-2">Tool</span><span className="truncate font-semibold text-ink">{v.tool ?? 'None picked'}</span></div>
+    <div className="mt-1.5 space-y-1.5 px-2 pb-1.5 text-[12px] leading-tight" aria-live="polite">
+      <div className="flex items-baseline justify-between gap-2"><span className="text-white/55">Tool</span><span className="truncate font-semibold text-white">{v.tool ?? 'None picked'}</span></div>
       <div>
         <div className="flex items-baseline justify-between gap-2">
-          <span className="text-ink-2">Tip to mark</span>
-          <span className={`font-semibold tabular-nums ${near ? 'text-[#248a3d]' : 'text-ink'}`}>
+          <span className="text-white/55">Tip to mark</span>
+          <span className={`font-semibold tabular-nums ${near ? 'text-[#4dff9a]' : 'text-white'}`}>
             {v.off == null ? '—' : near ? 'On the mark' : `${Math.abs(v.off).toFixed(1)} mm ${v.off < 0 ? 'short' : 'past'}`}
           </span>
         </div>
-        {v.off != null && <div className="mt-1 h-1 overflow-hidden rounded-full bg-line" aria-hidden><div className={`h-full rounded-full transition-[width] duration-200 ${near ? 'bg-[#34c759]' : 'bg-ink'}`} style={{ width: `${fill * 100}%` }} /></div>}
+        {v.off != null && <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/15" aria-hidden><div className={`h-full rounded-full transition-[width] duration-200 ${near ? 'bg-[#34c759]' : 'bg-white'}`} style={{ width: `${fill * 100}%` }} /></div>}
       </div>
-      <div className="flex items-baseline justify-between gap-2"><span className="text-ink-2">Step</span><span className="font-semibold tabular-nums text-ink">{v.i} of {v.n}{v.cine ? <span className="ml-1.5 rounded-full bg-[#fff4e0] px-1.5 py-px text-[10px] font-semibold text-[#9a5b00]">Dye</span> : null}</span></div>
+      <div className="flex items-baseline justify-between gap-2"><span className="text-white/55">Step</span><span className="font-semibold tabular-nums text-white">{v.i} of {v.n}{v.cine ? <span className="ml-1.5 rounded-full bg-[#ff9f0a]/20 px-1.5 py-px text-[10px] font-semibold text-[#ffb340]">Dye</span> : null}</span></div>
     </div>
   );
 }
@@ -217,7 +218,7 @@ function XrayInfo() {
 function CanvasSlot({ el, label }: { el: HTMLCanvasElement; label: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { const box = ref.current; if (!box) return; el.className = 'block h-full w-full rounded-[14px]'; el.setAttribute('role', 'img'); el.setAttribute('aria-label', label); box.appendChild(el); return () => { if (el.parentElement === box) box.removeChild(el); }; }, [el, label]);
-  return <div ref={ref} className="h-[208px] w-[208px] overflow-hidden rounded-[14px] bg-black" />;
+  return <div ref={ref} className="h-[208px] w-[208px] overflow-hidden rounded-[15px] bg-black" />;
 }
 
 export function ImagingCards() {
@@ -228,8 +229,8 @@ export function ImagingCards() {
   if (!p || p.done || xr || OPEN_SURGERY.has(p.id)) return null;
   return (
     <div className="pointer-events-none absolute left-[332px] top-16 z-20 flex gap-3">
-      <figure className="card w-[224px] p-2"><CanvasSlot el={imaging.fluoro} label="Simulated X-ray image of the heart and the instruments" /><figcaption className="px-1 pt-1.5 text-[12px] font-semibold text-ink">X-ray <span className="font-normal text-ink-2">· simulated</span></figcaption><XrayInfo /></figure>
-      {ice && <figure className="card p-2"><CanvasSlot el={imaging.ice} label="ICE ultrasound image from the right atrium" /><figcaption className="px-1 pt-1 text-[12px] font-semibold text-ink-2">ICE ultrasound</figcaption></figure>}
+      <figure className={`w-[224px] ${DEVICE}`}><CanvasSlot el={imaging.fluoro} label="Simulated X-ray image of the heart and the instruments" /><figcaption className="px-2 pt-2 text-[12px] font-semibold text-white">X-ray <span className="font-normal text-white/55">(simulated)</span></figcaption><XrayInfo /></figure>
+      {ice && <figure className={DEVICE}><CanvasSlot el={imaging.ice} label="ICE ultrasound image from the right atrium" /><figcaption className="px-2 pb-1 pt-2 text-[12px] font-semibold text-white">ICE ultrasound</figcaption></figure>}
     </div>
   );
 }
