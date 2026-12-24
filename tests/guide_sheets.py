@@ -53,9 +53,9 @@ async def main():
         results['guide_then_training'] = guide_shown and on_top and (await state(pg))['sheet'] is None
         await ctx.close()
 
-        # 4. the Complication training tile on the start screen (sheet opens after the fly-in)
+        # 4. Start a patient case on the landing page (the sheet opens after the fly-in)
         ctx, pg = await fresh(b)
-        await pg.get_by_role('button', name='Complication training', exact=False).first.click(); await pg.wait_for_timeout(3500)
+        await pg.get_by_role('button', name='Start a patient case', exact=True).first.click(); await pg.wait_for_timeout(3500)
         x = pg.get_by_role('dialog', name='New case').get_by_role('button', name='Close')
         on_top = await top_is(pg, x); await x.click(); await pg.wait_for_timeout(800)
         results['tile_then_close'] = on_top and (await state(pg))['sheet'] is None

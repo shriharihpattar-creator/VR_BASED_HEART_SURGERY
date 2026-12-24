@@ -13,6 +13,8 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 
 ## Use it
 
+- **Landing page:** the address opens on a landing page over the live 3D body. Scroll and the camera glides into the chest,
+  the heart lifts out, and the page tells the story section by section; every picture and button opens that part of the simulator.
 - **Laptop:** open the live app in Chrome or Edge. Drag to turn, scroll to zoom, press `?` for every shortcut.
   A 3-step guide opens on the first visit (Settings → *Show the 3-step guide* brings it back).
 - **Offline:** after the first visit the whole app (about 27 MB) is cached; it opens without a network, also in the Quest
@@ -39,7 +41,8 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 
 | | |
 | --- | --- |
-| ![Start](docs/screenshots/01-start.jpg) Start | ![Body](docs/screenshots/03-body.jpg) Body view, click any part |
+| ![Landing page](docs/screenshots/01-start.jpg) Landing page, over the live body | ![The heart lifts out](docs/screenshots/18-landing-heart-lifts.jpg) Scrolling lifts the heart out of the chest |
+| ![Landing sections](docs/screenshots/19-landing-sections.jpg) Each picture opens that view in the simulator | ![Body](docs/screenshots/03-body.jpg) Body view, click any part |
 | ![Heart](docs/screenshots/04-heart.jpg) The heart with labels | ![Inside](docs/screenshots/05-inside-left-ventricle.jpg) Inside the left ventricle |
 | ![Slice](docs/screenshots/06-slice.jpg) Slice | ![Case](docs/screenshots/07-case.jpg) A training case (rhythm name hidden) |
 | ![Stent](docs/screenshots/09-procedure-stent.jpg) Coronary stent, inflating | ![Debrief](docs/screenshots/10-debrief.jpg) Debrief |
@@ -50,6 +53,10 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 
 ## What works now
 
+- **Landing page:** a scroll story over the live 3D scene (camera from the whole body into the chest, then the heart rising
+  out, driven by the same lift as zooming in), then sections for the body, the heart views, training (all 14 treatments start
+  straight from their buttons), instruments, VR (copy-the-address steps for the headset) and learning. Smooth hand-over: the page
+  fades while the camera flies to the chosen view; the logo brings you back. The 3D view stops drawing while the page covers it.
 - **Body view (EasyAnat-style):** Z-Anatomy skin (see-through), skeleton, organs, brain and muscles as layers you switch on and off.
 - **Real blood flow:** 1,950 artery and vein segments from Z-Anatomy, oriented away from or back to the heart. Red cells stream
   through translucent vessels; arteries surge with each beat and a pulse wave runs out from the heart; veins flow steadily back.
@@ -180,6 +187,7 @@ npm test         # engine, vital-sign and procedure unit tests (all 14 treatment
 python3 tests/vr_emulator.py /tmp            # enter VR, grab, resize, panel press, teleport, snap-turn (IWER, Quest 3)
 python3 tests/e2e_procedures.py /tmp         # all 14 treatments with the mouse in the browser
 python3 tests/guide_sheets.py                # first visit: the welcome guide never blocks Training / New case / Debrief
+python3 tests/landing.py                     # landing page: scroll story, section bar, every button into the simulator and back
 python3 tests/vr_procedures.py /tmp controller   # all 14 treatments with emulated Quest controllers
 python3 tests/vr_procedures.py /tmp hand stent   # with emulated hands (pinch)
 python3 tests/offline.py                     # loads once, goes offline, reloads: body and heart still load
@@ -200,9 +208,10 @@ src/procedures/ routes and targets measured on the heart (geometry), the 14 proc
 src/heart/    HeartSim (three.js scene: mesh, shaders, valves, particles, slice), HeartView, Lab
 src/body/     BodyScene (layers, picking, VesselSystem with blood flow), BodyView, loaders
 src/data/     curated anatomy notes (how it works, when it goes wrong), quiz questions
-src/ui/       start screen, simulation screen, monitor, procedure controls, quiz, progress, settings, guide, shortcuts
+src/ui/       landing page, simulation screen, monitor, procedure controls, quiz, progress, settings, guide, shortcuts
 src/vr/       XR store and VR entry
-src/app/      zustand store (case flow, modes, scoring), attempts (IndexedDB, CSV), command bus
+src/app/      zustand store (case flow, modes, scoring), attempts (IndexedDB, CSV), command bus,
+              Director (body ↔ heart moves), LandingCamera (landing page camera and screen framing)
 public/models heart mesh, body layers, vessel centre-lines, descriptions
 tools/        za_export.py (Blender bpy export from Z-Anatomy), build_body.py, build_real_heart.py,
               make_lods.mjs (low-detail triangle lists with meshoptimizer)

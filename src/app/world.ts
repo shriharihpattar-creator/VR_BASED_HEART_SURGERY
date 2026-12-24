@@ -4,9 +4,17 @@ import type { BodyScene } from '../body/BodyScene';
 import type { BeatOutputs } from '../engine/physiology';
 
 export const world: { sim: HeartSim | null; body: BodyScene | null; beat: BeatOutputs | null; simDt: number; pixelScale: number; transition: number; frames: number;
+  /** Landing page: how far the opening section has been scrolled (0 to 1); drives the camera move into the chest. */
+  landing: number;
+  /** The same, smoothed over a few frames. */
+  landingS: number;
+  /** True while the Director is flying the camera between the body and the heart. */
+  directing: boolean;
+  /** Where the heart sits inside the body (world metres), for the landing page's camera. */
+  heartAt: [number, number, number] | null;
   /** 'low' on the Quest, with the Light setting, or when frames run slow in Automatic mode. */
   detail: 'high' | 'low' } = {
-  sim: null, body: null, beat: null, simDt: 0, pixelScale: 900, frames: 0, detail: /OculusBrowser|Quest/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '') ? 'low' : 'high',
+  sim: null, body: null, beat: null, simDt: 0, pixelScale: 900, frames: 0, landing: 0, landingS: 0, directing: false, heartAt: null, detail: /OculusBrowser|Quest/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '') ? 'low' : 'high',
   /** 0 = body view, 1 = heart view, in between while moving. */
   transition: 0,
 };

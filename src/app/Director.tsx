@@ -9,10 +9,14 @@ import { world } from './world';
 import { BODY_POS } from '../body/BodyScene';
 
 const HEART_CAM = new THREE.Vector3(0.24, 1.44, 0.3), HEART_TGT = new THREE.Vector3(0, 1.3, -0.7);
-const BODY_TGT = new THREE.Vector3(0, 0.98, BODY_POS.z), BODY_CAM = new THREE.Vector3(0.3, 1.12, BODY_POS.z + 2.35);
+export const BODY_TGT = new THREE.Vector3(0, 0.98, BODY_POS.z), BODY_CAM = new THREE.Vector3(0.3, 1.12, BODY_POS.z + 2.35);
 const anchor = new THREE.Object3D(); anchor.position.copy(BODY_POS); anchor.updateMatrixWorld();
 const DUR = 1.8;
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+/** Landing page scroll (0 to 1) to how far the heart has lifted out of the body. */
+export const landingLift = (p: number) => sstep(0.3, 0.62, p);
+export { HEART_CAM, HEART_TGT };
 
 /** Moves between the body and the heart: lifts the heart out of the chest, fades the body, flies the camera. */
 export function Director() {
@@ -50,23 +54,37 @@ export function Director() {
     };
   }, [space, camera, controls, gl]);
 
-  useEffect(() => bus.on((c) => {
-    if (c.type !== 'resetView' || useApp.getState().space !== 'body') return;
-    if (!gl.xr.isPresenting && controls) anim.current = { t: 0, k0: 0, k1: 0, cam0: camera.position.clone(), tgt0: controls.target.clone(), cam1: BODY_CAM, tgt1: BODY_TGT,
+  // back to the whole body, from wherever the camera and the heart are (also used when leaving the landing page,
+  // whose scroll may have lifted the heart part of the way out)
+  const toBody = () => {
+    if (gl.xr.isPresenting || !controls) return;
+    anim.current = { t: 0, k0: world.transition, k1: 0, cam0: camera.position.clone(), tgt0: controls.target.clone(), cam1: BODY_CAM, tgt1: BODY_TGT,
       p0: world.sim?.root.position.clone() ?? new THREE.Vector3(), q0: world.sim?.root.quaternion.clone() ?? new THREE.Quaternion(), s0: world.sim?.root.scale.x ?? 1 };
-  }), [camera, controls, gl]);
+  };
+  useEffect(() => bus.on((c) => { if (c.type === 'resetView' && useApp.getState().space === 'body') toBody(); }));
+  const screen = useApp((s) => s.screen);
+  const lastScreen = useRef(screen);
+  useEffect(() => {
+    const was = lastScreen.current; lastScreen.current = screen;
+    if (was === 'start' && screen !== 'start' && useApp.getState().space === 'body' && !anim.current) toBody();
+  });
 
   useFrame((_, dtRaw) => {
     world.frames++;
     const sim = world.sim, body = world.body; if (!sim) return;
     const dt = Math.min(dtRaw, 0.25);
+    // landing page: a smoothed copy of the scroll, so wheel notches turn into one gliding move
+    const onLanding = useApp.getState().screen === 'start' && !gl.xr.isPresenting;
+    world.landingS += ((onLanding ? world.landing : 0) - world.landingS) * (1 - Math.exp(-dt * 5));
     const bp = sim.bodyPose(anchor);
+    if (bp) world.heartAt = [bp.p.x, bp.p.y, bp.p.z];
     const a = anim.current;
+    world.directing = !!a;
     if (a) {
       a.t = Math.min(1, a.t + dt / DUR); const e = ease(a.t);
       world.transition = a.k0 + (a.k1 - a.k0) * e;
       if (bp && !useApp.getState().inside) {
-        const toHeart = a.k1 > a.k0;
+        const toHeart = a.k1 > 0.5; // where the heart is going (also when it is already there, as after the landing page lifted it)
         const tp = toHeart ? sim.HOME.p : bp.p, tq = toHeart ? sim.HOME.q : bp.q, ts = toHeart ? sim.HOME.s : bp.s;
         if (a.k1 === a.k0) { sim.root.position.copy(tp); sim.root.quaternion.copy(tq); sim.root.scale.setScalar(ts); }
         else {
@@ -80,7 +98,16 @@ export function Director() {
       }
       if (a.t >= 1) anim.current = null;
     } else if (useApp.getState().space === 'body' && bp && !useApp.getState().inside) {
-      sim.root.position.copy(bp.p); sim.root.quaternion.copy(bp.q); sim.root.scale.setScalar(bp.s);
+      // on the landing page the scroll lifts the heart out of the chest, exactly as zooming in does
+      const lift = onLanding ? landingLift(world.landingS) : 0;
+      world.transition = lift;
+      if (lift <= 0) { sim.root.position.copy(bp.p); sim.root.quaternion.copy(bp.q); sim.root.scale.setScalar(bp.s); }
+      else {
+        const e = ease(lift);
+        sim.root.position.lerpVectors(bp.p, sim.HOME.p, e);
+        sim.root.quaternion.slerpQuaternions(bp.q, sim.HOME.q, e);
+        sim.root.scale.setScalar(Math.exp(Math.log(bp.s) + (Math.log(sim.HOME.s) - Math.log(bp.s)) * e));
+      }
     }
     const k = world.transition;
     body?.setFade(1 - THREE.MathUtils.smoothstep(k, 0.05, 0.75));

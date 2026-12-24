@@ -33,7 +33,8 @@ export function useShortcuts() {
       }
       if (s.screen === 'sim' && procKey(e, true)) return;
       if (lk === 'p' && !e.ctrlKey && !e.metaKey) { s.setSheet('progress'); return; }
-      if (s.screen !== 'sim') { if (k === 'Enter') s.go('sim'); if (k === '?') s.setSheet('help'); return; }
+      // on the landing page Enter opens the simulator, unless it is pressing a focused button or link
+      if (s.screen !== 'sim') { if (k === 'Enter' && !t?.closest?.('button, a, [role="button"]')) s.go('sim'); if (k === '?') s.setSheet('help'); return; }
       if (s.space === 'body') {
         if ('1234t'.includes(lk) && lk.length === 1) { s.setSpace('heart'); return; }
         if (k === 'Escape') { s.setPick(null); return; }

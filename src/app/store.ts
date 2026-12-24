@@ -81,6 +81,11 @@ interface AppState {
   pick: PickInfo | null;
 
   go(screen: Screen): void;
+  /** A short message that floats over the landing page (it has no message panel). */
+  toast: { t: string; b: string; id: number } | null;
+  notify(t: string, b: string): void;
+  /** The landing page has scrolled past its opening: the 3D view is hidden, so it stops drawing. */
+  landingCovered: boolean;
   setSpace(s: Space): void;
   toggleLayer(k: LayerKey): void;
   setPick(p: PickInfo | null): void;
@@ -261,7 +266,9 @@ export const useApp = create<AppState>((set, get) => ({
   openToolCard: (id) => { useApp.setState({ toolCard: id }); useApp.getState().setSheet('tools'); },
   space: 'body', layers: { ...DEFAULT_LAYERS }, pick: null,
 
-  go: (screen) => set({ screen }),
+  go: (screen) => set({ screen, ...(screen === 'start' ? {} : { toast: null, landingCovered: false }) }),
+  toast: null, landingCovered: false,
+  notify: (t, b) => set({ toast: { t, b, id: performance.now() } }),
   setSpace: (space) => {
     if (space === get().space) return;
     if (space === 'body' && get().inside) bus.emit({ type: 'outside' });

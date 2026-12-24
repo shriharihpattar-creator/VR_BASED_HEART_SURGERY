@@ -2,7 +2,6 @@ import { Component, Suspense, useEffect, type ReactNode } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls, PerformanceMonitor } from '@react-three/drei';
 import { XR, IfInSessionMode } from '@react-three/xr';
-import * as THREE from 'three';
 import { xrStore } from './vr/xrStore';
 import { HeartView } from './heart/HeartView';
 import { BodyView } from './body/BodyView';
@@ -10,7 +9,9 @@ import { Director } from './app/Director';
 import { VRRig } from './vr/VRRig';
 import { Lab, HeadLamp } from './heart/Lab';
 import { GlobalBar } from './ui/GlobalBar';
-import { StartScreen } from './ui/StartScreen';
+import { Landing } from './ui/Landing';
+import { LandingCamera, CameraFraming } from './app/LandingCamera';
+import { AnimatePresence } from 'framer-motion';
 import { SimScreen } from './ui/SimScreen';
 import { Sheets } from './ui/Sheets';
 import { ToolCardSheet } from './ui/ToolCards';
@@ -60,23 +61,6 @@ class GLBoundary extends Component<{ children: ReactNode }, { failed: boolean }>
 function GLMissing(): ReactNode { throw new Error('WebGL unavailable'); }
 const hasWebGL = (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } })();
 
-/** Shifts the picture so the heart sits in the free space beside the panels. */
-function CameraFraming() {
-  const screen = useApp((s) => s.screen);
-  // during a procedure the instrument tray takes the bottom of the screen: lift the picture
-  const inProc = useApp((s) => !!s.proc && s.cs?.stage === 'proc');
-  const { camera, size } = useThree();
-  useEffect(() => {
-    const cam = camera as THREE.PerspectiveCamera;
-    const w = size.width, h = size.height;
-    if (w < 900) cam.clearViewOffset();
-    else if (screen === 'start') cam.setViewOffset(w, h, -0.2 * w, 0.03 * h, w, h);
-    else cam.setViewOffset(w, h, 40, inProc ? 0.06 * h : 0, w, h);
-    cam.updateProjectionMatrix();
-  }, [screen, camera, size, inProc]);
-  return null;
-}
-
 export default function App() {
   const screen = useApp((s) => s.screen);
   useShortcuts();
@@ -99,12 +83,14 @@ export default function App() {
             <Tray3D />
             <Suspense fallback={null}><BodyView /></Suspense>
             <Director />
+            <LandingCamera />
             <VRRig />
           </XR>
         </Canvas>}</GLBoundary>
       </div>
       <GlobalBar />
-      {screen === 'start' ? <StartScreen /> : <SimScreen />}
+      <AnimatePresence>{screen === 'start' && <Landing key="landing" />}</AnimatePresence>
+      {screen !== 'start' && <SimScreen />}
       <Sheets />
       <ToolCardSheet />
       <QuizSheet />

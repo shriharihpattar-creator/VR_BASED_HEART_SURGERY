@@ -5,13 +5,24 @@ import { useVRSupport } from '../vr/useVRSupport';
 export function GlobalBar() {
   const { screen, go, mode, exitCase, setSheet, sheet } = useApp();
   const vr = useVRSupport();
+  // back to the landing page: leave any case, scene or chamber and put the heart back in the body
+  const goHome = () => {
+    const s = useApp.getState();
+    if (s.screen === 'start') { document.getElementById('landing')?.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+    if (s.mode === 'case') s.exitCase();
+    if (s.scene) s.endScene();
+    s.setSheet(null);
+    useApp.setState({ view: { xray: false, slice: false, elec: false, flow: true, labels: false, cut: false, explode: false }, pick: null });
+    s.setSpace('body');
+    go('start');
+  };
   const link = (label: string, active: boolean, onClick: () => void) => (
-    <button onClick={onClick} className={`px-3 h-11 text-[14px] transition-colors duration-300 ${active ? 'text-ink font-semibold' : 'text-ink-2 hover:text-ink'}`}>{label}</button>
+    <button onClick={onClick} className={`hidden px-3 h-11 text-[14px] transition-colors duration-300 sm:block ${active ? 'text-ink font-semibold' : 'text-ink-2 hover:text-ink'}`}>{label}</button>
   );
   return (
     <header className="glass fixed inset-x-0 top-0 z-30 h-11 border-b border-line/60">
       <nav className="mx-auto flex h-11 max-w-[1240px] items-center gap-1 px-4" aria-label="Main">
-        <button onClick={() => go('start')} className="mr-4 flex items-center gap-2 text-[15px] font-semibold tracking-tight">
+        <button onClick={goHome} aria-label="CARDIOVERSE home" className="mr-4 flex items-center gap-2 text-[15px] font-semibold tracking-tight">
           <HeartPulse size={18} className="text-critical" aria-hidden /> CARDIOVERSE
         </button>
         {link('Heart', screen === 'sim' && mode === 'explore', () => { if (mode === 'case') exitCase(); go('sim'); })}

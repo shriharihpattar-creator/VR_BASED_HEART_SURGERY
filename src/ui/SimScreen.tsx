@@ -171,7 +171,7 @@ export function SimScreen() {
   const space = useApp((s) => s.space); const pick = useApp((s) => s.pick);
   const inProc = useApp((s) => !!s.proc && s.cs?.stage === 'proc');
   return (
-    <div className="pointer-events-none absolute inset-0 z-10">
+    <motion.div className="pointer-events-none absolute inset-0 z-10" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.6, delay: 0.25, ease: [0, 0, 0.5, 1] }}>
       {inProc ? <ProcRail /> : space === 'body' ? <BodyRail /> : <Rail />}
       <ToolTray />
       <ImagingCards />
@@ -183,6 +183,6 @@ export function SimScreen() {
       </div>
       <div className="pointer-events-auto absolute bottom-24 right-4 z-20 w-[380px]"><Monitor /></div>
       {!inProc && <PlaybackBar />}
-    </div>
+    </motion.div>
   );
 }

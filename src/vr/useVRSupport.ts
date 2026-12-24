@@ -35,7 +35,7 @@ export function useVRSupport() {
   const enter = () => {
     const app = useApp.getState();
     if (state === 'presenting') { void xrStore.getState().session?.end(); return; }
-    if (state !== 'supported') { app.setMsg('VR not available here', reason); return; }
+    if (state !== 'supported') { if (app.screen === 'start') app.notify('VR is not available in this browser', reason); else app.setMsg('VR not available here', reason); return; }
     if (app.screen !== 'sim') app.go('sim');
     xrStore.enterVR().catch((e: unknown) => app.setMsg('Could not start VR', String(e)));
   };
