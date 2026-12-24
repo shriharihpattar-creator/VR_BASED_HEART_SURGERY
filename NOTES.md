@@ -215,6 +215,15 @@ The P3 browser tests ran on a build that also contained the Phase 5 read-back ch
 - Double slash: `public/404.html` sends `…/VR_BASED_HEART_SURGERY//` (or any unknown path) to the single-slash address,
   in case GitHub Pages answers 404 before the page's own slash fix can run.
 
+## Inside the heart (2026-12-24)
+
+- Blood cells: inside a chamber the dot size is capped at 14 px (was 90 px), so cells passing the eye no longer show as
+  big discs.
+- Labels inside a chamber: only that chamber's parts (e.g. LV: mitral and aortic valves, septum, apex), placed on the
+  part, sized for about 22 px at any distance, without leader lines (they crossed the walls). Overlaps are hidden.
+- Entering or leaving a chamber: after the fade, the view settles from a wider angle over 0.9 s (desktop; off in VR and
+  with reduced motion).
+
 ## Known limitations
 
 - Nothing has been run on a physical Meta Quest; all VR results are from Meta's IWER emulator (Quest 3 profile).

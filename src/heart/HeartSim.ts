@@ -13,6 +13,15 @@ import type { CoronaryInfo, HeartData, MeshInfo } from './types';
 const V3 = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
 
 /** Which labels win when two would overlap on screen. */
+/** Inside a chamber: only the parts you can see from there. */
+const INSIDE_LABELS: Record<string, Set<string>> = {
+  RA: new Set(['Superior vena cava', 'Inferior vena cava', 'Tricuspid valve', 'Septum']),
+  RV: new Set(['Tricuspid valve', 'Pulmonary valve', 'Septum', 'Apex']),
+  PA: new Set(['Pulmonary valve', 'Pulmonary artery']),
+  LA: new Set(['Pulmonary veins', 'Mitral valve']),
+  LV: new Set(['Mitral valve', 'Aortic valve', 'Septum', 'Apex']),
+  AO: new Set(['Aortic valve', 'Aorta']),
+};
 const LABEL_PRIORITY = [/^left ventricle/i, /^right ventricle/i, /^left atrium/i, /^right atrium/i, /^aorta/i, /^pulmonary (artery|trunk)/i,
   /vena cava/i, /valve/i, /apex/i, /septum/i];
 
@@ -597,13 +606,25 @@ export class HeartSim {
     if (this.flow.points.visible) this.flow.update(dt, o, st);
     this.flow.material.uniforms.uSize.value = (st.inside ? 0.003 : 0.013) * this.root.scale.x;
     this.flow.material.uniforms.uNear.value = st.inside ? 1.0 : 0;
+    this.flow.material.uniforms.uMax.value = st.inside ? 14 : 90;
     this.flow.material.uniforms.uScale.value = pixelScale;
     if (st.view.labels) {
-      for (const L of this.labels) {
-        const h = (st.inside ? 0.09 : 0.022) / this.root.scale.x; L.s.scale.set(h * L.aspect, h, 1);
-        L.s.visible = !L.valve || st.view.xray || st.view.slice || !!st.inside;
+      const inside = st.inside ? INSIDE_LABELS[st.inside] ?? null : null;
+      if (st.inside) camera.getWorldPosition(this.lblQ);
+      for (let i = 0; i < this.labels.length; i++) {
+        const L = this.labels[i];
+        if (st.inside) {
+          // at the part, sized for about 22 px at any distance (inside, the chamber is many times larger)
+          L.s.position.copy(L.anchor);
+          L.s.visible = !!inside && inside.has(this.labelNames[i]);
+          if (L.s.visible) { const d = L.s.getWorldPosition(this.lblP).distanceTo(this.lblQ); const h = (0.02 * d) / this.root.scale.x; L.s.scale.set(h * L.aspect, h, 1); }
+        } else {
+          L.s.position.copy(L.base);
+          const h = 0.022 / this.root.scale.x; L.s.scale.set(h * L.aspect, h, 1);
+          L.s.visible = !L.valve || st.view.xray || st.view.slice;
+        }
       }
-      this.declutterLabels(camera);
+      this.declutterLabels(camera, !!st.inside);
     }
   }
 
@@ -611,11 +632,11 @@ export class HeartSim {
    * Labels must not sit on top of each other: in screen space, a label that overlaps one placed before it (in the
    * priority order below) is hidden with its leader line. Clicking a part still names it. No allocation per frame.
    */
-  private declutterLabels(camera: THREE.Camera) {
+  private declutterLabels(camera: THREE.Camera, inside = false) {
     const cam = camera as THREE.PerspectiveCamera; const asp = cam.aspect || 1;
     const placed = this.lblRects; let n = 0;
     for (const L of this.labelOrder()) {
-      if (L.line) L.line.visible = L.s.visible;
+      if (L.line) L.line.visible = L.s.visible && !inside; // leader lines only outside (inside they cross the walls)
       if (!L.s.visible) continue;
       L.s.getWorldPosition(this.lblP); this.lblP.project(cam);
       if (this.lblP.z > 1) continue;
@@ -632,6 +653,8 @@ export class HeartSim {
     }
   }
   private lblRects: [number, number, number, number][] = [];
+  private get labelNames(): string[] { return (this._lblNames ??= Object.keys(this.D.labels)); }
+  private _lblNames: string[] | null = null;
   private lblP = new THREE.Vector3(); private lblQ = new THREE.Vector3(); private lblS = new THREE.Vector3(); private lblU = new THREE.Vector3();
   private lblSorted: typeof this.labels | null = null;
   /** Chambers and great vessels first, then everything else (stable order, computed once). */
@@ -871,11 +894,11 @@ class FlowSystem {
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(this.col, 3));
     this.material = new THREE.ShaderMaterial({
-      uniforms: { uSize: { value: 0.012 }, uScale: { value: 800 }, uNear: { value: 0 } }, clipping: true,
-      vertexShader: `attribute vec3 color; varying vec3 vC; uniform float uSize, uScale, uNear;
+      uniforms: { uSize: { value: 0.012 }, uScale: { value: 800 }, uNear: { value: 0 }, uMax: { value: 90 } }, clipping: true,
+      vertexShader: `attribute vec3 color; varying vec3 vC; uniform float uSize, uScale, uNear, uMax;
         #include <clipping_planes_pars_vertex>
         void main(){ vC = color; vec4 mvPosition = modelViewMatrix*vec4(position,1.);
-          gl_PointSize = clamp(uSize*uScale/max(-mvPosition.z, 0.01), 1.0, 90.0) * smoothstep(uNear*0.4, uNear, -mvPosition.z);
+          gl_PointSize = clamp(uSize*uScale/max(-mvPosition.z, 0.01), 1.0, uMax) * smoothstep(uNear*0.4, uNear, -mvPosition.z);
           gl_Position = projectionMatrix*mvPosition;
           #include <clipping_planes_vertex>
         }`,

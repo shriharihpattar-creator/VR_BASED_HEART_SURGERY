@@ -64,6 +64,9 @@ export function HeartView() {
   const downOn = useRef(new Map<number, { id: string; x: number; y: number }>());
   /** A turn of the heart in progress (echo views), eased over half a second. */
   const poseTo = useRef<THREE.Quaternion | null>(null);
+  /** Arrival in or departure from a chamber: the view settles from a wider angle (desktop, not with reduced motion). */
+  const settle = useRef<{ from: number; t: number } | null>(null);
+  const reduceMotion = useMemo(() => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches, []);
   const scaleTo = useRef<number | null>(null);
   const xrCam = () => (gl.xr.isPresenting ? gl.xr.getCamera() : camera);
 
@@ -120,6 +123,7 @@ export function HeartView() {
         controls.enableZoom = false; controls.enablePan = false; controls.minDistance = 0; controls.update();
       }
       useApp.setState({ inside: id });
+      if (!gl.xr.isPresenting && !reduceMotion) settle.current = { from: 60, t: 0 };
       useApp.getState().setMsg(r.stop.name, r.stop.text);
     });
     const leave = () => fadeThen(() => {
@@ -129,6 +133,7 @@ export function HeartView() {
         camera.position.copy(sv.cam); controls.target.copy(sv.tgt);
         controls.enableZoom = true; controls.enablePan = true; controls.minDistance = HEART_MIN_DIST; controls.update();
       }
+      if (!gl.xr.isPresenting && !reduceMotion) settle.current = { from: 53, t: 0 };
       useApp.getState().setMsg('Outside', 'Back outside the heart.');
     });
     // Mouse wheel: zooming in onto the heart wall takes you inside the chamber behind it; inside, the wheel moves you
@@ -261,6 +266,12 @@ export function HeartView() {
   const inputs = useMemo<SimInputs>(() => ({ view: { xray: false, slice: false, elec: false, flow: true, labels: false }, inside: null, cond: 'normal', treated: false, stentProgress: 0, fluid: 0, clotGone: false, device: null }), []);
 
   useFrame((state, dtRaw) => {
+    const sc = settle.current, pc = state.camera as THREE.PerspectiveCamera;
+    if (sc && pc.isPerspectiveCamera) {
+      sc.t = Math.min(1, sc.t + Math.min(dtRaw, 0.1) / 0.9); const e = 1 - Math.pow(1 - sc.t, 3);
+      pc.fov = sc.from + (45 - sc.from) * e; pc.updateProjectionMatrix();
+      if (sc.t >= 1) settle.current = null;
+    }
     const dt = Math.min(dtRaw, 0.05);
     const st = useApp.getState();
     const hs = getHeartState();
