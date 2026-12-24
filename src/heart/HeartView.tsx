@@ -260,7 +260,8 @@ export function HeartView() {
     if (st.cond === 'mi' && st.treated) { stentProgress.current = Math.min(1, stentProgress.current + dt / 4); engine.miLevel = 1 - stentProgress.current; }
     else stentProgress.current = 0;
     world.beat = out; world.simDt = simDt;
-    inputs.view = st.space === 'heart' && world.transition > 0.98 ? st.view : BODY_VIEW; inputs.inside = st.inside; inputs.cond = st.cond; inputs.treated = st.treated; inputs.stentProgress = stentProgress.current;
+    // the landing page lifts the heart out without leaving the body view, and shows views on it too
+    inputs.view = (st.space === 'heart' || st.screen === 'start') && world.transition > 0.98 ? st.view : BODY_VIEW; inputs.inside = st.inside; inputs.cond = st.cond; inputs.treated = st.treated; inputs.stentProgress = stentProgress.current;
     inputs.fluid = engine.ov.fluid; inputs.clotGone = st.clotGone; inputs.device = st.cs?.treatment ?? null;
     if (scaleTo.current != null) {
       const s1 = THREE.MathUtils.lerp(sim.root.scale.x, scaleTo.current, 1 - Math.exp(-dtRaw * 6));

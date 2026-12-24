@@ -13,8 +13,9 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 
 ## Use it
 
-- **Landing page:** the address opens on a landing page over the live 3D body. Scroll and the camera glides into the chest,
-  the heart lifts out, and the page tells the story section by section; every picture and button opens that part of the simulator.
+- **Landing page:** the address opens on a white-and-silver landing page. The hero is the live, beating heart lifted out of
+  the body; a live preview shows anatomy labels, blood flow, the exploded view and the electrical system on it as you scroll;
+  a procedure library starts any of the 14 treatments. Every button opens that part of the real simulator.
 - **Laptop:** open the live app in Chrome or Edge. Drag to turn, scroll to zoom, press `?` for every shortcut.
   A 3-step guide opens on the first visit (Settings → *Show the 3-step guide* brings it back).
 - **Offline:** after the first visit the whole app (about 27 MB) is cached; it opens without a network, also in the Quest
@@ -53,10 +54,10 @@ see inside it, and diagnose and treat complications, on a laptop (mouse and keyb
 
 ## What works now
 
-- **Landing page:** a scroll story over the live 3D scene (camera from the whole body into the chest, then the heart rising
-  out, driven by the same lift as zooming in), then sections for the body, the heart views, training (all 14 treatments start
-  straight from their buttons), instruments, VR (copy-the-address steps for the headset) and learning. Smooth hand-over: the page
-  fades while the camera flies to the chosen view; the logo brings you back. The 3D view stops drawing while the page covers it.
+- **Landing page:** hero with the live heart (lifted out of the body as the page opens, slowly circling, live heart rate),
+  "More Than Observation. Experience." feature cards, a sticky live preview that switches the real heart between anatomy, blood
+  flow, structure and electrical views (Open this view keeps it in the simulator), a filterable procedure library, instruments,
+  how it works with headset steps and copy-the-address, and a closing call to action. The 3D view stops drawing while covered.
 - **Body view (EasyAnat-style):** Z-Anatomy skin (see-through), skeleton, organs, brain and muscles as layers you switch on and off.
 - **Real blood flow:** 1,950 artery and vein segments from Z-Anatomy, oriented away from or back to the heart. Red cells stream
   through translucent vessels; arteries surge with each beat and a pulse wave runs out from the heart; veins flow steadily back.
@@ -187,7 +188,7 @@ npm test         # engine, vital-sign and procedure unit tests (all 14 treatment
 python3 tests/vr_emulator.py /tmp            # enter VR, grab, resize, panel press, teleport, snap-turn (IWER, Quest 3)
 python3 tests/e2e_procedures.py /tmp         # all 14 treatments with the mouse in the browser
 python3 tests/guide_sheets.py                # first visit: the welcome guide never blocks Training / New case / Debrief
-python3 tests/landing.py                     # landing page: scroll story, section bar, every button into the simulator and back
+python3 tests/landing.py                     # landing page: live heart, preview views, library, top bar, every button into the simulator and back
 python3 tests/vr_procedures.py /tmp controller   # all 14 treatments with emulated Quest controllers
 python3 tests/vr_procedures.py /tmp hand stent   # with emulated hands (pinch)
 python3 tests/offline.py                     # loads once, goes offline, reloads: body and heart still load

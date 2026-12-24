@@ -43,9 +43,9 @@ async def main():
         results['training_then_learn'] = s['sheet'] is None and s['mode'] == 'case' and has_diag
         await ctx.close()
 
-        # 3. the guide is showing (Explore the body), then Training: the guide steps aside and the sheet works
+        # 3. the guide is showing (Enter the Simulation), then Training: the guide steps aside and the sheet works
         ctx, pg = await fresh(b)
-        await pg.get_by_role('button', name='Explore the body', exact=False).first.click(); await pg.wait_for_timeout(1500)
+        await pg.get_by_role('button', name='Enter the Simulation', exact=False).first.click(); await pg.wait_for_timeout(2500)
         guide_shown = (await state(pg))['guide'] == 0
         await pg.get_by_role('button', name='Training', exact=True).first.click(); await pg.wait_for_timeout(1200)
         x = pg.get_by_role('dialog', name='New case').get_by_role('button', name='Close')
@@ -63,7 +63,7 @@ async def main():
 
         # 5. guide alone still works: Next, Next, Start
         ctx, pg = await fresh(b)
-        await pg.get_by_role('button', name='Explore the body', exact=False).first.click(); await pg.wait_for_timeout(1500)
+        await pg.get_by_role('button', name='Enter the Simulation', exact=False).first.click(); await pg.wait_for_timeout(2500)
         for n in ('Next', 'Next', 'Start'): await pg.get_by_role('button', name=n, exact=True).click(); await pg.wait_for_timeout(500)
         results['guide_steps'] = (await state(pg))['guide'] is None and await pg.evaluate("localStorage.getItem('cv.guide.done')") == '1'
         await ctx.close()

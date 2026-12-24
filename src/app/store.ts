@@ -86,6 +86,8 @@ interface AppState {
   notify(t: string, b: string): void;
   /** The landing page has scrolled past its opening: the 3D view is hidden, so it stops drawing. */
   landingCovered: boolean;
+  /** Landing page: the section in the middle of the screen (for the top bar), and the live heart's distance. */
+  landingSection: string;
   setSpace(s: Space): void;
   toggleLayer(k: LayerKey): void;
   setPick(p: PickInfo | null): void;
@@ -267,7 +269,7 @@ export const useApp = create<AppState>((set, get) => ({
   space: 'body', layers: { ...DEFAULT_LAYERS }, pick: null,
 
   go: (screen) => set({ screen, ...(screen === 'start' ? {} : { toast: null, landingCovered: false }) }),
-  toast: null, landingCovered: false,
+  toast: null, landingCovered: false, landingSection: 'top',
   notify: (t, b) => set({ toast: { t, b, id: performance.now() } }),
   setSpace: (space) => {
     if (space === get().space) return;

@@ -1,14 +1,18 @@
 import { Glasses, HeartPulse, Settings } from 'lucide-react';
 import { useApp } from '../app/store';
 import { useVRSupport } from '../vr/useVRSupport';
+import { LandingNav } from './Landing';
 
 export function GlobalBar() {
+  return useApp((s) => s.screen) === 'start' ? <LandingNav /> : <SimBar />;
+}
+
+function SimBar() {
   const { screen, go, mode, exitCase, setSheet, sheet } = useApp();
   const vr = useVRSupport();
   // back to the landing page: leave any case, scene or chamber and put the heart back in the body
   const goHome = () => {
     const s = useApp.getState();
-    if (s.screen === 'start') { document.getElementById('landing')?.scrollTo({ top: 0, behavior: 'smooth' }); return; }
     if (s.mode === 'case') s.exitCase();
     if (s.scene) s.endScene();
     s.setSheet(null);
