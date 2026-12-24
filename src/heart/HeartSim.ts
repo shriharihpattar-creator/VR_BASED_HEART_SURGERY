@@ -16,7 +16,7 @@ const V3 = (a: number[]) => new THREE.Vector3(a[0], a[1], a[2]);
 
 /** Which labels win when two would overlap on screen. */
 /** Inside a chamber: blood-filled depth. FogExp2 density for the current heart scale (about half-hidden at 0.33 heart units). */
-export const insideFog = (scale: number) => 2.5 / Math.max(1e-3, scale);
+export const insideFog = (scale: number) => 1.9 / Math.max(1e-3, scale);
 export const INSIDE_FOG_COLOR = 0x2a0507;
 
 /** Inside a chamber: only the parts you can see from there. */
@@ -235,8 +235,13 @@ export class HeartSim {
           // endocardium with trabeculae (ridges running along the long axis of the ventricles)
           vec3 tq = vObj - uB; float al = dot(tq, uD); vec3 tp = tq - al*uD;
           float trv = vnoise(vec3(al*9.0, tp.x*70.0 + 3.0*n1, tp.z*70.0 + tp.y*55.0));
-          float trab = reg < 1.5 ? smoothstep(0.32, 0.78, trv) : 0.55 + 0.45*n2;
-          vec3 cin = vec3(0.26,0.032,0.03)*(0.75+0.35*n1) * mix(0.5, 1.05, trab);
+          float pect = smoothstep(0.38, 0.8, vnoise(vec3(al*6.0, tp.x*55.0 + tp.z*40.0 + 2.0*n1, tp.y*55.0)));
+          float trab = reg < 1.5 ? smoothstep(0.32, 0.78, trv) : (reg < 3.5 ? mix(0.55 + 0.45*n2, pect, 0.75) : 0.55 + 0.45*n2);
+          // endocardium as in a freshly opened heart: dark wet red-purple, deep crevices between the muscle ridges,
+          // a pale glistening sheen where the lining is thicker, small dark clots caught in the crevices
+          vec3 cin = mix(vec3(0.045,0.004,0.008), vec3(0.16,0.014,0.018), smoothstep(0.2, 0.85, n1)) * mix(0.3, 1.1, trab);
+          cin = mix(cin, vec3(0.24,0.10,0.095)*(0.8 + 0.4*n2), 0.3*smoothstep(0.55, 0.85, vnoise(vObj*11.0 + 5.0)) * (reg < 1.5 ? 0.45 : 1.0));
+          cin = mix(cin, vec3(0.06,0.0015,0.003), 0.55*smoothstep(0.72, 0.9, vnoise(vObj*30.0 + 2.0))*(1.0 - trab));
           if (isV) {
             // aorta and pulmonary trunk: pale pinkish-cream adventitia with patches of fat, matte
             // aorta and pulmonary trunk: pink-ivory wet adventitia, small vessels on it, fat patches at the base
@@ -252,7 +257,7 @@ export class HeartSim {
           vec3 col = mix(cout, cin, innerS);
           col = mix(col, vec3(0.30,0.17,0.15)*(0.85+0.3*n1), pow(max(lad,1e-3),0.6)*step(0.002,lad)*uMI*0.9);
           if (uXray > 0.5 && inner > 0.5) col = right ? vec3(0.10,0.22,0.85) : vec3(0.85,0.09,0.07);
-          if (!gl_FrontFacing) col = isV ? vec3(0.40,0.10,0.09) : vec3(0.30,0.024,0.02)*(0.75+0.4*vnoise(vObj*vec3(40.,170.,40.)));
+          if (!gl_FrontFacing) col = isV ? vec3(0.30,0.07,0.06)*(0.85+0.3*n2) : mix(vec3(0.07,0.006,0.007), vec3(0.20,0.02,0.018), vnoise(vObj*vec3(40.,170.,40.)))*(0.8 + 0.4*n2) * (0.9 + 0.2*vnoise(vObj*260.0));
           col *= mix(1.0, 0.45, uElec);
           float aoF = gl_FrontFacing ? vAO : 1.0;
           col *= mix(0.55, 1.0, aoF);
@@ -264,20 +269,21 @@ export class HeartSim {
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
           clearcoatSpecularIndirect *= 0.35;`)
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-          material.clearcoat *= isV ? 0.35 : (gl_FrontFacing ? mix(0.45, 1.0, aoF) : 0.0);
+          material.clearcoat *= isV ? 0.35 : (gl_FrontFacing ? mix(0.45, 1.0, aoF) : 0.45);
           material.clearcoatRoughness = mix(0.035 + 0.04*n2, 0.025, max(bf, smear));`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
           roughnessFactor = isV ? 0.5 : mix(mix(mix(0.42, 0.34, fm), 0.2, bf), 0.24, innerS);
-          if (!gl_FrontFacing) roughnessFactor = 0.62;`)
+          if (!gl_FrontFacing) roughnessFactor = 0.42;`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
           if (gl_FrontFacing) {
             float h = (1.6*lump + 0.55*n2 + 0.22*n3 + 0.2*fib + 1.1*vb + 0.3*vs + fm*(0.9*bulge + 0.3*vnoise(vObj*110.0))) * (1.0 - 0.5*bf) + 0.5*bf;
             if (inner > 0.5 && reg < 1.5) h += 2.2*trab;
+            if (inner > 0.5 && reg > 1.5 && reg < 3.5) h += 1.5*trab;
             if (isV) h = 1.1*lump + 0.2*n3 + 0.4*n2;
             normal = surfBump(-vViewPosition, normal, h, inner > 0.5 ? 0.003 : 0.0032);
           }`)
         .replace('#include <clearcoat_normal_fragment_maps>', `#include <clearcoat_normal_fragment_maps>
-          if (gl_FrontFacing) clearcoatNormal = surfBump(-vViewPosition, clearcoatNormal, 0.7*n1 + 1.0*lump + 0.5*n2 + 0.45*vnoise(vObj*95.0) + 0.25*n3 + 0.8*vb + fm*0.6*bulge, 0.0034);`)
+          if (gl_FrontFacing) clearcoatNormal = surfBump(-vViewPosition, clearcoatNormal, 0.7*n1 + 1.0*lump + 0.5*n2 + 0.45*vnoise(vObj*95.0) + 0.25*n3 + 0.8*vb + fm*0.6*bulge + (inner > 0.5 ? 1.6*trab : 0.0), 0.0034);`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
           // light scattered inside the muscle: a soft red glow, strongest towards the silhouette (cheap subsurface look)
           if (gl_FrontFacing && (innerS < 0.5 || (isV && reg < 7.5))) {
@@ -309,6 +315,38 @@ export class HeartSim {
         `#include <emissivemap_fragment>\n totalEmissiveRadiance += (${glow}) * (1.0 - uElec) * (1.0 - uXray);`);
     };
     mat.customProgramCacheKey = () => 'flow-' + glow;
+    return mat;
+  }
+
+  /** Valve leaflet look: thin and translucent in the belly, thicker and whiter at the ring and the free edge (with the
+   *  small nodule in the middle of the edge), fine fibrous streaks; calcified leaflets get chalky yellow lumps. */
+  private leaflet<M extends THREE.Material>(mat: M, calc: boolean): M {
+    const prev = mat.onBeforeCompile.bind(mat);
+    mat.onBeforeCompile = (sh, r) => {
+      prev(sh, r);
+      sh.vertexShader = 'attribute vec2 aLeaf; varying vec2 vLeaf;\n' + sh.vertexShader.replace('#include <project_vertex>', 'vLeaf = aLeaf;\n#include <project_vertex>');
+      sh.fragmentShader = `varying vec2 vLeaf;
+        float lh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float ln(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+          return mix(mix(lh(i), lh(i+vec2(1,0)), f.x), mix(lh(i+vec2(0,1)), lh(i+vec2(1,1)), f.x), f.y); }
+        ` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+        float lt = vLeaf.y, ls = fract(vLeaf.x);
+        float ledge = smoothstep(0.78, 1.0, lt), lbase = 1.0 - smoothstep(0.0, 0.2, lt);
+        float lnod = ledge * exp(-pow((ls - 0.5) / 0.08, 2.0));
+        float lfib = ln(vec2(vLeaf.x*38.0, lt*3.0)) * 0.6 + 0.4*ln(vec2(vLeaf.x*90.0, lt*7.0));
+        float lwr = ln(vec2(vLeaf.x*14.0 + lt*5.0, lt*9.0));
+        { vec3 thin = vec3(0.52,0.30,0.25), thick = vec3(0.74,0.58,0.50), root = vec3(0.32,0.09,0.08);
+          vec3 c = mix(thin, thick, max(ledge*0.8, lnod)); c = mix(c, root, lbase*0.85); c *= 0.75 + 0.5*lfib;
+          c = mix(c, vec3(0.30,0.03,0.03), 0.22*smoothstep(0.5, 0.8, ln(vLeaf*vec2(6.0, 3.0) + 3.0)));   // blood stain
+          ${calc ? "float lump = smoothstep(0.55, 0.8, ln(vLeaf*vec2(9.0, 4.0)) * (0.4 + 0.6*lbase)); c = mix(c*vec3(1.0,0.95,0.8), vec3(0.85,0.78,0.50), lump);" : ''}
+          diffuseColor.rgb *= c;
+          diffuseColor.a *= mix(0.82, 1.0, max(max(ledge, lbase), lnod)); }`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { float hh = 0.6*lfib + lwr + 1.5*lnod; vec3 dx = dFdx(-vViewPosition), dy = dFdy(-vViewPosition); float hx = dFdx(hh), hy = dFdy(hh);
+          vec3 r1 = cross(dy, normal), r2 = cross(normal, dx); float det = dot(dx, r1);
+          if (abs(det) > 1e-12) normal = normalize(normal - 0.0007*(hx*r1 + hy*r2)/det); }`);
+    };
+    mat.customProgramCacheKey = () => 'leaflet-' + calc;
     return mat;
   }
 
@@ -418,10 +456,10 @@ export class HeartSim {
   /* ---------------------------------------------------------------- valves */
   private buildValves() {
     this.heart.add(this.ringGroup);
-    this.matLeaf = this.patch(new THREE.MeshPhysicalMaterial({ color: 0xe6cdb0, roughness: 0.5, sheen: 0.5, sheenColor: new THREE.Color(0xfff0e0), side: THREE.DoubleSide, transparent: true, opacity: 0.8, depthWrite: false }), 'plain');
-    this.matLeafCalc = this.patch(new THREE.MeshStandardMaterial({ color: 0xe8dca8, roughness: 0.7, side: THREE.DoubleSide }), 'plain');
+    this.matLeaf = this.leaflet(this.patch(new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.42, clearcoat: 0.8, clearcoatRoughness: 0.08, sheen: 0.4, sheenColor: new THREE.Color(0xffe8dc), side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false }), 'plain'), false);
+    this.matLeafCalc = this.leaflet(this.patch(new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.6, clearcoat: 0.4, clearcoatRoughness: 0.2, side: THREE.DoubleSide }), 'plain'), true);
     this.matLeafNew = this.patch(new THREE.MeshStandardMaterial({ color: 0xbfd6ee, roughness: 0.35, metalness: 0.2, side: THREE.DoubleSide }), 'plain');
-    const ringMat = this.patch(new THREE.MeshStandardMaterial({ color: 0xc98f80, roughness: 0.55 }), 'plain');
+    const ringMat = this.patch(new THREE.MeshPhysicalMaterial({ color: 0xa8705f, roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.1 }), 'plain');
     for (const [name, v] of Object.entries(this.D.valves)) {
       const g = new THREE.BufferGeometry(); const k = v.k;
       const pos = new Float32Array(k * NU * NV * 3); const idx: number[] = [];
@@ -429,6 +467,9 @@ export class HeartSim {
         const o = l * NU * NV, a = o + i * NV + j, b = a + NV; idx.push(a, b, a + 1, b, b + 1, a + 1);
       }
       g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setIndex(idx);
+      { const uv = new Float32Array(k * NU * NV * 2);   // x: across the leaflet, y: from the ring (0) to the free edge (1)
+        for (let l = 0; l < k; l++) for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) { const o = ((l * NU + i) * NV + j) * 2; uv[o] = i / (NU - 1) + l; uv[o + 1] = j / (NV - 1); }
+        g.setAttribute('aLeaf', new THREE.BufferAttribute(uv, 2)); }
       const mesh = new THREE.Mesh(g, this.matLeaf); mesh.frustumCulled = false; this.heart.add(mesh);
       const vname = name[0].toUpperCase() + name.slice(1) + ' valve';
       mesh.name = vname; mesh.userData.pick = { kind: 'heart', name: vname }; this.pickables.push(mesh);
@@ -438,7 +479,7 @@ export class HeartSim {
     }
     const segs = 2 * (2 * 5 + 3 * 4); const cg = new THREE.BufferGeometry();
     cg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(segs * 2 * 3), 3));
-    this.chordae = new THREE.LineSegments(cg, this.patch(new THREE.LineBasicMaterial({ color: 0xe8d6c8, transparent: true, opacity: 0.55 }), 'plain'));
+    this.chordae = new THREE.LineSegments(cg, this.patch(new THREE.LineBasicMaterial({ color: 0xf4ece4, transparent: true, opacity: 0.85 }), 'plain'));
     this.chordae.frustumCulled = false; this.heart.add(this.chordae);
   }
   private updateValve(V: ValveRec, open: number) {
