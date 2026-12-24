@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
-import { muscleBulk } from '../src/body/bulk.js';
+import { bulkField } from '../src/body/bulk.js';
 
 const dir = 'public/models/body/';
 const idx = JSON.parse(readFileSync(dir + 'body.json', 'utf8'));
@@ -16,12 +16,13 @@ const buf = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
 const [pq, pn, pp, pf] = info.parts, nv = info.nv;
 const q = new Uint16Array(buf, pq[0], nv * 3), nrm = new Int8Array(buf, pn[0], nv * 4), part = new Uint16Array(buf, pp[0], nv);
 const index = info.idx32 ? new Uint32Array(buf, pf[0], info.nf * 3) : new Uint16Array(buf, pf[0], info.nf * 3);
-const bulk = info.partsInfo.map((p) => muscleBulk(p.n));
 const sp = info.hi.map((h, i) => (h - info.lo[i]) / 65535);
+const base = new Float32Array(nv * 3); for (let i = 0; i < nv * 3; i++) base[i] = info.lo[i % 3] + q[i] * sp[i % 3];
+const bulk = bulkField(base, part, info.partsInfo.map((p) => p.n));
 const pos = new Float32Array(nv * 3), N = new Float32Array(nv * 3);
 for (let i = 0; i < nv; i++) {
   let nx = nrm[i * 4] / 127, ny = nrm[i * 4 + 1] / 127, nz = nrm[i * 4 + 2] / 127; const L = Math.hypot(nx, ny, nz) || 1; nx /= L; ny /= L; nz /= L;
-  const b = bulk[part[i]] ?? 0.0025;
+  const b = bulk[i];
   pos[i * 3] = info.lo[0] + q[i * 3] * sp[0] + nx * b; pos[i * 3 + 1] = info.lo[1] + q[i * 3 + 1] * sp[1] + ny * b; pos[i * 3 + 2] = info.lo[2] + q[i * 3 + 2] * sp[2] + nz * b;
   N[i * 3] = nx; N[i * 3 + 1] = ny; N[i * 3 + 2] = nz;
 }

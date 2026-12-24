@@ -2,7 +2,7 @@
 // with blood flowing through it. Layers can be shown or hidden; any part can be picked.
 import * as THREE from 'three';
 import { stitchPieces } from './stitch';
-import { muscleBulk } from './bulk.js';
+import { bulkField } from './bulk.js';
 import { fetchMaybeGz } from './bodyData';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 import type { BodyIndex, LayerInfo, VesselInfo } from './bodyData';
@@ -574,9 +574,8 @@ export class BodyScene {
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     if (info.kind === 'muscle') {
       // an athlete's build: each muscle pushed out along its surface by how much training thickens it (metres)
-      const bulk = info.partsInfo.map((p) => muscleBulk(p.n));
-      const fl = new Float32Array(info.nv); for (let v = 0; v < info.nv; v++) fl[v] = bulk[part.getX(v)] ?? 0.0025;
-      g.setAttribute('aBulk', new THREE.BufferAttribute(fl, 1));
+      // (most in the middle of each muscle's belly, least at its edges, so the muscles stay separate shapes)
+      g.setAttribute('aBulk', new THREE.BufferAttribute(bulkField(g.getAttribute('position').array, part.array, info.partsInfo.map((p) => p.n)), 1));
       // fibre direction = each muscle's long axis (principal axis of its vertices), for the striations
       const P = g.getAttribute('position'), np = info.partsInfo.length, M = new Float64Array(np * 10);
       for (let v = 0; v < info.nv; v++) { const k = part.getX(v) * 10, x = P.getX(v), y = P.getY(v), z = P.getZ(v);
