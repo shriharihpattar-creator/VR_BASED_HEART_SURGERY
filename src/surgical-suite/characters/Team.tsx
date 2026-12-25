@@ -83,9 +83,45 @@ function setup(scene: THREE.Group, m: Member): Rig {
     scene.updateMatrixWorld(true);
     aim(lo, hand, m.scrubbed ? new THREE.Vector3(-0.55 * side, 0.25, 1) : new THREE.Vector3(0.02 * side, -1, 0.25));
   }
+  if (m.scrubbed) dressSterile(scene);
   const rest = new Map<THREE.Bone, THREE.Quaternion>();
   for (const b of Object.values(bones)) rest.set(b, b.quaternion.clone());
   return { root: scene, bones, rest, mask, head0: bones.head?.quaternion.clone() ?? new THREE.Quaternion() };
+}
+
+/** Scrubbed staff wear a sterile gown over the scrubs (long sleeves) and sterile gloves: the skin on the arms and hands
+ *  is shaded as gown fabric and glove from the skinning weights of the arm and hand bones, and the scrub top takes the
+ *  gown colour. */
+function dressSterile(scene: THREE.Group) {
+  const GOWN = new THREE.Color('#5f93c4'), GLOVE = new THREE.Color('#e3cfa6');
+  scene.traverse((o) => {
+    const mesh = o as THREE.SkinnedMesh; if (!mesh.isSkinnedMesh) return;
+    const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.MeshPhysicalMaterial[];
+    for (const mat of mats) {
+      if (/scrubs|casualsuit|suit/i.test(mat.name + mesh.name)) { mat.color.copy(GOWN); mat.map = mat.map ?? null; mat.needsUpdate = true; continue; }
+      if (!/body/i.test(mat.name)) continue;
+      const bones = mesh.skeleton.bones;
+      const hand = bones.map((b) => (/^(hand|thumb|index|middle|ring|pinky)_/.test(b.name) ? 1 : 0));
+      const arm = bones.map((b) => (/^(lowerarm|upperarm)_/.test(b.name) ? 1 : 0));
+      const n = bones.length;
+      mat.onBeforeCompile = (sh) => {
+        sh.uniforms.uHandB = { value: hand }; sh.uniforms.uArmB = { value: arm };
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', `#include <common>\nuniform float uHandB[${n}]; uniform float uArmB[${n}]; varying float vGlove; varying float vSleeve;`)
+          .replace('#include <skinbase_vertex>', `#include <skinbase_vertex>
+            vGlove = skinWeight.x * uHandB[int(skinIndex.x)] + skinWeight.y * uHandB[int(skinIndex.y)] + skinWeight.z * uHandB[int(skinIndex.z)] + skinWeight.w * uHandB[int(skinIndex.w)];
+            vSleeve = skinWeight.x * uArmB[int(skinIndex.x)] + skinWeight.y * uArmB[int(skinIndex.y)] + skinWeight.z * uArmB[int(skinIndex.z)] + skinWeight.w * uArmB[int(skinIndex.w)];`);
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', `#include <common>\nvarying float vGlove; varying float vSleeve;`)
+          .replace('#include <color_fragment>', `#include <color_fragment>
+            float gl = smoothstep(0.35, 0.6, vGlove), sl = smoothstep(0.35, 0.6, vSleeve) * (1.0 - gl);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${GLOVE.r.toFixed(3)}, ${GLOVE.g.toFixed(3)}, ${GLOVE.b.toFixed(3)}), gl);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${GOWN.r.toFixed(3)}, ${GOWN.g.toFixed(3)}, ${GOWN.b.toFixed(3)}) * 0.92, sl);`);
+      };
+      mat.customProgramCacheKey = () => 'sterile-dress';
+      mat.needsUpdate = true;
+    }
+  });
 }
 
 function Person({ m, rig, seed }: { m: Member; rig: Rig; seed: number }) {
@@ -118,6 +154,18 @@ function Person({ m, rig, seed }: { m: Member; rig: Rig; seed: number }) {
       const cur = B.hand_r.getWorldPosition(new THREE.Vector3()).sub(B.lowerarm_r.getWorldPosition(new THREE.Vector3())).normalize();
       aim(B.lowerarm_r, B.hand_r, cur.add(up.multiplyScalar(0.6 * g)));
     }
+    // task movements: the scrub nurse reaches to the instrument tray now and then; the surgeon leans over the field
+    if (m.role === 'SCRUB_NURSE' && B.upperarm_r && B.lowerarm_r && B.hand_r) {
+      const ph = (t % 11) / 11, k = ph < 0.18 ? Math.sin((ph / 0.18) * Math.PI) : 0;
+      if (k > 0.01) {
+        rig.root.updateMatrixWorld(true);
+        const sh = B.upperarm_r.getWorldPosition(new THREE.Vector3());
+        const to = LOOK.tray.clone().sub(sh).normalize();
+        aim(B.upperarm_r, B.lowerarm_r, to, 0.65 * k); rig.root.updateMatrixWorld(true);
+        aim(B.lowerarm_r, B.hand_r, to, 0.8 * k);
+      }
+    }
+    if (m.role === 'SURGEON' && B.spine_02) B.spine_02.rotateX(0.12 + Math.sin(t * 0.21) * 0.04);
     // head look-at: towards the learner (camera), clamped to ±60° yaw and ±25° pitch, damped
     const head = B.head;
     if (head) {
