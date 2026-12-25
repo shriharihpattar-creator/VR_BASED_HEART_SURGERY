@@ -8,7 +8,7 @@ import { physio, useSuite } from '../app/store';
 import { examHeart, MITRAL_UNITS, HMARK_UNITS } from '../procedures/Instruments';
 import { FIELD, PROJECTOR_TOP } from '../environment/theatre';
 
-export const HOLO_CENTER = new THREE.Vector3(FIELD.x, 1.47, FIELD.z);
+export const HOLO_CENTER = new THREE.Vector3(FIELD.x, 1.4, FIELD.z);
 const CENTER = HOLO_CENTER;
 const SCALE = 0.34;                    // metres per heart unit (≈ 2.7× life size)
 const CYAN = new THREE.Color('#7fd4ff');
@@ -138,8 +138,8 @@ export function HeartHologram({ visible }: { visible: boolean }) {
   return (
     <group name="heart-hologram" position={CENTER.toArray()} visible={visible}>
       {/* projector on the table: a glowing ring and a faint light column */}
-      <mesh position-y={PROJECTOR_TOP - CENTER.y + 0.008} rotation-x={-Math.PI / 2} material={ringMat}><ringGeometry args={[0.15, 0.162, 72]} /></mesh>
-      <mesh position-y={PROJECTOR_TOP - CENTER.y + 0.15} material={additive(CYAN, 0.06)}><cylinderGeometry args={[0.2, 0.16, 0.3, 48, 1, true]} /></mesh>
+      <mesh position-y={PROJECTOR_TOP - CENTER.y + 0.008} rotation-x={-Math.PI / 2} material={ringMat}><ringGeometry args={[0.3, 0.33, 96]} /></mesh>
+      <mesh position-y={PROJECTOR_TOP - CENTER.y + 0.15} material={additive(CYAN, 0.06)}><cylinderGeometry args={[0.2, 0.34, 0.3, 48, 1, true]} /></mesh>
       <group ref={holo}>
         {geo && (
           <group scale={SCALE} position={(geo.boundingSphere?.center ?? new THREE.Vector3()).clone().multiplyScalar(-SCALE).toArray()}>

@@ -139,36 +139,19 @@ function shell(b) {
 }
 
 // ───────────────────────────── theatre equipment ─────────────────────────────
-/** The surgical field on the draped patient's chest (the heart hologram floats above it). */
-export const FIELD = { x: -0.36, y: 1.115, z: -0.9 };
+/** No patient and no operating table: in their place a round hologram projector (the heart hologram floats above it,
+ *  with the team around it). FIELD is the projector's emitter, centre and top. */
+export const FIELD = { x: -0.03, y: 0.92, z: -0.95 };
 export const PROJECTOR_TOP = FIELD.y;
 function table(b) {
-  const z = -0.9;
-  b.rbox('graphite', [0.7, 0.08, 1.0], 0.03, [0, 0.04, z]);                       // floor base
-  b.rbox('offWhite', [0.32, 0.62, 0.42], 0.04, [0, 0.39, z]);                       // column shroud
-  b.rbox('steelDark', [0.26, 0.12, 0.34], 0.02, [0, 0.76, z]);                       // tilt head
-  const segs = [[-0.86, 0.36], [-0.45, 0.5], [0.08, 0.5], [0.62, 0.62]];             // head, back, seat, legs sections (x centre, length)
-  for (const [x, l] of segs) {
-    b.rbox('steelDark', [l - 0.02, 0.05, 0.5], 0.01, [x, 0.855, z]);
-    b.rbox('gelPad', [l - 0.03, 0.07, 0.5], 0.03, [x, 0.915, z]);
-  }
-  for (const s of [-1, 1]) b.box('steel', [1.95, 0.03, 0.012], [-0.03, 0.85, z + s * 0.265]);  // side rails
-  // drape over the patient area
-  b.plane('drape', 2.06, 0.62, [0, 0.957, z], [-Math.PI / 2, 0, 0], 8, 3);
-  for (const s of [-1, 1]) b.plane('drape', 2.06, 0.34, [0, 0.79, z + s * 0.31], [0, s > 0 ? 0 : Math.PI, 0], 8, 2);
-  // anaesthesia screen (drape bar) at the head end
-  b.rod('steel', [-0.62, 0.95, z - 0.3], [-0.62, 1.45, z - 0.3], 0.012);
-  b.rod('steel', [-0.62, 0.95, z + 0.3], [-0.62, 1.45, z + 0.3], 0.012);
-  b.rod('steel', [-0.62, 1.45, z - 0.3], [-0.62, 1.45, z + 0.3], 0.012);
-  b.plane('drape', 0.62, 0.5, [-0.63, 1.2, z], [0, Math.PI / 2, 0], 2, 2);
-  // the patient, fully covered by sterile drapes (head end under the anaesthesia screen), chest field uncovered
-  b.sphere('drape', 0.1, [-0.88, 1.02, z], 16);                                        // head (draped)
-  b.rbox('drape', [0.62, 0.17, 0.46], 0.08, [-0.36, 1.03, z]);                         // chest and abdomen
-  b.rbox('drape', [0.42, 0.13, 0.4], 0.06, [0.14, 1.0, z]);                            // hips
-  for (const s of [-1, 1]) b.rbox('drape', [0.6, 0.1, 0.15], 0.05, [0.6, 0.995, z + s * 0.085]);   // legs
-  b.rbox('drape', [0.1, 0.16, 0.3], 0.04, [0.93, 1.03, z]);                            // feet
-  b.plane('offWhite', 0.24, 0.17, [FIELD.x, FIELD.y + 0.002, z], [-Math.PI / 2, 0, 0], 1, 1);   // surgical field (incise drape)
-  b.collide(-1.15, z - 0.35, 1.0, z + 0.35);
+  const { x, z } = FIELD, top = PROJECTOR_TOP;
+  b.cyl('graphite', 0.5, 0.54, 0.05, [x, 0.025, z], [0, 0, 0], 56);                    // floor plinth
+  b.cyl('steelDark', 0.46, 0.46, 0.012, [x, 0.056, z], [0, 0, 0], 56);                 // plinth trim
+  b.cyl('offWhite', 0.15, 0.24, top - 0.16, [x, 0.05 + (top - 0.16) / 2, z], [0, 0, 0], 40);   // column
+  b.cyl('steelDark', 0.4, 0.3, 0.1, [x, top - 0.06, z], [0, 0, 0], 56);                // projector head
+  b.cyl('steel', 0.405, 0.405, 0.012, [x, top - 0.006, z], [0, 0, 0], 56);             // rim
+  b.cyl('black', 0.36, 0.36, 0.006, [x, top + 0.002, z], [0, 0, 0], 56);               // emitter glass
+  b.collide(x - 0.5, z - 0.5, x + 0.5, z + 0.5);
 }
 
 function mayoStand(b) {
