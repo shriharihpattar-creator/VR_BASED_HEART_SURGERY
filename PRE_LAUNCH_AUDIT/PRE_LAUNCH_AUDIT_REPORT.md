@@ -13,7 +13,7 @@ Audit date: 25 Dec 2026. Branch: `audit/pre-launch` (local, **not pushed**). Bas
 | Data | Anatomy and procedure definitions in code and JSON (`public/models`). Attempts in IndexedDB; settings in localStorage. |
 | Modules | `app` (store, director, camera), `body` (body layers), `heart` (beating heart sim), `engine` (ECG and vitals), `procedures` (14 procedures, 24 instruments), `training`, `assessment`, `replay`, `coach`, `vr`, `ui` |
 | Size | 77 TS/TSX files, ~11.8k lines; 9.8 MB of models |
-| Tests | Vitest unit tests (164), Python Playwright end-to-end tests (landing, audit, offline, context loss, comfort, guide sheets, procedures, VR emulator…) |
+| Tests | Vitest unit tests (164), Python Playwright end-to-end tests (landing, audit, offline, context loss, comfort, guide sheets, procedures). The VR emulator tests were not run in this audit; they were run in the final verification on 25 Dec (all pass) |
 | CI/CD | GitHub Actions: `npm ci` → `npm test` → build → GitHub Pages (on push to `main`) |
 | Env vars / secrets | None |
 

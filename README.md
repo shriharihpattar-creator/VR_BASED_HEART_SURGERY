@@ -172,13 +172,14 @@ forces and physiology are simplified models; assessment scores are training feed
 
   | View | High: draw calls / triangles | Light (Quest): draw calls / triangles | Budget, Quest |
   | --- | --- | --- | --- |
-  | Body | 86 / 930k | 86 / 299k | under 100 / about 250k |
-  | Heart | 80 / 175k | 80 / 175k | under 100 / about 150k |
-  | Inside the left ventricle | 31 / 164k | 31 / 164k | under 100 / about 150k |
-  | Procedure (mitral clip, X-ray on) | 97 / 325k | 99 / 217k | under 100 / about 150k |
+  | Body | 90 / 1,280k | 90 / 367k | under 100 / about 250k |
+  | Heart | 79 / 174k | 79 / 174k | under 100 / about 150k |
+  | Inside the left ventricle | 34 / 166k | 34 / 166k | under 100 / about 150k |
+  | Procedure (mitral clip, X-ray on) | 98 / 324k | 98 / 216k | under 100 / about 150k |
 
   The X-ray and ICE images are read back from the GPU asynchronously (no frame stall); details and measurements in
-  [docs/PERF.md](docs/PERF.md). Frame rates on the headset have not been measured yet: they need the Quest test plan.
+  [docs/PERF.md](docs/PERF.md). Every view is above its triangle budget on Light (the body view by about 47%).
+  Frame rates on the headset have not been measured yet: they need the Quest test plan.
 - **Objective procedure assessment:** a read-only observer measures every hands-on attempt at 10 samples per simulated
   second: time per step, device-tip travel, time in wall contact and the integral and peak of the simulated wall force,
   pauses over 2 s, tool changes, wrong actions, complications, and surprise recognition and rescue times. Each metric is
