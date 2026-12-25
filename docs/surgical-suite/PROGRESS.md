@@ -26,7 +26,18 @@ Branch `feature/surgical-suite` (local; never pushed). Resume from the first unc
 
 ## Regression on the Suite build (preview with `CV_NO_CSP=1`)
 
-Pending at the time of the P1 commit; results are appended below when the run finishes.
+Run 25 Dec 2026, 19:13–19:20, all on the Suite build:
+
+| Test | Result |
+|---|---|
+| landing | ALL PASS |
+| guide sheets | ALL PASS |
+| audit | ALL PASS |
+| context loss | ALL PASS |
+| offline | PASS |
+| comfort | ALL PASS |
+
+`tests/suite_smoke.py` was run with the CSP on and passed all 19 checks (ALL PASS).
 
 ## Next (Phase 2)
 

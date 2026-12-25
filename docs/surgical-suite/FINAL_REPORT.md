@@ -149,7 +149,7 @@ Residual risks:
 | `npm test` | **210 / 210** passed (164 existing + 46 Suite), then `secret-scan: clean` |
 | Build | exit 0. `SuiteApp` chunk 61.26 kB (21.62 kB gzip, lazy). Worker 13.39 kB. Main chunk 2,082.47 kB / 619.18 kB gzip (+0.7 kB gzip vs baseline). Precache 71 entries |
 | E2E `tests/suite_smoke.py` (with CSP) | **ALL PASS**: 19 checks, desktop flow and XR under IWER |
-| Regression on the Suite build | See PROGRESS.md (landing, guide sheets, audit, context loss, offline, comfort) |
+| Regression on the Suite build | landing, guide sheets, audit, context loss, comfort: ALL PASS. Offline: PASS |
 
 ## 18–19. Performance and Quest
 
