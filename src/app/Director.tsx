@@ -12,7 +12,7 @@ import { BODY_POS } from '../body/BodyScene';
 const HEART_CAM = new THREE.Vector3(0.24, 1.42, 0.32), HEART_TGT = new THREE.Vector3(0, 1.12, -0.7);
 export const BODY_TGT = new THREE.Vector3(0, 0.98, BODY_POS.z), BODY_CAM = new THREE.Vector3(0.3, 1.12, BODY_POS.z + 2.35);
 const anchor = new THREE.Object3D(); anchor.position.copy(BODY_POS); anchor.updateMatrixWorld();
-const DUR = 1.8;
+const DUR = 1.5;   // body ↔ heart and landing → simulator: long enough to follow, short enough not to wait
 const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const sstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 /** Landing page scroll (0 to 1) to how far the heart has lifted out of the body. */

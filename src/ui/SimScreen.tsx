@@ -310,16 +310,17 @@ export function SimScreen() {
   const space = useApp((s) => s.space); const pick = useApp((s) => s.pick);
   const inProc = useApp((s) => !!s.proc && s.cs?.stage === 'proc');
   return (
-    <motion.div className="pointer-events-none absolute inset-0 z-10" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.5, delay: 0.2, ease: [0, 0, 0.5, 1] }}>
-      {space === 'body' && !inProc && <><HeartHotspot /><Slide from="up" delay={0.8}><LayerPills /></Slide></>}
-      <Slide from="left" delay={0.75}>{inProc ? <ProcRail /> : space === 'body' ? <BodyRail /> : <Rail />}</Slide>
+    <motion.div className="pointer-events-none absolute inset-0 z-10" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.3, ease: [0.4, 0, 1, 1] } }} transition={{ duration: 0.45, delay: 0.15, ease: [0, 0, 0.5, 1] }}>
+      {/* the panels arrive one after another as the heart settles: left, top, right, then the controls */}
+      {space === 'body' && !inProc && <><HeartHotspot /><Slide from="up" delay={0.5}><LayerPills /></Slide></>}
+      <Slide from="left" delay={0.42}>{inProc ? <ProcRail /> : space === 'body' ? <BodyRail /> : <Rail />}</Slide>
       <ToolTray />
       <ImagingCards />
       <StrokeBanner />
       <NewCaseSheet />
       <Debrief />
       <CoachPanel />
-      <Slide from="right" delay={0.85}>
+      <Slide from="right" delay={0.55}>
         <div className="pointer-events-none absolute right-4 top-16 z-20 flex w-[320px] flex-col gap-4">
           {pick ? <PartCard /> : <InfoCard />}
           {space === 'body' && !inProc && <VitalsCard />}
@@ -327,23 +328,8 @@ export function SimScreen() {
         {/* the bedside monitor belongs to the heart view; it stays mounted (VR shows its canvas) */}
         <div className={`pointer-events-auto absolute bottom-24 right-4 z-20 w-[320px] ${space === 'body' && !inProc ? 'hidden' : ''}`}><Monitor /></div>
       </Slide>
-      {!inProc && <Slide from="up" delay={0.95}><PlaybackBar /></Slide>}
-      <Entering />
+      {!inProc && <Slide from="up" delay={0.68}><PlaybackBar /></Slide>}
     </motion.div>
   );
 }
 
-/** A small caption while the camera flies in from the landing page. */
-function Entering() {
-  return (
-    <motion.div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-8 z-30 flex justify-center"
-      initial={{ opacity: 0, y: 8 }} animate={{ opacity: [0, 1, 1, 0], y: [8, 0, 0, -6] }} transition={{ duration: 2.1, times: [0, 0.15, 0.75, 1], ease: 'easeInOut' }}>
-      <div className="flex items-center gap-3 rounded-full bg-white/95 px-5 py-2.5 text-[13px] font-medium text-ink-strong shadow-card">
-        <span>Entering the simulation</span>
-        <span className="relative h-[2px] w-16 overflow-hidden rounded-full bg-line">
-          <motion.span className="absolute inset-y-0 left-0 w-full origin-left rounded-full bg-ink" initial={{ scaleX: 0 }} animate={{ scaleX: 1 }} transition={{ duration: 1.7, ease: [0.4, 0, 0.2, 1] }} />
-        </span>
-      </div>
-    </motion.div>
-  );
-}

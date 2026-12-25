@@ -1,10 +1,19 @@
 import { Glasses, HeartPulse, Settings } from 'lucide-react';
 import { useApp } from '../app/store';
 import { useVRSupport } from '../vr/useVRSupport';
+import { AnimatePresence, motion } from 'framer-motion';
 import { LandingNav } from './Landing';
 
 export function GlobalBar() {
-  return useApp((s) => s.screen) === 'start' ? <LandingNav /> : <SimBar />;
+  // the two top bars cross-fade when entering or leaving the simulator, instead of swapping in one frame
+  const start = useApp((s) => s.screen) === 'start';
+  return (
+    <AnimatePresence initial={false}>
+      <motion.div key={start ? 'landing' : 'sim'} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35, ease: [0.4, 0, 0.2, 1] }}>
+        {start ? <LandingNav /> : <SimBar />}
+      </motion.div>
+    </AnimatePresence>
+  );
 }
 
 function SimBar() {

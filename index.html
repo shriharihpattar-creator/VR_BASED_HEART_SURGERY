@@ -12,8 +12,18 @@
     <link rel="canonical" href="https://shriharihpattar-creator.github.io/VR_BASED_HEART_SURGERY/" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#f5f5f7" />
-    <title>CARDIOVERSE · VR heart simulator</title>
+    <title>CARDIOVERSE: VR heart surgery simulator</title>
     <meta name="description" content="A real-time 3D and VR heart simulator for surgical complication training. Explore, slice and enter a beating heart, then diagnose and treat complications on a laptop or a Meta Quest 3." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="CARDIOVERSE" />
+    <meta property="og:title" content="CARDIOVERSE: step inside the human heart" />
+    <meta property="og:description" content="Heart surgery training on a beating 3D heart, in the browser and on a Meta Quest 3. An educational simulation, not clinically validated." />
+    <meta property="og:url" content="https://shriharihpattar-creator.github.io/VR_BASED_HEART_SURGERY/" />
+    <meta property="og:image" content="https://shriharihpattar-creator.github.io/VR_BASED_HEART_SURGERY/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="CARDIOVERSE: a beating 3D heart beside the words Step inside the human heart, over a live ECG trace" />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/png" href="./icon-192.png" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
   </head>
@@ -21,7 +31,7 @@
     <!-- shown at once, before the scripts arrive (they can take seconds on a slow connection): the same still heart and
          note the landing page shows while the 3D heart loads, at the same place; main.tsx fades it out once the page is up -->
     <style>
-      #boot-shell { position: fixed; inset: 0; z-index: 100; background: #f6f5f8; pointer-events: none; transition: opacity .45s ease; font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; }
+      #boot-shell { position: fixed; inset: 0; z-index: 100; background: #f4f5f7; pointer-events: none; transition: opacity .45s ease; font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif; }
       #boot-shell img { position: absolute; left: 50%; top: 8vh; width: min(62vw, 420px); height: auto; transform: translateX(-50%); opacity: .6; filter: grayscale(.25); }
       #boot-shell p { position: absolute; left: 50%; top: calc(8vh + min(62vw, 420px) + 8px); transform: translateX(-50%); margin: 0; display: flex; align-items: center; gap: 8px; white-space: nowrap;
         border: 1px solid #e4e6ea; background: rgba(255,255,255,.9); border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 500; color: #3c4047; }
@@ -31,9 +41,13 @@
         #boot-shell img { left: auto; right: 10vw; top: 16vh; width: min(34vw, 520px); transform: none; }
         #boot-shell p { left: auto; right: calc(10vw + min(17vw, 260px)); top: calc(16vh + min(34vw, 520px) + 8px); transform: translateX(50%); }
       }
-      @media (prefers-reduced-motion: reduce) { #boot-shell, #boot-shell p i { transition: none; animation: none; } }
+      /* a heartbeat line draws across the bottom while the page loads, where the live trace will appear */
+      #boot-shell svg { position: absolute; left: 0; right: 0; bottom: 52px; width: 100%; height: 88px; }
+      #boot-shell svg path { fill: none; stroke: #111111; stroke-width: 1.7; stroke-linejoin: round; stroke-dasharray: 1600; stroke-dashoffset: 1600; animation: bsdraw 2.6s cubic-bezier(.4,0,.2,1) forwards; }
+      @keyframes bsdraw { to { stroke-dashoffset: 0; } }
+      @media (prefers-reduced-motion: reduce) { #boot-shell, #boot-shell p i, #boot-shell svg path { transition: none; animation: none; stroke-dashoffset: 0; } }
     </style>
-    <div id="boot-shell" aria-hidden="true"><img src="./landing/heart.webp" width="640" height="640" alt="" fetchpriority="high" /><p><i></i>Loading the 3D heart…</p></div>
+    <div id="boot-shell" aria-hidden="true"><img src="./landing/heart.webp" width="640" height="640" alt="" fetchpriority="high" /><p><i></i>Loading the 3D heart…</p><svg viewBox="0 0 1200 110" preserveAspectRatio="none"><path pathLength="1600" d="M0 58L3 58L6 58L9 58L12 58L15 58L18 58L21 58L24 57L27 55L30 53L33 53L36 54L39 56L42 57L45 58L48 58L51 58L54 59L57 62L60 22L63 43L66 67L69 59L72 58L75 58L78 58L81 58L84 58L87 58L90 58L93 57L96 56L99 54L102 52L105 49L108 47L111 46L114 46L117 48L120 50L123 53L126 55L129 56L132 57L135 58L138 58L141 58L144 58L147 58L150 58L153 58L156 58L159 58L162 58L165 58L168 58L171 58L174 58L177 58L180 58L183 58L186 58L189 58L192 58L195 58L198 58L201 58L204 58L207 58L210 58L213 58L216 58L219 58L222 57L225 56L228 54L231 53L234 53L237 55L240 57L243 58L246 58L249 58L252 58L255 61L258 55L261 13L264 60L267 63L270 58L273 58L276 58L279 58L282 58L285 58L288 58L291 57L294 57L297 55L300 53L303 51L306 48L309 46L312 46L315 46L318 48L321 51L324 53L327 55L330 57L333 57L336 58L339 58L342 58L345 58L348 58L351 58L354 58L357 58L360 58L363 58L366 58L369 58L372 58L375 58L378 58L381 58L384 58L387 58L390 58L393 58L396 58L399 58L402 58L405 58L408 58L411 58L414 58L417 58L420 58L423 57L426 55L429 54L432 53L435 54L438 55L441 57L444 58L447 58L450 58L453 58L456 62L459 40L462 23L465 67L468 60L471 58L474 58L477 58L480 58L483 58L486 58L489 58L492 57L495 56L498 55L501 53L504 50L507 48L510 46L513 46L516 47L519 49L522 52L525 54L528 56L531 57L534 58L537 58L540 58L543 58L546 58L549 58L552 58L555 58L558 58L561 58L564 58L567 58L570 58L573 58L576 58L579 58L582 58L585 58L588 58L591 58L594 58L597 58L600 58L603 58L606 58L609 58L612 58L615 58L618 58L621 58L624 57L627 55L630 53L633 53L636 54L639 56L642 57L645 58L648 58L651 58L654 59L657 62L660 22L663 43L666 67L669 59L672 58L675 58L678 58L681 58L684 58L687 58L690 58L693 57L696 56L699 54L702 52L705 49L708 47L711 46L714 46L717 48L720 50L723 53L726 55L729 56L732 57L735 58L738 58L741 58L744 58L747 58L750 58L753 58L756 58L759 58L762 58L765 58L768 58L771 58L774 58L777 58L780 58L783 58L786 58L789 58L792 58L795 58L798 58L801 58L804 58L807 58L810 58L813 58L816 58L819 58L822 57L825 56L828 54L831 53L834 53L837 55L840 57L843 58L846 58L849 58L852 58L855 61L858 55L861 13L864 60L867 63L870 58L873 58L876 58L879 58L882 58L885 58L888 58L891 57L894 57L897 55L900 53L903 51L906 48L909 46L912 46L915 46L918 48L921 51L924 53L927 55L930 57L933 57L936 58L939 58L942 58L945 58L948 58L951 58L954 58L957 58L960 58L963 58L966 58L969 58L972 58L975 58L978 58L981 58L984 58L987 58L990 58L993 58L996 58L999 58L1002 58L1005 58L1008 58L1011 58L1014 58L1017 58L1020 58L1023 57L1026 55L1029 54L1032 53L1035 54L1038 55L1041 57L1044 58L1047 58L1050 58L1053 58L1056 62L1059 40L1062 23L1065 67L1068 60L1071 58L1074 58L1077 58L1080 58L1083 58L1086 58L1089 58L1092 57L1095 56L1098 55L1101 53L1104 50L1107 48L1110 46L1113 46L1116 47L1119 49L1122 52L1125 54L1128 56L1131 57L1134 58L1137 58L1140 58L1143 58L1146 58L1149 58L1152 58L1155 58L1158 58L1161 58L1164 58L1167 58L1170 58L1173 58L1176 58L1179 58L1182 58L1185 58L1188 58L1191 58L1194 58L1197 58L1200 58"/></svg></div>
     <div id="root"></div>
     <noscript>CARDIOVERSE needs JavaScript and WebGL.</noscript>
     <script type="module" src="/src/main.tsx"></script>

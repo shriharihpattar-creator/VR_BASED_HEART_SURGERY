@@ -102,7 +102,7 @@ export default function App() {
       <GlobalBar />
       <ComfortDOM />
       <AnimatePresence>{screen === 'start' && <Landing key="landing" />}</AnimatePresence>
-      {screen !== 'start' && <SimScreen />}
+      <AnimatePresence>{screen !== 'start' && <SimScreen key="sim" />}</AnimatePresence>
       <Sheets />
       <ToolCardSheet />
       <QuizSheet />
