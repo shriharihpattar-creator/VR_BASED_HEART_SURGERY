@@ -64,9 +64,11 @@ export function CameraFraming() {
     const k = 1 - Math.exp(-Math.min(dtRaw, 0.1) * 5);
     const nx = cur.x + (tx - cur.x) * k, ny = cur.y + (ty - cur.y) * k;
     const view = cam.view;
-    if (!cur.on || Math.abs(nx - cur.x) > 0.01 || Math.abs(ny - cur.y) > 0.01 || !view || view.fullWidth !== w || view.fullHeight !== h) {
+    // in the hero the heart scrolls up with the page, locked to it (not smoothed), like a picture on the page
+    const ride = st.screen === 'start' && w >= 900 && st.landingSection !== 'simulation' ? world.landingScroll : 0;
+    if (!cur.on || Math.abs(nx - cur.x) > 0.01 || Math.abs(ny - cur.y) > 0.01 || !view || view.fullWidth !== w || view.fullHeight !== h || Math.abs((view.offsetY ?? 0) - (ny + ride)) > 0.5) {
       cur.x = nx; cur.y = ny; cur.on = true;
-      cam.setViewOffset(w, h, cur.x, cur.y, w, h); cam.updateProjectionMatrix();
+      cam.setViewOffset(w, h, cur.x, cur.y + ride, w, h); cam.updateProjectionMatrix();
     }
   });
   return null;

@@ -250,7 +250,12 @@ export function Landing() {
   const heroY = useTransform(hp, [0, 1], [0, -160]);
   const heroO = useTransform(hp, [0, 0.6], [1, 0]);
   useMotionValueEvent(hp, 'change', (v) => { world.landingSpin = v; });   // scrolling turns the heart as the words lift away
-  useEffect(() => () => { world.landingSpin = 0; }, []);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const on = () => { world.landingScroll = Math.min(el.scrollTop, el.clientHeight * 1.5); };
+    on(); el.addEventListener('scroll', on, { passive: true });
+    return () => { el.removeEventListener('scroll', on); world.landingSpin = 0; world.landingScroll = 0; };
+  }, []);
 
   return (
     <motion.div id="landing" ref={ref} tabIndex={-1} aria-label="CARDIOVERSE: Immersive VR heart surgery simulator"
