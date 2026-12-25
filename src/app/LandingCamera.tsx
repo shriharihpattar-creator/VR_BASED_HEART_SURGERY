@@ -21,7 +21,7 @@ export function LandingCamera() {
   const controls = useThree((s) => s.controls) as unknown as OrbitControlsImpl | null;
   const setFrameloop = useThree((s) => s.setFrameloop);
   const { camera, gl, size } = useThree();
-  const v = useMemo(() => ({ cam: new THREE.Vector3(), tgt: new THREE.Vector3(), orbit: new THREE.Vector3(), r: 1.05 }), []);
+  const v = useMemo(() => ({ cam: new THREE.Vector3(), tgt: new THREE.Vector3(), orbit: new THREE.Vector3(), r: 1.05, spin: 0 }), []);
   const reduce = useMemo(() => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches, []);
 
   useEffect(() => { setFrameloop(covered ? 'never' : 'always'); }, [covered, setFrameloop]);
@@ -35,7 +35,9 @@ export function LandingCamera() {
     const narrow = size.width < 900;
     v.r += ((world.landingR * (narrow ? 1.35 : 1)) - v.r) * (1 - Math.exp(-dt * 3));
     const t = reduce ? 0 : clock.elapsedTime;
-    const yaw = 0.24 + 0.42 * Math.sin(t * 0.16), pitch = 0.13 + 0.05 * Math.sin(t * 0.11);
+    // the heart turns all the way round, slowly (one turn in ~22 s), and scrolling turns it a further half turn
+    v.spin += ((world.landingSpin * Math.PI) - v.spin) * (1 - Math.exp(-dt * 4));
+    const yaw = 0.24 + (reduce ? 0 : t * 0.285) + v.spin, pitch = 0.13 + 0.05 * Math.sin(t * 0.11);
     v.orbit.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(v.r).add(sim.HOME.p);
     v.cam.lerpVectors(BODY_CAM, v.orbit, e);
     v.tgt.copy(BODY_TGT).lerp(sim.HOME.p, e);

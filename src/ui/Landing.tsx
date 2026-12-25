@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { AnimatePresence, animate, motion, useInView, useIsPresent, useReducedMotion, useScroll, useTransform } from 'framer-motion';
+import { AnimatePresence, animate, motion, useInView, useIsPresent, useMotionValueEvent, useReducedMotion, useScroll, useTransform, type MotionValue } from 'framer-motion';
 import {
   Activity, ArrowRight, ArrowUpRight, BookOpenCheck, Box, Check, Copy, Glasses, Hand, HeartPulse, Keyboard, Layers, LineChart,
   MousePointerClick, Move3d, Scissors, Search, X, Zap,
@@ -89,6 +89,24 @@ function Words({ text, silver, now, delay = 0 }: { text: string; silver?: boolea
       ))}
     </motion.span>
   );
+}
+
+/** A sentence whose words light up one after another as it scrolls through the view (tied to the scroll, both ways). *word* is bold. */
+function Scrub({ text, className = '' }: { text: string; className?: string }) {
+  const root = useContext(Root); const ref = useRef<HTMLParagraphElement>(null); const reduce = useReducedMotion();
+  const { scrollYProgress } = useScroll({ container: root ?? undefined, target: ref, offset: ['start 0.85', 'end 0.45'] });
+  const words = text.split(' ');
+  return (
+    <p ref={ref} className={`lp-statement ${className}`}>
+      {words.map((w, i) => <ScrubWord key={i} p={scrollYProgress} i={i} n={words.length} w={w} still={!!reduce} />)}
+    </p>
+  );
+}
+function ScrubWord({ p, i, n, w, still }: { p: MotionValue<number>; i: number; n: number; w: string; still: boolean }) {
+  const o = useTransform(p, [i / n, (i + 1) / n], [0.16, 1]);
+  const y = useTransform(p, [i / n, (i + 1) / n], [6, 0]);
+  const bold = w.startsWith('*'); const word = w.replace(/\*/g, '');
+  return <><motion.span className={`inline-block ${bold ? 'font-[650] text-[#111111]' : ''}`} style={still ? undefined : { opacity: o, y }}>{word}</motion.span>{' '}</>;
 }
 
 /** A number that is correct on the first paint (no count-up from 0). */
@@ -229,8 +247,10 @@ export function Landing() {
   }, []);
 
   const { scrollYProgress: hp } = useScroll({ container: ref, target: hero, offset: ['start start', 'end start'] });
-  const heroY = useTransform(hp, [0, 1], [0, -90]);
-  const heroO = useTransform(hp, [0, 0.7], [1, 0]);
+  const heroY = useTransform(hp, [0, 1], [0, -160]);
+  const heroO = useTransform(hp, [0, 0.6], [1, 0]);
+  useMotionValueEvent(hp, 'change', (v) => { world.landingSpin = v; });   // scrolling turns the heart as the words lift away
+  useEffect(() => () => { world.landingSpin = 0; }, []);
 
   return (
     <motion.div id="landing" ref={ref} tabIndex={-1} aria-label="CARDIOVERSE: Immersive VR heart surgery simulator"
@@ -289,11 +309,7 @@ export function Landing() {
         <div className="relative">
           {/* ---------------------------------------------------- statement */}
           <section className="bg-white px-5 pb-6 pt-24 md:px-8 md:pt-32">
-            <Reveal className="mx-auto max-w-[1000px] text-center">
-              <p className="lp-statement">
-                Meet CARDIOVERSE, a training ground built for the <b>heart</b>. Turn it, <b>slice</b> it, step <b>inside</b> it, then treat it with the <b>instruments</b> a cardiac team uses, on a <b>live patient</b> whose vital signs answer every move.
-              </p>
-            </Reveal>
+            <Scrub className="mx-auto max-w-[1000px] text-center" text="Meet CARDIOVERSE, a training ground built for the *heart*. Turn it, *slice* it, step *inside* it, then treat it with the *instruments* a cardiac team uses, on a *live* *patient* whose vital signs answer every move." />
           </section>
           {/* ---------------------------------------------------- experience */}
           <section id="experience" className="bg-white px-5 py-20 md:px-8 md:py-24">
