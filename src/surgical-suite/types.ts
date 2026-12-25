@@ -49,6 +49,8 @@ export type SuiteEvent =
   | { t: number; type: 'exam.inspect'; payload: { part: string } }
   | { t: number; type: 'skills.pick'; payload: { tool: string; hand: Hand; correct: boolean } }
   | { t: number; type: 'skills.step'; payload: { step: string; tool: string; hand: Hand } }
+  | { t: number; type: 'skills.error'; payload: { step: string; kind: string } }
+  | { t: number; type: 'skills.demo'; payload: { step: string } }
   | { t: number; type: 'prep.don'; payload: { item: PrepItem; hand: Hand; inOrder: boolean } }
   | { t: number; type: 'prep.skip'; payload: Record<string, never> }
   | { t: number; type: 'monitor.look'; payload: { via: 'hover' | 'gaze' | 'keyboard' } }

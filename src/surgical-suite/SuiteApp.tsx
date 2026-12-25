@@ -18,7 +18,7 @@ import { rowFor } from './procedures/realismMatrix';
 import type { Variant } from './environment/theatre';
 import { Monitor3D, lookAtMonitor } from './monitoring/Monitor3D';
 import { ExamHeart } from './anatomy/ExamHeart';
-import { Instruments, useSkills, stepsFor, skillsDone, INSTRUMENT_NAME, examHeart } from './procedures/Instruments';
+import { Instruments, useSkills, stepsFor, skillsDone, INSTRUMENT_NAME, examHeart, pressStep } from './procedures/Instruments';
 import { Patient } from './anatomy/Patient';
 import { AnatomyLayers, useAnatomy, LEVELS } from './anatomy/AnatomyLayers';
 import { PrepStation } from './procedures/PrepStation';
@@ -113,7 +113,7 @@ function stageAction(st: Stage): { label: string; run: () => void } | null {
     case 'ANATOMY_EXAM': return useAnatomy.getState().level < LEVELS.length - 1
       ? { label: 'Open the next layer', run: () => useAnatomy.getState().set(useAnatomy.getState().level + 1) }
       : { label: 'Finish the examination', run: () => useSuite.getState().finish() };
-    case 'SKILLS': return { label: 'Finish', run: () => useSuite.getState().finish() };
+    case 'SKILLS': { const k = useSkills.getState(); const cur = stepsFor(k.mode)[k.step]; return cur?.act === 'press' ? { label: cur.label ?? 'Continue', run: () => pressStep('mouse') } : { label: 'Finish', run: () => useSuite.getState().finish() }; }
     default: return null;
   }
 }

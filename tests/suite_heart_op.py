@@ -1,6 +1,10 @@
-import asyncio, sys
+# Heart-operation E2E (needs `npx vite preview --port 4173`): practice pad incision, then the guided mitral valve repair
+# practice in the patient: open the chest → identify the mitral valve (two wrong choices first → the surgeon demonstrates)
+# → forceps on the back flap → three stitches (entry → exit motion) → ring → cut → saline test → report.
+# The CPU renderer draws about one frame a second, so moves wait between points.
+import asyncio, sys, math
 from playwright.async_api import async_playwright
-BASE = 'http://localhost:4173/'  # npx vite preview --port 4173
+BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:4173/'
 res = {}
 def check(n, ok, d=''): res[n] = bool(ok); print(('PASS' if ok else 'FAIL'), n, d, flush=True)
 async def wait_js(pg, expr, timeout=240000):
@@ -10,10 +14,7 @@ async def wait_js(pg, expr, timeout=240000):
         except Exception: pass
         await pg.wait_for_timeout(250)
     raise TimeoutError(expr)
-# heart-local points → world via the heart fx group's matrix (instruments group child 'heartFx' is not named; compute via examHeart root)
-W = "(lx,ly,lz) => { const r = window.__heartRoot(); const v = new window.__THREE.Vector3(lx,ly,lz); r.updateMatrixWorld(); v.applyMatrix4(r.matrixWorld); return [v.x,v.y,v.z]; }"
 async def settle(pg):
-    # wait until the camera stops moving (the CPU renderer is slow)
     last = None
     for _ in range(60):
         e = await pg.evaluate('window.__suite.stats().eye')
@@ -25,8 +26,12 @@ async def drag(pg, slot, pts):
     await pg.mouse.move(sx, sy); await pg.mouse.down(); await pg.wait_for_timeout(1500)
     for p in pts:
         px, py = await pg.evaluate(f'window.__suite.project({p[0]},{p[1]},{p[2]})')
-        await pg.mouse.move(px, py, steps=6); await pg.wait_for_timeout(900)   # the CPU renderer draws about one frame a second
+        await pg.mouse.move(px, py, steps=6); await pg.wait_for_timeout(1200)
     await pg.mouse.up(); await pg.wait_for_timeout(1500)
+async def click_at(pg, p):
+    px, py = await pg.evaluate(f'window.__suite.project({p[0]},{p[1]},{p[2]})')
+    await pg.mouse.click(px, py); await pg.wait_for_timeout(1500)
+STEPS = "window.__suite.useSuite.getState().events.filter(e => e.type === 'skills.step').map(e => e.payload.step)"
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
@@ -37,38 +42,43 @@ async def main():
         await pg.get_by_role('button', name='Enter the theatre').click(); await pg.wait_for_timeout(4000)
         await pg.get_by_role('button', name='Skip preparation').click()
         await pg.get_by_role('button', name='Surgical instruments').click(); await pg.wait_for_timeout(2500)
-        # fast single-stroke incision (jump) now cuts the whole line
         z = -0.22; y0 = 0.995; pad = 1.021
         await drag(pg, (-0.24, y0, z), [(-0.075, pad, z), (-0.03, pad, z), (0.03, pad, z), (0.075, pad, z)])
         cut = await pg.evaluate("document.body.innerText.match(/Incision \\d+%/)?.[0]")
-        check('fast_stroke_incision', cut and int(cut.split()[1][:-1]) >= 85, str(cut))
+        check('pad_incision', cut and int(cut.split()[1][:-1]) >= 85, str(cut))
         await pg.get_by_role('button', name='Heart operation').click(); await pg.wait_for_timeout(2500)
-        await pg.screenshot(path='/tmp/skills/h0.png')
-        # find world positions of the heart and the marks from the scene
-        info = await pg.evaluate("""(() => { const sc = window.__suite; return null; })()""")
+        await drag(pg, (-0.14, y0, z), [None] if False else [tuple(await pg.evaluate('window.__suite.heartPoint(0, 0, 0)'))])
+        await pg.wait_for_timeout(2500)
+        st = await pg.evaluate(STEPS)
+        check('chest_opened', any('opened the chest' in s for s in st), str(st))
         hp = lambda x, y, zz: pg.evaluate(f'window.__suite.heartPoint({x},{y},{zz})')
-        c0 = await hp(0, 0, 0)
-        await drag(pg, (-0.14, y0, z), [c0])
-        await pg.wait_for_timeout(1500)
-        await pg.screenshot(path='/tmp/skills/h1_open.png')
-        st = await pg.evaluate("window.__suite.useSuite.getState().events.filter(e => e.type === 'skills.step').map(e => e.payload.step)")
-        check('heart_opened', any('opened' in s for s in st), str(st))
-        import math
         M = (0.0059 * 0.125, -0.0402 * 0.125, -0.2328 * 0.125)
-        marks = [await hp(M[0] + 0.012 * math.cos(math.radians(a)), M[1] + 0.012 * math.sin(math.radians(a)), M[2]) for a in (90, 210, 330)]
-        mit = await hp(*M)
-        await drag(pg, (0.14, y0, z), marks)
-        await drag(pg, (0.19, y0, z), [mit])
-        await drag(pg, (0.24, y0, z), [marks[0]])
-        await pg.wait_for_timeout(500)
-        st = await pg.evaluate("window.__suite.useSuite.getState().events.filter(e => e.type === 'skills.step').map(e => e.payload.step)")
+        LA = (-0.0069 * 0.125, 0.1512 * 0.125, -0.2199 * 0.125)
+        await settle(pg)
+        for _ in range(2): await click_at(pg, await hp(*LA))
+        ev = await pg.evaluate("window.__suite.useSuite.getState().events.filter(e => e.type === 'skills.error' || e.type === 'skills.demo').map(e => e.type + ':' + (e.payload.kind || e.payload.step))")
+        check('wrong_choice_logged_and_demo', any(e.startswith('skills.error') for e in ev) and any(e.startswith('skills.demo') for e in ev), str(ev))
+        await pg.wait_for_timeout(4500)   # let the demonstration finish
+        await click_at(pg, await hp(*M))
+        st = await pg.evaluate(STEPS)
+        check('mitral_identified', any('identified the mitral valve' in s for s in st), str(st[-2:]))
+        await drag(pg, (-0.19, y0, z), [await hp(M[0], M[1] - 0.009, M[2] + 0.002)])
+        dirs = [(math.cos(math.radians(a)), math.sin(math.radians(a))) for a in (90, 210, 330)]
+        ent = [await hp(M[0] + 0.019 * c, M[1] + 0.019 * s_, M[2]) for c, s_ in dirs]
+        ext = [await hp(M[0] + 0.007 * c, M[1] + 0.007 * s_, M[2]) for c, s_ in dirs]
+        await drag(pg, (0.14, y0, z), [ent[0], ext[0], ent[1], ext[1], ent[2], ext[2]])
+        await drag(pg, (0.19, y0, z), [await hp(*M)])
+        await drag(pg, (0.24, y0, z), [ent[0]])
+        await settle(pg)
+        await pg.get_by_role('button', name='Test the valve').click(); await pg.wait_for_timeout(1500)
+        st = await pg.evaluate(STEPS)
         hs = [x for x in st if x.startswith('heart:')]
-        check('heart_all_steps', len(hs) == 6, str(hs))
-        await pg.screenshot(path='/tmp/skills/h2_done.png'); print('shot', flush=True)
+        check('heart_all_steps', len(hs) == 9, str(hs))
+        await pg.screenshot(path='/tmp/skills/h2_done.png')
         await pg.get_by_role('button', name='Finish', exact=True).click()
         await wait_js(pg, "window.__suite.useSuite.getState().stage === 'REPORT'")
         fb = await pg.evaluate("window.__suite.useSuite.getState().report.feedback.join(' | ')")
-        check('report_heart', 'Heart operation' in fb, fb[-200:])
+        check('report_heart', '9 of 9 steps done' in fb and 'demonstrated' in fb, fb[-400:])
         check('no_console_errors', not errs, str(errs[:3]))
         await b.close()
     print('ALL PASS' if all(res.values()) else 'SOME FAIL')

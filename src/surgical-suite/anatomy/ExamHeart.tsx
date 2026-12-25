@@ -140,7 +140,25 @@ export function ExamHeart({ active, op = false }: { active: boolean; op?: boolea
   };
 
   // desktop: drag = lift and turn, click = name the part
+  // heart operation: pointing at a structure inside the opened heart identifies it (nearest named structure to the
+  // pointer ray among those behind the cut, where the heart is open)
+  const identifyAt = (e: ThreeEvent<PointerEvent>) => {
+    const g = root.current; if (!data || !g || !examHeart.identify) return;
+    g.updateMatrixWorld(); const inv = g.matrixWorld.clone().invert();
+    const ray = e.ray.clone().applyMatrix4(inv);
+    const cut = THREE.MathUtils.lerp(0.12, -0.0125, examHeart.open);
+    let best: string | null = null, bd = 0.02;
+    for (const [name, p] of Object.entries(data.D.labels)) {
+      const v = new THREE.Vector3(p[0], p[1], p[2]).multiplyScalar(UNIT_M); if (v.z > cut) continue;
+      const dd = ray.distanceToPoint(v); if (dd < bd) { bd = dd; best = name; }
+    }
+    if (!best) return;
+    e.stopPropagation();
+    examHeart.identify(best, e.pointerType === 'mouse' ? 'mouse' : (handOf(e) as Hand));
+  };
+
   const onDown = (e: ThreeEvent<PointerEvent>) => {
+    if (op && !active) { identifyAt(e); return; }
     if (!active) return;
     if (e.pointerType === 'grab') return xrDown(e);
     if (gl.xr.isPresenting) { e.stopPropagation(); const p = nearestPart(e.point); if (p) inspect(p, e.point); return; } // XR ray: name it

@@ -23,7 +23,7 @@ export const useAnatomy = create<AnatomyState>((set) => ({ level: 0, set: (l) =>
 const WINDOWS = [
   { ax: 0.11, ay: 0.17 },   // skin (drawn in Patient.tsx with its own window)
   { ax: 0.1, ay: 0.16 },    // muscles
-  { ax: 0.075, ay: 0.14 },  // rib cage
+  { ax: 0.085, ay: 0.145 }, // rib cage
   { ax: 0.05, ay: 0.11 },   // lungs (their front edges) and the pericardium
 ];
 const WIN_C = { x: 0.015, y: 1.3 };
@@ -121,7 +121,8 @@ export function AnatomyLayers({ level, interactive }: { level: number; interacti
   useEffect(() => {
     if (!interactive || gl.xr.isPresenting || !controls) return;
     const fromP = camera.position.clone(), fromT = controls.target.clone();
-    const toP = new THREE.Vector3(-0.42, 1.62, -0.38), toT = new THREE.Vector3(-0.6, 1.12, -0.9);
+    // from above the chest, a little towards the learner's side, so the view goes straight into the opening
+    const toP = new THREE.Vector3(-0.58, 1.74, -0.56), toT = new THREE.Vector3(-0.61, 1.1, -0.92);
     const t0 = performance.now(); let raf = 0;
     const tick = () => { const k = Math.min(1, (performance.now() - t0) / 1200); const e = k * k * (3 - 2 * k); camera.position.lerpVectors(fromP, toP, e); controls.target.lerpVectors(fromT, toT, e); if (k < 1) raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick);

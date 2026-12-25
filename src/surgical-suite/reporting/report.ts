@@ -35,8 +35,8 @@ function summary(xs: Numerics[], k: keyof Omit<Numerics, 'rhythm' | 't'>): Vital
 
 /** Instrument actions in the surgical-skills task (incision, hold the edge, three stitches, cut). */
 export const SKILL_ACTIONS = 6;
-/** Actions in the heart operation (open the chest and the heart, three stitches, the ring, cut). */
-export const HEART_ACTIONS = 6;
+/** Actions in the heart operation (open, identify the valve, lift the flap, three stitches, seat the ring, cut, saline test). */
+export const HEART_ACTIONS = 9;
 const fmt = (s: number) => `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
 
 export function buildReport(o: { id: string; createdAt: string; seed: number; scenario: Scenario; events: SuiteEvent[]; recording: Recording; endedAt: number }): SuiteReport {
@@ -86,6 +86,10 @@ export function buildReport(o: { id: string; createdAt: string; seed: number; sc
   if (stages.includes('SKILLS')) {
     feedback.push(`Surgical skills on the practice pad: ${skillSteps} of ${SKILL_ACTIONS} instrument actions done${skillSteps >= SKILL_ACTIONS ? ' (all of them)' : ''}.`);
     if (heartSteps) feedback.push(`Heart operation (mitral valve repair practice, educational): ${heartSteps} of ${HEART_ACTIONS} steps done.`);
+    const errors = ev.flatMap((e) => (e.type === 'skills.error' ? [e.payload.kind] : []));
+    const demos = ev.filter((e) => e.type === 'skills.demo').length;
+    if (errors.length) feedback.push(`Interactions that did not achieve the step: ${errors.length} (${[...new Set(errors)].join(', ')}).`);
+    if (demos) feedback.push(`The surgeon demonstrated ${demos} step${demos > 1 ? 's' : ''} for you.`);
     feedback.push(wrongPicks ? `You picked up an instrument the step did not need ${wrongPicks} time${wrongPicks > 1 ? 's' : ''}. Check the step before reaching for the tray.` : 'You always picked up the instrument the step asked for.');
   }
 
@@ -101,6 +105,8 @@ export function buildReport(o: { id: string; createdAt: string; seed: number; sc
       case 'prep.skip': return item('Preparation skipped');
       case 'skills.pick': return item(`Picked up the ${e.payload.tool}${e.payload.correct ? '' : ' (not the one the step needed)'}`);
       case 'skills.step': return item(`Done: ${e.payload.step} (${e.payload.tool})`);
+      case 'skills.error': return item(`Not achieved (${e.payload.step}): ${e.payload.kind}`);
+      case 'skills.demo': return item(`The surgeon demonstrated: ${e.payload.step}`);
       case 'session.abort': return item('Session stopped');
       case 'session.pause': return item('Paused');
       case 'session.resume': return item('Resumed');
