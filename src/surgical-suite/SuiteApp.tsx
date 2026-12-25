@@ -20,6 +20,9 @@ import { Monitor3D, lookAtMonitor } from './monitoring/Monitor3D';
 import { ExamHeart } from './anatomy/ExamHeart';
 import { Instruments, useSkills, stepsFor, skillsDone, INSTRUMENT_NAME, examHeart } from './procedures/Instruments';
 import { Patient } from './anatomy/Patient';
+import { PrepStation } from './procedures/PrepStation';
+import { PREP_NAME } from './app/store';
+import { PREP_ORDER } from './types';
 import { useFirstPerson, GownBody } from '../vr/gloves';
 import { ReportView } from './reporting/ReportView';
 import { physio, useSuite } from './app/store';
@@ -36,7 +39,7 @@ function variantFor(kind: ReturnType<typeof rowFor>['kind']): Variant {
 function toneMapping() { return params().get('tm') === 'agx' ? THREE.AgXToneMapping : THREE.NeutralToneMapping; }
 
 const STAGE_NAME: Partial<Record<Stage, string>> = {
-  ENTRY: 'Cardiac theatre', TEAM_BRIEFING: 'Team briefing', SCENARIO_SELECT: 'Choose a scenario', ANATOMY_EXAM: 'Anatomy examination', SKILLS: 'Surgical instruments',
+  ENTRY: 'Cardiac theatre', TEAM_BRIEFING: 'Team briefing', PREP_CAP_MASK: 'Preparation: cap and mask', SCRUB: 'Preparation: hand rub', GOWN_GLOVE: 'Preparation: gown and gloves', SCENARIO_SELECT: 'Choose a scenario', ANATOMY_EXAM: 'Anatomy examination', SKILLS: 'Surgical instruments',
   COMPLETE: 'Complete', ABORTED: 'Stopped', REPORT: 'Report',
 };
 
@@ -75,7 +78,10 @@ function XRStagePanel() {
 function stageText(st: Stage): string {
   switch (st) {
     case 'ENTRY': return 'You are in the scrub area outside the cardiac theatre. Walk in to join a supervised training simulation; the team speaks, and subtitles are always on.';
-    case 'TEAM_BRIEFING': return 'Listen to the team. The anaesthetist will ask you to check the monitor.';
+    case 'TEAM_BRIEFING': return 'Listen to the team. The anaesthetist will ask you to check the monitor. Then get ready at the preparation trolley.';
+    case 'PREP_CAP_MASK': return 'At the preparation trolley (behind you, on your right): take the cap, then the mask.';
+    case 'SCRUB': return 'Clean your hands: take the alcohol hand rub.';
+    case 'GOWN_GLOVE': return 'Put on the sterile gown, then the sterile gloves.';
     case 'SCENARIO_SELECT': return 'Today: a simulated patient on the operating table, with the monitor connected. Examine the heart in the open chest, practise with the instruments, or do the guided heart operation (educational, not medically reviewed).';
     case 'ANATOMY_EXAM': return 'The chest is open. Lift the heart out to examine it, turn it, and name the chambers and great vessels; let go and it returns to its place. It beats with the patient on the monitor.';
     case 'SKILLS': { const k = useSkills.getState(); const S = stepsFor(k.mode); return skillsDone(k) ? (k.mode === 'heart' ? 'Heart operation done. Finish to see your report, or go back to the practice pad.' : 'All steps done on the practice pad. Next: the heart operation, or Finish.') : `${k.mode === 'heart' ? 'Heart operation' : 'Practice pad'}, step ${k.step + 1} of ${S.length}: ${S[k.step].text}`; }
@@ -85,6 +91,7 @@ function stageText(st: Stage): string {
 
 /** The second choice on a stage: the instruments task (from the scenario choice, or after the examination). */
 function stageAlt(st: Stage): { label: string; run: () => void } | null {
+  if (st === 'TEAM_BRIEFING') return { label: 'Skip preparation', run: () => useSuite.getState().skipPrep() };
   if (st === 'SCENARIO_SELECT') return { label: 'Surgical instruments', run: () => { useSuite.getState().chooseScenario(SCENARIOS[0]); useSuite.getState().go('SKILLS'); } };
   if (st === 'ANATOMY_EXAM') return { label: 'Next: instruments', run: () => useSuite.getState().go('SKILLS') };
   if (st === 'SKILLS') return useSkills.getState().mode === 'pad'
@@ -97,7 +104,7 @@ function stageAction(st: Stage): { label: string; run: () => void } | null {
   const s = useSuite.getState();
   switch (st) {
     case 'ENTRY': return { label: 'Enter the theatre', run: () => { walkIn(); useSuite.getState().enter(); } };
-    case 'TEAM_BRIEFING': return { label: 'Continue', run: () => useSuite.getState().go('SCENARIO_SELECT') };
+    case 'TEAM_BRIEFING': return { label: 'Get ready', run: () => useSuite.getState().go('PREP_CAP_MASK') };
     case 'SCENARIO_SELECT': return { label: 'Start the examination', run: () => { s.chooseScenario(SCENARIOS[0]); useSuite.getState().go('ANATOMY_EXAM'); } };
     case 'ANATOMY_EXAM': return { label: 'Finish the examination', run: () => useSuite.getState().finish() };
     case 'SKILLS': return { label: 'Finish', run: () => useSuite.getState().finish() };
@@ -169,6 +176,11 @@ function Overlay({ onExit }: { onExit: () => void }) {
               </ul>
               <p className="mt-2 text-[13px]" aria-live="polite">Picked up {held}× · {named} structure{named === 1 ? '' : 's'} named</p>
             </>
+          )}
+          {['PREP_CAP_MASK', 'SCRUB', 'GOWN_GLOVE'].includes(s.stage) && (
+            <ol className="mt-2 space-y-0.5 text-[13px]" aria-label="Preparation checklist">
+              {PREP_ORDER.map((it) => <li key={it} className={s.prep[it] ? 'text-[#1f7a45]' : 'text-[#5d626b]'}>{s.prep[it] ? '✓' : '○'} {PREP_NAME[it]}</li>)}
+            </ol>
           )}
           {s.stage === 'SKILLS' && (
             <>
@@ -247,6 +259,7 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
                 onColliders={(c) => { nav.colliders = [...c, ...TEAM_COLLIDERS]; }} onFloorDoubleClick={(p) => stepTo(p)} />
               <Team />
               <Monitor3D />
+              <PrepStation />
               <ExamHeart active={stage === 'ANATOMY_EXAM'} op={stage === 'SKILLS' && skillMode === 'heart'} />
               <Instruments active={stage === 'SKILLS'} />
               <Patient chestOpen={stage === 'ANATOMY_EXAM' || (stage === 'SKILLS' && skillMode === 'heart' && skillStep >= 2)} />

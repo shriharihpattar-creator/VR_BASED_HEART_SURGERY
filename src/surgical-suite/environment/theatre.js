@@ -26,7 +26,9 @@ export const EMISSIVE = new Set(['canopy', 'lampFace']);
 export const ROOM = { w: 7, d: 7, h: 3 };
 export const TRAY = { x: 0, y: 0.985, z: -0.22 };
 export const DOOR = { x0: -2.4, x1: -0.8, z: 3.5, h: 2.1 };
-export const SPAWN = { scrub: [-2.7, 0, 5.4], theatre: [-0.38, 0, -0.08] };
+/** The preparation trolley (beside the learner's place at the table): centre of its top. */
+export const PREP = { x: 0.35, y: 0.9, z: 0.62 };
+export const SPAWN = { scrub: [-2.7, 0, 5.4], theatre: [-0.5, 0, 0.15] };
 
 /** Area lights used by the bake (centre, size, downward-facing, relative radiance). */
 export const AREA_LIGHTS = [
@@ -477,12 +479,22 @@ function backTableSet(b) {
   for (let i = 0; i < 4; i++) b.cyl('white', 0.03, 0.03, 0.02, [x + 0.1 + i * 0.07, y + 0.01, z - 0.18], [0, 0, 0], 16);   // gauze rolls
 }
 
+/** The preparation trolley: cap, mask, hand rub, gown and gloves are laid on it (the items are interactive, not baked). */
+function prepTrolley(b) {
+  const { x, y, z } = PREP;
+  b.rbox('steel', [0.74, 0.025, 0.44], 0.008, [x, y - 0.012, z]);
+  b.rbox('steel', [0.68, 0.02, 0.38], 0.008, [x, 0.32, z]);
+  for (const [dx, dz] of [[-0.34, -0.19], [0.34, -0.19], [-0.34, 0.19], [0.34, 0.19]]) { b.rod('steel', [x + dx, 0.07, z + dz], [x + dx, y - 0.02, z + dz], 0.012); b.sphere('rubber', 0.03, [x + dx, 0.035, z + dz], 10); }
+  b.plane('white', 0.72, 0.42, [x, y + 0.002, z], [-Math.PI / 2, 0, 0], 2, 2);
+  b.collide(x - 0.4, z - 0.25, x + 0.4, z + 0.25);
+}
+
 /** Build the static scene for a variant. Returns geometries grouped by material key, plus walk colliders. */
 export function buildSuite(variant = 'cardiac') {
   if (!VARIANTS.includes(variant)) throw new Error(`unknown variant ${variant}`);
   const b = new Builder();
   shell(b); canopy(b); table(b); mayoStand(b); surgicalLights(b); anaesthesia(b); anaesthesiaBoom(b);
-  backTable(b); kickBucket(b); esuCart(b); ivPole(b, -1.05, 0.25); defibCart(b); cabinets(b); monitorsAndBoomScreens(b); scrubArea(b); linesAndSuction(b); backTableSet(b);
+  backTable(b); kickBucket(b); esuCart(b); ivPole(b, -1.05, 0.25); defibCart(b); cabinets(b); monitorsAndBoomScreens(b); scrubArea(b); linesAndSuction(b); backTableSet(b); prepTrolley(b);
   if (variant === 'cardiac') heartLungMachine(b); else hybridSuite(b);
   return { parts: b.parts, colliders: b.colliders };
 }

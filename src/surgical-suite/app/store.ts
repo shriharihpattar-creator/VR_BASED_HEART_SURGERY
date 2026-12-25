@@ -3,6 +3,10 @@
 import { create } from 'zustand';
 import { canTransition, type FlowContext } from './stageMachine';
 import { AVAILABLE_KINDS, EXAM } from '../scenarios';
+import { useFirstPerson } from '../../vr/gloves';
+import { PREP_ORDER, type PrepItem, type Hand } from '../types';
+
+export const PREP_NAME: Record<PrepItem, string> = { cap: 'cap', mask: 'mask', rub: 'alcohol hand rub', gown: 'sterile gown', gloves: 'sterile gloves' };
 import { PhysioClient } from '../physiology/client';
 import { buildReport, type SuiteReport } from '../reporting/report';
 import { saveSession } from '../persistence/suiteDb';
@@ -29,6 +33,7 @@ interface SuiteState {
   history: Subtitle[];
   speaking: number; // increments on each spoken word boundary (drives the speaking indicator)
   heldOnce: boolean;
+  prep: Record<PrepItem, boolean>;
   highlight: 'tray' | 'monitor' | 'heart' | null;
   lastBlocked: string | null;
   report: SuiteReport | null;
@@ -44,6 +49,9 @@ interface SuiteState {
   sayLine(id: string): void;
   finish(): void;
   resetAll(): void;
+  /** take (put on) a preparation item; returns false when it is not the item's turn */
+  don(item: PrepItem, hand: Hand): boolean;
+  skipPrep(): void;
 }
 
 export const physio = new PhysioClient();
@@ -64,8 +72,10 @@ const scheduler = new DialogueScheduler({
   stop: () => handle?.stop(),
 }, () => physio.t); // cooldowns run on session time
 
-function flowContext(s: { scenario: Scenario | null }): FlowContext {
-  return { scenarioKind: s.scenario?.kind ?? null, availableKinds: AVAILABLE_KINDS, prepComplete: false, readinessPassed: false, timeOutDone: false, signOutDone: false };
+function flowContext(s: { scenario: Scenario | null; prep: Record<PrepItem, boolean> }): FlowContext {
+  const p = s.prep;
+  return { scenarioKind: s.scenario?.kind ?? null, availableKinds: AVAILABLE_KINDS, prepComplete: PREP_ORDER.every((k) => p[k]), capMask: p.cap && p.mask, handRub: p.rub,
+    readinessPassed: false, timeOutDone: false, signOutDone: false };
 }
 
 const newId = () => `s${Date.now().toString(36)}${Math.floor(performance.now() * 1000 % 1e6).toString(36)}`;
@@ -80,7 +90,7 @@ let unsubNumerics: (() => void) | null = null;
 
 export const useSuite = create<SuiteState>((set, get) => ({
   stage: 'ENTRY', scenario: null, seed: sessionSeed(), events: [], vitals: null, paused: false,
-  audio: { unlocked: false, webAudio: false, speech: false }, subtitle: null, history: [], speaking: 0, heldOnce: false,
+  audio: { unlocked: false, webAudio: false, speech: false }, subtitle: null, history: [], speaking: 0, heldOnce: false, prep: { cap: false, mask: false, rub: false, gown: false, gloves: false },
   lastBlocked: null, report: null, saved: null, createdAt: new Date().toISOString(), sessionId: newId(), highlight: null,
 
   log: (d) => {
@@ -100,6 +110,10 @@ export const useSuite = create<SuiteState>((set, get) => ({
     // the team speaks when a stage begins
     const say = get().sayLine;
     if (to === 'TEAM_BRIEFING') { say('brief.welcome'); say('brief.monitor'); }
+    if (to === 'PREP_CAP_MASK') say('prep.welcome');
+    if (to === 'SCRUB') say('prep.rub');
+    if (to === 'GOWN_GLOVE') say('prep.gown');
+    if (to === 'SCENARIO_SELECT' && from === 'GOWN_GLOVE') say('prep.done');
     if (to === 'ANATOMY_EXAM') say('exam.intro');
     if (to === 'SKILLS') say('skills.intro');
     if (to === 'COMPLETE') say('exam.done');
@@ -151,9 +165,32 @@ export const useSuite = create<SuiteState>((set, get) => ({
     if (st === 'COMPLETE' || st === 'ABORTED') { const from = st; set({ stage: 'REPORT' }); get().log({ type: 'stage', payload: { from, to: 'REPORT' } }); }
   },
 
+  don: (item, hand) => {
+    const s = get();
+    const turn: Partial<Record<Stage, PrepItem[]>> = { PREP_CAP_MASK: ['cap', 'mask'], SCRUB: ['rub'], GOWN_GLOVE: s.prep.gown ? ['gloves'] : ['gown'] };
+    const allowed = (turn[s.stage] ?? []).filter((k) => !s.prep[k]);
+    const inOrder = allowed.includes(item);
+    get().log({ type: 'prep.don', payload: { item, hand, inOrder } });
+    if (!inOrder) { const next = allowed[0] ?? PREP_ORDER.find((k) => !s.prep[k]); set({ lastBlocked: next ? `Not yet: first the ${PREP_NAME[next]}.` : null }); if (next) get().sayLine('prep.order'); return false; }
+    const prep = { ...s.prep, [item]: true };
+    set({ prep, lastBlocked: null });
+    if (item === 'gown') useFirstPerson.getState().set({ gown: true });
+    if (item === 'gloves') useFirstPerson.getState().set({ gloves: true });
+    if (s.stage === 'PREP_CAP_MASK' && prep.cap && prep.mask) get().go('SCRUB');
+    else if (s.stage === 'SCRUB' && prep.rub) get().go('GOWN_GLOVE');
+    else if (s.stage === 'GOWN_GLOVE' && prep.gown && prep.gloves) get().go('SCENARIO_SELECT');
+    return true;
+  },
+
+  skipPrep: () => {
+    get().log({ type: 'prep.skip', payload: {} });
+    useFirstPerson.getState().set({ gown: true, gloves: true });
+    get().go('SCENARIO_SELECT');
+  },
+
   resetAll: () => {
     scheduler.reset(); unsubNumerics?.(); unsubNumerics = null; physio.reset();
-    set({ stage: 'ENTRY', scenario: null, seed: sessionSeed(), events: [], vitals: null, paused: false, subtitle: null, history: [], speaking: 0, heldOnce: false,
+    set({ stage: 'ENTRY', scenario: null, seed: sessionSeed(), events: [], vitals: null, paused: false, subtitle: null, history: [], speaking: 0, heldOnce: false, prep: { cap: false, mask: false, rub: false, gown: false, gloves: false },
       lastBlocked: null, report: null, saved: null, createdAt: new Date().toISOString(), sessionId: newId(), highlight: null });
   },
 }));

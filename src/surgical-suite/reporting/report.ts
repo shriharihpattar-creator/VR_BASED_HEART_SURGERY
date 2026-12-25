@@ -75,6 +75,10 @@ export function buildReport(o: { id: string; createdAt: string; seed: number; sc
   feedback.push(monitorChecks > 0 ? `You checked the patient monitor ${monitorChecks} time${monitorChecks > 1 ? 's' : ''}.` : 'You did not check the patient monitor. Glance at it regularly, as the anaesthetist asked.');
   if (drops > 0) feedback.push(`The heart was released below table height ${drops} time${drops > 1 ? 's' : ''}; it was returned to the tray.`);
 
+  const donned = ev.flatMap((e) => (e.type === 'prep.don' && e.payload.inOrder ? [e.payload.item] : []));
+  const prepOutOfOrder = ev.filter((e) => e.type === 'prep.don' && !e.payload.inOrder).length;
+  if (ev.some((e) => e.type === 'prep.skip')) feedback.push('Preparation was skipped (cap, mask, hand rub, gown and gloves were not practised).');
+  else if (donned.length) feedback.push(`Preparation: ${donned.map((k) => (k === 'rub' ? 'hand rub' : k)).join(', ')} put on${donned.length === 5 ? ' (complete)' : ` (${donned.length} of 5)`}${prepOutOfOrder ? `; ${prepOutOfOrder} item${prepOutOfOrder > 1 ? 's' : ''} taken out of order` : ''}.`);
   const allSteps = ev.flatMap((e) => (e.type === 'skills.step' ? [e.payload.step] : []));
   const skillSteps = allSteps.filter((x) => !x.startsWith('heart:')).length;
   const heartSteps = allSteps.length - skillSteps;
@@ -93,6 +97,8 @@ export function buildReport(o: { id: string; createdAt: string; seed: number; sc
       case 'exam.release': return item(e.payload.dropped ? 'Released the heart below table height' : 'Put the heart back on the tray');
       case 'exam.inspect': return item(`Identified: ${e.payload.part}`);
       case 'monitor.look': return item('Checked the monitor');
+      case 'prep.don': return item(e.payload.inOrder ? `Put on: ${e.payload.item}` : `Took the ${e.payload.item} out of order`);
+      case 'prep.skip': return item('Preparation skipped');
       case 'skills.pick': return item(`Picked up the ${e.payload.tool}${e.payload.correct ? '' : ' (not the one the step needed)'}`);
       case 'skills.step': return item(`Done: ${e.payload.step} (${e.payload.tool})`);
       case 'session.abort': return item('Session stopped');

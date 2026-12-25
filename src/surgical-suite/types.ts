@@ -30,6 +30,9 @@ export interface Scenario {
 }
 
 export type Hand = 'left' | 'right' | 'both' | 'mouse' | 'keyboard';
+/** Preparation items, in the order they are put on. */
+export type PrepItem = 'cap' | 'mask' | 'rub' | 'gown' | 'gloves';
+export const PREP_ORDER: PrepItem[] = ['cap', 'mask', 'rub', 'gown', 'gloves'];
 
 /** Append-only session events: the backbone for assessment, the report and replay. t = seconds since the session began. */
 export type SuiteEvent =
@@ -46,6 +49,8 @@ export type SuiteEvent =
   | { t: number; type: 'exam.inspect'; payload: { part: string } }
   | { t: number; type: 'skills.pick'; payload: { tool: string; hand: Hand; correct: boolean } }
   | { t: number; type: 'skills.step'; payload: { step: string; tool: string; hand: Hand } }
+  | { t: number; type: 'prep.don'; payload: { item: PrepItem; hand: Hand; inOrder: boolean } }
+  | { t: number; type: 'prep.skip'; payload: Record<string, never> }
   | { t: number; type: 'monitor.look'; payload: { via: 'hover' | 'gaze' | 'keyboard' } }
   | { t: number; type: 'physio.marker'; payload: { label: string } };
 

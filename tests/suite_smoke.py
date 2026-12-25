@@ -53,7 +53,7 @@ async def desktop(b):
     check('walked_into_theatre', st1['eye'][2] < 1.5, str(st1['eye']))
     check('team_of_three_loaded', st1['team'] == 3, str(st1['team']))
     check('scene_budget', st1['calls'] <= 150 and st1['triangles'] <= 750000, f"{st1['calls']} draw calls, {st1['triangles']} triangles")
-    await pg.get_by_role('button', name='Continue').first.click(); await pg.wait_for_timeout(600)
+    await pg.get_by_role('button', name='Skip preparation').first.click(); await pg.wait_for_timeout(600)
     await pg.get_by_role('button', name='Start the examination').first.click(); await pg.wait_for_timeout(2500)
     c = await pg.evaluate('window.__suite.project(-0.615, 1.115, -0.922)')  # the heart in the patient's open chest
     await pg.mouse.click(c[0], c[1]); await pg.wait_for_timeout(600)
@@ -89,7 +89,7 @@ async def xr(b):
     await pg.goto(BASE + '?emulate&seed=7#suite')
     await wait_js(pg, '!!(window.__suite && window.__suite.useSuite && window.__iwer)', 180000)
     await pg.get_by_role('button', name='Enter the theatre').first.click(); await pg.wait_for_timeout(800)
-    await pg.get_by_role('button', name='Continue').first.click(); await pg.wait_for_timeout(500)
+    await pg.get_by_role('button', name='Skip preparation').first.click(); await pg.wait_for_timeout(500)
     await pg.get_by_role('button', name='Start the examination').first.click(); await pg.wait_for_timeout(2500)
     await pg.get_by_role('button', name='Enter VR').first.click()
     await wait_js(pg, '!!(window.__suite && window.__iwer && window.__iwer.controllers && window.__iwer.controllers.right)', 60000)

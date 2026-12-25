@@ -35,7 +35,7 @@ async def main():
         await pg.goto(BASE + '?seed=3#suite')
         await wait_js(pg, '!!(window.__suite && window.__suite.project && window.__suite.useSuite)')
         await pg.get_by_role('button', name='Enter the theatre').click(); await pg.wait_for_timeout(4000)
-        await pg.get_by_role('button', name='Continue').click()
+        await pg.get_by_role('button', name='Skip preparation').click()
         await pg.get_by_role('button', name='Surgical instruments').click(); await pg.wait_for_timeout(2500)
         # fast single-stroke incision (jump) now cuts the whole line
         z = -0.22; y0 = 0.995; pad = 1.021

@@ -291,14 +291,15 @@ describe('theatre (Phase 2)', () => {
     const { walkable, slide } = await import('../src/surgical-suite/environment/nav');
     const { buildSuite } = await import('../src/surgical-suite/environment/theatre.js');
     const col = buildSuite('cardiac').colliders as [number, number, number, number][];
-    expect(walkable(0, 0.45, col, false)).toBe(true);           // learner's place
+    expect(walkable(-0.5, 0.15, col, false)).toBe(true);        // learner's place beside the table
+    expect(walkable(0.35, 0.62, col, false)).toBe(false);       // preparation trolley
     expect(walkable(-2.7, 5.4, col, false)).toBe(true);         // scrub-area spawn
     expect(walkable(-1.6, 3.5, col, false)).toBe(false);        // closed door
     expect(walkable(-1.6, 3.5, col, true)).toBe(true);          // open door
     expect(walkable(0, -0.9, col, true)).toBe(false);           // operating table
     expect(walkable(5, 0, col, true)).toBe(false);              // outside the building
-    expect(slide(0, 0.3, 0, -0.15, col, true)).toEqual([0, 0.3]);   // a step into the Mayo stand: no move
-    expect(slide(0, 0.3, 0.1, -0.15, col, true)).toEqual([0.1, 0.3]); // sliding along it
+    expect(slide(-0.3, 0.3, 0, -0.15, col, true)).toEqual([-0.3, 0.3]);      // a step into the Mayo stand: no move
+    expect(slide(-0.3, 0.3, -0.1, -0.15, col, true)).toEqual([-0.4, 0.3]);   // sliding along it
   });
   it('realism matrix: catheter procedures never open the chest; heart handling only in exam or SAVR exposure; nothing ships reviewed', async () => {
     const { REALISM } = await import('../src/surgical-suite/procedures/realismMatrix');

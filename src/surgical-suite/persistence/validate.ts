@@ -4,7 +4,7 @@ import type { SuiteReport } from '../reporting/report';
 
 export const MAX_RECORD_BYTES = 2 * 1024 * 1024;
 const MAX_EVENTS = 20000, MAX_NUMERICS = 4 * 3600, MAX_STRIPS = 200, MAX_STRIP_SAMPLES = 250 * 40;
-const EVENT_TYPES = new Set(['stage', 'session.pause', 'session.resume', 'session.abort', 'audio.unlock', 'dialogue.line', 'dialogue.speechError', 'exam.grab', 'exam.release', 'exam.rotate', 'exam.inspect', 'monitor.look', 'physio.marker', 'skills.pick', 'skills.step']);
+const EVENT_TYPES = new Set(['stage', 'session.pause', 'session.resume', 'session.abort', 'audio.unlock', 'dialogue.line', 'dialogue.speechError', 'exam.grab', 'exam.release', 'exam.rotate', 'exam.inspect', 'monitor.look', 'physio.marker', 'skills.pick', 'skills.step', 'prep.don', 'prep.skip']);
 
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
 const isStr = (x: unknown, max = 500): x is string => typeof x === 'string' && x.length <= max;

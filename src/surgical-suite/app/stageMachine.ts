@@ -8,6 +8,9 @@ export interface FlowContext {
   /** scenario kinds that have task data in this build (Phase 1: the anatomy examination only) */
   availableKinds: readonly ScenarioKind[];
   prepComplete: boolean;
+  /** preparation path before the scenario (undefined in the procedure path, which has its own guards) */
+  capMask?: boolean;
+  handRub?: boolean;
   readinessPassed: boolean;
   timeOutDone: boolean;
   signOutDone: boolean;
@@ -25,15 +28,16 @@ const all = (...gs: Guard[]): Guard => (c) => { for (const g of gs) { const r = 
 /** Allowed transitions. ABORTED is added for every active stage below. */
 export const TRANSITIONS: Partial<Record<Stage, Partial<Record<Stage, Guard>>>> = {
   ENTRY: { TEAM_BRIEFING: ok },
-  TEAM_BRIEFING: { SCENARIO_SELECT: ok },
+  // preparation before the scenario (cap and mask → hand rub → gown and gloves); it can be skipped (logged)
+  TEAM_BRIEFING: { SCENARIO_SELECT: ok, PREP_CAP_MASK: ok },
   SCENARIO_SELECT: {
     ANATOMY_EXAM: all(hasScenario, kindAvailable, isExam),
     PREP_CAP_MASK: all(hasScenario, kindAvailable, isProcedure),
     SKILLS: all(hasScenario, kindAvailable, isExam),
   },
-  PREP_CAP_MASK: { SCRUB: ok },
-  SCRUB: { GOWN_GLOVE: ok },
-  GOWN_GLOVE: { READINESS_AND_SIGN_IN: (c) => (c.prepComplete ? null : 'Finish cap, mask, scrub, gown and gloves first.') },
+  PREP_CAP_MASK: { SCRUB: (c) => (c.capMask === false ? 'Put on the cap and the mask first.' : null) },
+  SCRUB: { GOWN_GLOVE: (c) => (c.handRub === false ? 'Clean your hands with the alcohol rub first.' : null) },
+  GOWN_GLOVE: { READINESS_AND_SIGN_IN: (c) => (c.prepComplete ? null : 'Finish cap, mask, scrub, gown and gloves first.'), SCENARIO_SELECT: (c) => (c.prepComplete ? null : 'Put on the gown and the gloves first.') },
   READINESS_AND_SIGN_IN: { TIME_OUT: (c) => (c.readinessPassed ? null : 'Every readiness check must pass.') },
   TIME_OUT: { PROCEDURE: (c) => (c.timeOutDone ? null : 'Complete the Time Out with the team first.') },
   PROCEDURE: { ANATOMY_EXAM: ok, COMPLETE: ok },

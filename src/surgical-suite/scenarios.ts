@@ -6,11 +6,11 @@ export const EXAM: Scenario = {
   id: 'exam-heart',
   version: 1,
   kind: 'exam',
-  title: 'Anatomy examination: the heart',
-  summary: 'A heart model on a sterile examination tray, clearly an educational model. Pick it up, turn it, and name its chambers and great vessels while the monitor shows the simulated patient.',
+  title: 'The heart in the simulated patient',
+  summary: 'A fictional patient on the operating table with the chest open (educational anatomy model). Examine the heart in place or lifted out, name its chambers and great vessels, practise with the instruments, or do the guided mitral valve repair practice.',
   patient: { label: 'Simulated patient “A. Demo”', age: 58, sex: 'M', note: 'Fictional. Stable sinus rhythm.' },
   physio: { cond: 'normal', hr: 72 },
-  setting: 'Anatomy Examination Mode (educational heart model on a sterile tray in the cardiac theatre)',
+  setting: 'Cardiac theatre: simulated patient on the operating table (educational anatomy model, Z-Anatomy)',
   sources: [
     // the anatomical model this scenario is built on (not a clinical reference)
     { title: 'Z-Anatomy 3D atlas (heart model, adapted)', publisher: 'Z-Anatomy, Gauthier Kervyn (CC BY-SA 4.0)', url: 'https://github.com/LluisV/Z-Anatomy' },
