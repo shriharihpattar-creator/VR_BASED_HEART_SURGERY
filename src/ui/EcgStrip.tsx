@@ -38,8 +38,8 @@ export function EcgStrip({ className = '' }: { className?: string }) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
       // ECG paper: pink 1 mm and 5 mm squares, as on a printed trace, kept faint
       ctx.lineWidth = 1;
-      for (let x = 0.5, i = 0; x < w; x += 8, i++) { ctx.strokeStyle = i % 5 === 0 ? 'rgba(255,60,80,0.16)' : 'rgba(255,60,80,0.07)'; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
-      for (let y = h - 0.5, i = 0; y > 0; y -= 8, i++) { ctx.strokeStyle = i % 5 === 0 ? 'rgba(255,60,80,0.16)' : 'rgba(255,60,80,0.07)'; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
+      for (let x = 0.5, i = 0; x < w; x += 8, i++) { ctx.strokeStyle = i % 5 === 0 ? 'rgba(255,255,255,0.09)' : 'rgba(255,255,255,0.04)'; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
+      for (let y = h - 0.5, i = 0; y > 0; y -= 8, i++) { ctx.strokeStyle = i % 5 === 0 ? 'rgba(255,255,255,0.09)' : 'rgba(255,255,255,0.04)'; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke(); }
       // the trace: older samples fade, a gap ahead of the write head, a dot at the head
       const base = h * 0.66, amp = h * 0.5, gap = Math.max(10, Math.round(n * 0.025)), hx = (head / n) * w;
       const y = (v: number) => base - Math.max(-0.7, Math.min(1.6, v)) * amp;
@@ -47,15 +47,15 @@ export function EcgStrip({ className = '' }: { className?: string }) {
       ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.lineWidth = 2;
       for (const [from, to, alpha] of [[head + gap, n, 0.38], [0, head, 1]] as const) {
         if (to - from < 2) continue;
-        ctx.beginPath(); ctx.strokeStyle = `rgba(255,45,64,${alpha})`;
-        ctx.shadowColor = alpha === 1 ? 'rgba(255,40,60,0.8)' : 'transparent'; ctx.shadowBlur = alpha === 1 ? 10 : 0;
+        ctx.beginPath(); ctx.strokeStyle = `rgba(255,255,255,${alpha === 1 ? 0.96 : 0.32})`;   // white on the red and black page, with a red glow
+        ctx.shadowColor = alpha === 1 ? 'rgba(255,30,50,0.95)' : 'transparent'; ctx.shadowBlur = alpha === 1 ? 12 : 0;
         for (let i = from; i < to; i++) { const x = (i / n) * w; if (i === from) ctx.moveTo(x, y(buf[i])); else ctx.lineTo(x, y(buf[i])); }
         ctx.stroke();
       }
       ctx.shadowBlur = 0;
       if (!reduce) {   // the write head: a bright dot with a halo
         const v = buf[(head - 1 + n) % n];
-        ctx.fillStyle = 'rgba(230,30,50,0.18)'; ctx.beginPath(); ctx.arc(hx, y(v), 7, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(255,45,64,0.35)'; ctx.beginPath(); ctx.arc(hx, y(v), 8, 0, Math.PI * 2); ctx.fill();
         ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(hx, y(v), 3, 0, Math.PI * 2); ctx.fill();
       }
       if (reduce) cancelAnimationFrame(raf);
