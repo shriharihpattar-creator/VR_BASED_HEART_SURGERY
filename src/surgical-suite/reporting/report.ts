@@ -73,10 +73,13 @@ export function buildReport(o: { id: string; createdAt: string; seed: number; sc
   feedback.push(monitorChecks > 0 ? `You checked the patient monitor ${monitorChecks} time${monitorChecks > 1 ? 's' : ''}.` : 'You did not check the patient monitor. Glance at it regularly, as the anaesthetist asked.');
   if (drops > 0) feedback.push(`The heart was released below table height ${drops} time${drops > 1 ? 's' : ''}; it was returned to the tray.`);
 
-  const skillSteps = ev.filter((e) => e.type === 'skills.step').length;
+  const allSteps = ev.flatMap((e) => (e.type === 'skills.step' ? [e.payload.step] : []));
+  const skillSteps = allSteps.filter((x) => !x.startsWith('heart:')).length;
+  const heartSteps = allSteps.length - skillSteps;
   const wrongPicks = ev.filter((e) => e.type === 'skills.pick' && !e.payload.correct).length;
   if (stages.includes('SKILLS')) {
     feedback.push(`Surgical skills on the practice pad: ${skillSteps} of ${SKILL_ACTIONS} instrument actions done${skillSteps >= SKILL_ACTIONS ? ' (all of them)' : ''}.`);
+    if (heartSteps) feedback.push(`Heart operation (mitral valve repair practice, educational): ${heartSteps} of ${SKILL_ACTIONS} steps done.`);
     feedback.push(wrongPicks ? `You picked up an instrument the step did not need ${wrongPicks} time${wrongPicks > 1 ? 's' : ''}. Check the step before reaching for the tray.` : 'You always picked up the instrument the step asked for.');
   }
 

@@ -143,3 +143,9 @@ None.
 - Desktop: press and drag an instrument; its tip follows the pointer on the pad. XR: grip, hand grab or trigger ray to hold; touch the pad with the tip. Controller vibration on pick, cutting and each step (vibration only, no force feedback).
 - Events `skills.pick` (with `correct`) and `skills.step`; the report adds actions done (of 6) and wrong-instrument picks, from the log only.
 - Status: ✅ desktop E2E (all 6 actions, wrong pick logged, report) · 🧪 XR emulator grip of the scalpel · 🥽 not tried on a Quest headset · 🩺 educational skills practice on a synthetic pad, unreviewed.
+
+## Heart operation (2026-12-25)
+- Six instruments on the tray (scalpel, forceps, retractor, needle holder, annuloplasty ring, scissors). "Heart operation" in the instruments stage: retractor opens the heart (clipping plane, inside visible), three stitches at marks around the mitral valve, seat the ring, cut the ends. Educational practice, unreviewed 🩺.
+- Feel: controller vibrates on each simulated heartbeat while holding the heart or with an instrument at it (vibration only, no force feedback).
+- Fast strokes on the pad now cut every segment between frames.
+- ✅ desktop E2E (pad fast stroke, all 6 heart steps, report) · 🥽 not tried on a Quest headset.

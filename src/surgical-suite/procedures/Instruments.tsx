@@ -12,13 +12,14 @@ import { create } from 'zustand';
 import { makeToolModel } from '../../procedures/toolModels';
 import { TRAY } from '../environment/theatre';
 import { handOf, pulse } from '../../vr/haptics';
-import { useSuite } from '../app/store';
+import { physio, useSuite } from '../app/store';
 import type { Hand } from '../types';
 
-export type InstrumentId = 'scalpel' | 'forceps' | 'needleHolder' | 'scissors';
-export const INSTRUMENT_NAME: Record<InstrumentId, string> = { scalpel: 'scalpel', forceps: 'forceps', needleHolder: 'needle holder', scissors: 'scissors' };
+export type InstrumentId = 'scalpel' | 'forceps' | 'retractor' | 'needleHolder' | 'ring' | 'scissors';
+export const INSTRUMENT_NAME: Record<InstrumentId, string> = { scalpel: 'scalpel', forceps: 'forceps', retractor: 'retractor', needleHolder: 'needle holder', ring: 'annuloplasty ring', scissors: 'scissors' };
 
-interface Step { tool: InstrumentId; act: 'pick' | 'incise' | 'hold' | 'stitch' | 'cut'; text: string; n?: number }
+interface Step { tool: InstrumentId; act: 'pick' | 'incise' | 'hold' | 'stitch' | 'cut' | 'open' | 'hstitch' | 'place' | 'hcut'; text: string; n?: number }
+export type SkillMode = 'pad' | 'heart';
 export const STEPS: Step[] = [
   { tool: 'scalpel', act: 'pick', text: 'Pick up the scalpel (glowing ring on the tray).' },
   { tool: 'scalpel', act: 'incise', text: 'Draw the scalpel tip along the dotted line on the pad.' },
@@ -31,14 +32,28 @@ export const STEPS: Step[] = [
   { tool: 'scissors', act: 'pick', text: 'Pick up the scissors.' },
   { tool: 'scissors', act: 'cut', text: 'Touch the stitches with the scissors tips to cut the ends.' },
 ];
+/** Heart operation (educational practice, mitral valve repair with a ring): open the heart, stitch, seat the ring, cut. */
+export const HEART_STEPS: Step[] = [
+  { tool: 'retractor', act: 'pick', text: 'Pick up the retractor (glowing ring on the tray).' },
+  { tool: 'retractor', act: 'open', text: 'Touch the heart with the retractor to open it and see inside.' },
+  { tool: 'needleHolder', act: 'pick', text: 'Pick up the needle holder.' },
+  { tool: 'needleHolder', act: 'hstitch', n: 0, text: 'Inside the heart: touch a blue mark around the mitral valve to place a stitch (1 of 3).' },
+  { tool: 'needleHolder', act: 'hstitch', n: 1, text: 'Place the next stitch at a blue mark (2 of 3).' },
+  { tool: 'needleHolder', act: 'hstitch', n: 2, text: 'Place the last stitch around the valve (3 of 3).' },
+  { tool: 'ring', act: 'pick', text: 'Pick up the annuloplasty ring.' },
+  { tool: 'ring', act: 'place', text: 'Bring the ring to the mitral valve to seat it on the stitches.' },
+  { tool: 'scissors', act: 'pick', text: 'Pick up the scissors.' },
+  { tool: 'scissors', act: 'hcut', text: 'Touch a stitch with the scissors to cut the ends.' },
+];
+export const stepsFor = (m: SkillMode) => (m === 'heart' ? HEART_STEPS : STEPS);
 
-interface SkillsState { step: number; cut: number; stitches: number; hint: string | null; held: InstrumentId | null; set: (p: Partial<SkillsState>) => void; reset: () => void }
+interface SkillsState { mode: SkillMode; step: number; cut: number; stitches: number; hint: string | null; held: InstrumentId | null; set: (p: Partial<SkillsState>) => void; reset: (mode?: SkillMode) => void }
 export const useSkills = create<SkillsState>((set) => ({
-  step: 0, cut: 0, stitches: 0, hint: null, held: null,
+  mode: 'pad', step: 0, cut: 0, stitches: 0, hint: null, held: null,
   set: (p) => set(p),
-  reset: () => set({ step: 0, cut: 0, stitches: 0, hint: null, held: null }),
+  reset: (mode = 'pad') => { set({ mode, step: 0, cut: 0, stitches: 0, hint: null, held: null }); examHeart.open = 0; },
 }));
-export const skillsDone = (s: { step: number }) => s.step >= STEPS.length;
+export const skillsDone = (s: { step: number; mode: SkillMode }) => s.step >= stepsFor(s.mode).length;
 
 // layout on the Mayo tray (metres, world space)
 const PAD = { x: TRAY.x, y: TRAY.y + 0.03, z: TRAY.z, w: 0.2, h: 0.012, d: 0.12 };
@@ -47,10 +62,15 @@ const LINE = { x0: PAD.x - 0.07, x1: PAD.x + 0.07, z: PAD.z };
 const SEGS = 20;
 const STITCH_X = [-0.045, 0, 0.045].map((d) => PAD.x + d);
 const SLOT: Record<InstrumentId, [number, number, number]> = {
-  scalpel: [TRAY.x - 0.215, TRAY.y + 0.01, TRAY.z], forceps: [TRAY.x - 0.15, TRAY.y + 0.01, TRAY.z],
-  needleHolder: [TRAY.x + 0.15, TRAY.y + 0.01, TRAY.z], scissors: [TRAY.x + 0.215, TRAY.y + 0.01, TRAY.z],
+  scalpel: [TRAY.x - 0.24, TRAY.y + 0.01, TRAY.z], forceps: [TRAY.x - 0.19, TRAY.y + 0.01, TRAY.z], retractor: [TRAY.x - 0.14, TRAY.y + 0.01, TRAY.z],
+  needleHolder: [TRAY.x + 0.14, TRAY.y + 0.01, TRAY.z], ring: [TRAY.x + 0.19, TRAY.y + 0.01, TRAY.z], scissors: [TRAY.x + 0.24, TRAY.y + 0.01, TRAY.z],
 };
-const ORDER: InstrumentId[] = ['scalpel', 'forceps', 'needleHolder', 'scissors'];
+const ORDER: InstrumentId[] = ['scalpel', 'forceps', 'retractor', 'needleHolder', 'ring', 'scissors'];
+/** Shared with ExamHeart: the heart's root group (heart-local metres) and how far it is opened (0..1). */
+export const examHeart = { root: null as THREE.Group | null, open: 0, opening: false };
+// mitral valve (heart_data label, × 0.125 m per unit) and three stitch marks around it, in heart-local metres
+const MITRAL = new THREE.Vector3(0.0059, -0.0402, -0.2328).multiplyScalar(0.125);
+const HMARKS = [90, 210, 330].map((a) => MITRAL.clone().add(new THREE.Vector3(Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180), 0).multiplyScalar(0.012)));
 // laid flat with the tips pointing away from the learner (-z)
 const REST_Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, 0));
 
@@ -91,13 +111,28 @@ export function Instruments({ active }: { active: boolean }) {
   const ring = useRef<THREE.Mesh>(null);
   const held = useRef<{ id: InstrumentId; hand: Hand; pointer: number; offset: THREE.Matrix4 | null } | null>(null);
   const placed = useRef(new Set<number>());
+  const hplaced = useRef(new Set<number>());
+  const heartFx = useRef<THREE.Group>(null);
+  const hsut = useRef<THREE.Mesh[]>([]);
+  const hring = useRef<THREE.Mesh>(null);
+  const prevTip = useRef<THREE.Vector3 | null>(null);
+  const beat = useRef(false);
+  const clearVisuals = () => {
+    cutSegs.current.fill(false); placed.current.clear(); hplaced.current.clear();
+    segMeshes.current.forEach((m) => { m.visible = false; }); sutures.current.forEach((g) => { g.visible = false; g.userData.cut = false; });
+    hsut.current.forEach((m) => { m.visible = false; m.userData.cut = false; }); if (hring.current) hring.current.visible = false;
+    examHeart.open = 0; examHeart.opening = false;
+  };
 
   // a new session starts the task again
   useEffect(() => {
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- clearVisuals only touches refs
     if (!sessionId) return;
-    useSkills.getState().reset(); cutSegs.current.fill(false); placed.current.clear();
-    segMeshes.current.forEach((m) => { m.visible = false; }); sutures.current.forEach((g) => { g.visible = false; g.userData.cut = false; });
-  }, [sessionId]);
+    useSkills.getState().reset(); clearVisuals();
+  }, [sessionId]); // oxlint-disable-line react/exhaustive-effect-dependencies
+  // switching between the pad and the heart starts that task from its first step
+  const mode = useSkills((k) => k.mode);
+  useEffect(() => { clearVisuals(); }, [mode]); // oxlint-disable-line react/exhaustive-effect-dependencies
 
   // desktop: bring the view down to the tray when the task begins
   useEffect(() => {
@@ -110,13 +145,13 @@ export function Instruments({ active }: { active: boolean }) {
     return () => cancelAnimationFrame(raf);
   }, [active, camera, controls, gl]);
 
-  const current = () => STEPS[useSkills.getState().step];
+  const current = () => { const k = useSkills.getState(); return stepsFor(k.mode)[k.step]; };
   const advance = (step: string, tool: InstrumentId, hand: Hand) => {
     log({ type: 'skills.step', payload: { step, tool: INSTRUMENT_NAME[tool], hand } });
     const s = useSkills.getState(); const next = s.step + 1;
     s.set({ step: next, hint: null });
     pulse(hand === 'left' || hand === 'right' ? hand : 'both', 0.7, 45);
-    if (next >= STEPS.length) useSuite.getState().sayLine('skills.done');
+    if (next >= stepsFor(s.mode).length) useSuite.getState().sayLine(s.mode === 'heart' ? 'heart.done' : 'skills.done');
   };
 
   const pick = (id: InstrumentId, hand: Hand) => {
@@ -127,7 +162,7 @@ export function Instruments({ active }: { active: boolean }) {
     pulse(hand === 'left' || hand === 'right' ? hand : 'both', 0.5, 30);
     if (correct && st.act === 'pick') { const s = useSkills.getState(); s.set({ step: s.step + 1 }); }
   };
-  const drop = () => { held.current = null; useSkills.getState().set({ held: null }); if (controls) controls.enabled = true; };
+  const drop = () => { held.current = null; prevTip.current = null; useSkills.getState().set({ held: null }); if (controls) controls.enabled = true; };
 
   const onDown = (id: InstrumentId) => (e: ThreeEvent<PointerEvent>) => {
     if (!active || held.current) return;
@@ -155,7 +190,12 @@ export function Instruments({ active }: { active: boolean }) {
     }
     // desktop: the tip follows the pointer on the pad's surface, the instrument tilted towards the learner
     const hit = new THREE.Vector3();
-    if (!e.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -(PAD_TOP + 0.001)), hit)) return;
+    // pad: the tip slides on the pad; heart: on the plane of the opened heart through the mitral valve
+    const r = examHeart.root;
+    const plane = useSkills.getState().mode === 'heart' && r && heartFx.current
+      ? new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 0, 1).applyQuaternion(r.getWorldQuaternion(new THREE.Quaternion())), MITRAL.clone().applyMatrix4(heartFx.current.matrix))
+      : new THREE.Plane(new THREE.Vector3(0, 1, 0), -(PAD_TOP + 0.001));
+    if (!e.ray.intersectPlane(plane, hit)) return;
     hit.x = THREE.MathUtils.clamp(hit.x, TRAY.x - 0.3, TRAY.x + 0.3); hit.z = THREE.MathUtils.clamp(hit.z, TRAY.z - 0.22, TRAY.z + 0.22);
     const away = new THREE.Vector3(hit.x - camera.position.x, 0, hit.z - camera.position.z).normalize();
     const dir = away.multiplyScalar(Math.cos(0.6)).add(new THREE.Vector3(0, -Math.sin(0.6), 0)).normalize();
@@ -183,15 +223,42 @@ export function Instruments({ active }: { active: boolean }) {
       (ring.current.material as THREE.MeshBasicMaterial).opacity = 0.45 + 0.35 * Math.sin(t * 5);
     }
     sutures.current.forEach((g) => { if (g.visible) (g.children[1] as THREE.Mesh).visible = !g.userData.cut; });
-    const h = held.current; if (!active || !h || !st || st.tool !== h.id) return;
+    const heartMode = useSkills.getState().mode === 'heart';
+    const root = examHeart.root;
+    if (heartFx.current) { heartFx.current.visible = active && heartMode && !!root; if (root) { root.updateMatrixWorld(); heartFx.current.matrix.copy(root.matrixWorld); } }
+    if (examHeart.opening) { examHeart.open = Math.min(1, examHeart.open + dt / 1.2); if (examHeart.open >= 1) examHeart.opening = false; }
+    hsut.current.forEach((m) => { m.scale.setScalar(m.userData.cut ? 0.7 : 1); });
+    const h = held.current; if (!active || !h) return;
     tools[h.id].group.localToWorld(tipW.copy(tools[h.id].tip));
-    const onPad = Math.abs(tipW.y - PAD_TOP) < 0.022 && Math.abs(tipW.x - PAD.x) < PAD.w / 2 + 0.005 && Math.abs(tipW.z - PAD.z) < PAD.d / 2 + 0.005;
-    if (!onPad) return;
-    const nearLine = Math.abs(tipW.z - LINE.z) < 0.013 && tipW.x > LINE.x0 - 0.01 && tipW.x < LINE.x1 + 0.01;
+    // feel the heartbeat: the controller pulses with each beat while the instrument is at the heart
+    if (heartMode && root && (h.hand === 'left' || h.hand === 'right')) {
+      const near = tipW.distanceTo(root.getWorldPosition(new THREE.Vector3())) < 0.09;
+      const cv = physio.batches ? physio.sample('cv', physio.cursor) : 0;
+      if (near && cv > 0.5 && !beat.current) pulse(h.hand, 0.35, 60);
+      beat.current = cv > 0.5;
+    }
+    if (!st || st.tool !== h.id) { prevTip.current = null; return; }
+    if (heartMode && root && heartFx.current) {
+      const toWorld = (v: THREE.Vector3) => v.clone().applyMatrix4(heartFx.current!.matrix);
+      if (st.act === 'open' && tipW.distanceTo(root.getWorldPosition(new THREE.Vector3())) < 0.075) { examHeart.opening = true; advance('heart: opened the heart with the retractor', h.id, h.hand); }
+      else if (st.act === 'hstitch') {
+        const i = HMARKS.findIndex((m, j) => !hplaced.current.has(j) && tipW.distanceTo(toWorld(m)) < 0.013);
+        if (i >= 0) { hplaced.current.add(i); hsut.current[i].visible = true; useSkills.getState().set({ stitches: hplaced.current.size }); advance(`heart: stitch ${hplaced.current.size} of 3 at the mitral valve`, h.id, h.hand); }
+      } else if (st.act === 'place' && tipW.distanceTo(toWorld(MITRAL)) < 0.03) { if (hring.current) hring.current.visible = true; advance('heart: seated the annuloplasty ring', h.id, h.hand); }
+      else if (st.act === 'hcut' && HMARKS.some((m) => tipW.distanceTo(toWorld(m)) < 0.02)) { hsut.current.forEach((m) => { m.userData.cut = true; }); advance('heart: cut the stitch ends', h.id, h.hand); }
+      return;
+    }
+    const onPad = Math.abs(tipW.y - PAD_TOP) < 0.025 && Math.abs(tipW.x - PAD.x) < PAD.w / 2 + 0.005 && Math.abs(tipW.z - PAD.z) < PAD.d / 2 + 0.005;
+    if (!onPad) { prevTip.current = null; return; }
+    const nearLine = Math.abs(tipW.z - LINE.z) < 0.016 && tipW.x > LINE.x0 - 0.01 && tipW.x < LINE.x1 + 0.01;
     if (st.act === 'incise' && nearLine) {
-      const k = Math.round((tipW.x - LINE.x0) / (LINE.x1 - LINE.x0) * (SEGS - 1));
-      if (k >= 0 && k < SEGS && !cutSegs.current[k]) {
-        cutSegs.current[k] = true; segMeshes.current[k].visible = true;
+      // mark every segment between the last tip position and this one (a fast stroke skips no part of the line)
+      const segOf = (x: number) => Math.round((x - LINE.x0) / (LINE.x1 - LINE.x0) * (SEGS - 1));
+      const k1 = segOf(tipW.x), k0 = prevTip.current ? segOf(prevTip.current.x) : k1;
+      prevTip.current = tipW.clone();
+      let changed = false;
+      for (let k = Math.max(0, Math.min(k0, k1)); k <= Math.min(SEGS - 1, Math.max(k0, k1)); k++) if (!cutSegs.current[k]) { cutSegs.current[k] = true; segMeshes.current[k].visible = true; changed = true; }
+      if (changed) {
         if (t - lastBuzz > 0.05) { pulse(h.hand === 'left' || h.hand === 'right' ? h.hand : 'both', 0.2, 12); lastBuzz = t; }
         const n = cutSegs.current.filter(Boolean).length; useSkills.getState().set({ cut: n });
         if (n >= Math.ceil(SEGS * 0.85)) { cutSegs.current.fill(true); segMeshes.current.forEach((m) => { m.visible = true; }); useSkills.getState().set({ cut: SEGS }); advance('incision along the line', h.id, h.hand); }
@@ -217,7 +284,7 @@ export function Instruments({ active }: { active: boolean }) {
   return (
     <group name="instruments">
       {/* synthetic practice pad on the Mayo tray (shown while the skills task is on) */}
-      <group visible={active}>
+      <group visible={active && mode === 'pad'}>
         <mesh position={[PAD.x, PAD.y - 0.002, PAD.z]} material={baseMat} receiveShadow><boxGeometry args={[PAD.w + 0.01, PAD.h - 0.004, PAD.d + 0.01]} /></mesh>
         <mesh name="practice-pad" position={[PAD.x, PAD.y, PAD.z]} material={padMat} receiveShadow><boxGeometry args={[PAD.w, PAD.h, PAD.d]} /></mesh>
         {Array.from({ length: 15 }, (_, i) => (
@@ -240,6 +307,16 @@ export function Instruments({ active }: { active: boolean }) {
             </group>
           </group>
         ))}
+      </group>
+      {/* heart operation: stitch marks, stitches and the ring around the mitral valve (follow the heart) */}
+      <group ref={heartFx} matrixAutoUpdate={false} visible={false}>
+        {HMARKS.map((m, i) => (
+          <group key={`hm${m.x}`} position={m.toArray()}>
+            <mesh material={markMat}><sphereGeometry args={[0.0022, 10, 8]} /></mesh>
+            <mesh ref={(x) => { if (x) hsut.current[i] = x; }} visible={false} material={sutureMat} rotation-x={Math.PI / 2}><torusGeometry args={[0.004, 0.0007, 6, 16]} /></mesh>
+          </group>
+        ))}
+        <mesh ref={hring} visible={false} position={MITRAL.toArray()}><torusGeometry args={[0.012, 0.0014, 8, 40]} /><meshStandardMaterial color="#f2f2ee" roughness={0.5} /></mesh>
       </group>
       <mesh ref={ring} rotation-x={-Math.PI / 2} visible={false}><ringGeometry args={[0.03, 0.036, 40]} /><meshBasicMaterial color="#3fa9ff" transparent opacity={0.6} depthWrite={false} /></mesh>
       {/* the instruments (on the tray only during the skills task) */}

@@ -314,7 +314,6 @@ describe('theatre (Phase 2)', () => {
 
 describe('surgical instruments task', () => {
   it('is reachable from the scenario choice and after the examination, and ends in a report', async () => {
-    const { canTransition } = await import('../src/surgical-suite/app/stageMachine');
     const { AVAILABLE_KINDS } = await import('../src/surgical-suite/scenarios');
     const c = { scenarioKind: 'exam' as const, availableKinds: AVAILABLE_KINDS, prepComplete: false, readinessPassed: false, timeOutDone: false, signOutDone: false };
     expect(canTransition('SCENARIO_SELECT', 'SKILLS', c).ok).toBe(true);
@@ -324,9 +323,7 @@ describe('surgical instruments task', () => {
     expect(canTransition('SCENARIO_SELECT', 'SKILLS', { ...c, scenarioKind: null }).ok).toBe(false);
   });
   it('report counts instrument actions and wrong picks from the log only', async () => {
-    const { buildReport, SKILL_ACTIONS } = await import('../src/surgical-suite/reporting/report');
-    const { EXAM } = await import('../src/surgical-suite/scenarios');
-    const { validateReport } = await import('../src/surgical-suite/persistence/validate');
+    const { SKILL_ACTIONS } = await import('../src/surgical-suite/reporting/report');
     const events = [
       { t: 1, type: 'stage', payload: { from: 'SCENARIO_SELECT', to: 'SKILLS' } },
       { t: 2, type: 'skills.pick', payload: { tool: 'forceps', hand: 'mouse', correct: false } },

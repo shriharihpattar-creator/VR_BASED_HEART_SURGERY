@@ -15,6 +15,10 @@ import { physio, useSuite } from '../app/store';
 import { TRAY } from '../environment/theatre';
 import { handOf, pulse } from '../../vr/haptics';
 import type { Hand } from '../types';
+import { examHeart } from '../procedures/Instruments';
+
+const OP_Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.7, 0, 0));
+const OP_PLANE = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0.12);
 
 const UNIT_M = 0.125;                   // heart_data unit_mm 0.008 → 1 unit = 125 mm
 const REST = new THREE.Vector3(TRAY.x, TRAY.y + 0.075, TRAY.z);
@@ -49,7 +53,7 @@ function heartMaterial(centers: THREE.Vector3[]) {
   return { mat, u };
 }
 
-export function ExamHeart({ active }: { active: boolean }) {
+export function ExamHeart({ active, op = false }: { active: boolean; op?: boolean }) {
   const [data, setData] = useState<{ geo: THREE.BufferGeometry; D: HeartData; centers: THREE.Vector3[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const root = useRef<THREE.Group>(null);
@@ -88,6 +92,17 @@ export function ExamHeart({ active }: { active: boolean }) {
   }, []);
 
   const mat = useMemo(() => (data ? heartMaterial(data.centers) : null), [data]);
+  // heart operation: a clipping plane opens the heart (front half removed) so the inside is visible
+  const clip = useMemo(() => new THREE.Plane(), []);
+  useEffect(() => {
+    if (!mat) return;
+    gl.localClippingEnabled = true;
+    mat.mat.clippingPlanes = op ? [clip] : null; mat.mat.side = op ? THREE.DoubleSide : THREE.FrontSide; mat.mat.needsUpdate = true;
+    examHeart.root = op ? root.current : null;
+    if (op && root.current) { root.current.quaternion.copy(OP_Q); target.current.copy(REST); }
+    else if (root.current) root.current.rotation.set(0.2, -0.6, 0);
+  }, [op, mat, gl, clip]);
+  const beatOn = useRef(false);
   useEffect(() => () => { mat?.mat.dispose(); data?.geo.dispose(); }, [mat, data]);
 
   // interaction state (refs: nothing here goes through React state per frame)
@@ -208,6 +223,11 @@ export function ExamHeart({ active }: { active: boolean }) {
     mat.u.uCa.value = physio.batches ? physio.sample('ca', cur) : 0;
     mat.u.uHi.value = highlight && active && !held.current ? 0.6 + 0.4 * Math.sin(performance.now() / 160) : 0;
     if (grabs.current.size === 0) g.position.lerp(target.current, 1 - Math.exp(-dt * 10)); // ease to the tray / lifted pose
+    if (op) { g.updateMatrixWorld(); const c = THREE.MathUtils.lerp(0.12, -0.0125, examHeart.open); clip.copy(OP_PLANE).set(OP_PLANE.normal, c).applyMatrix4(g.matrixWorld); }
+    // feel the heartbeat in the hand that holds the heart (controller vibration on each simulated beat)
+    const hh = held.current?.hand; const cvNow = mat.u.uCv.value;
+    if (grabs.current.size > 0 && (hh === 'left' || hh === 'right') && cvNow > 0.5 && !beatOn.current) pulse(hh, 0.35, 60);
+    beatOn.current = cvNow > 0.5;
   });
 
   if (error) return null;

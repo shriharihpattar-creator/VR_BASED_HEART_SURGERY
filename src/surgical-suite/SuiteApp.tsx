@@ -18,7 +18,7 @@ import { rowFor } from './procedures/realismMatrix';
 import type { Variant } from './environment/theatre';
 import { Monitor3D, lookAtMonitor } from './monitoring/Monitor3D';
 import { ExamHeart } from './anatomy/ExamHeart';
-import { Instruments, useSkills, STEPS, skillsDone } from './procedures/Instruments';
+import { Instruments, useSkills, stepsFor, skillsDone, INSTRUMENT_NAME } from './procedures/Instruments';
 import { ReportView } from './reporting/ReportView';
 import { physio, useSuite } from './app/store';
 import { SCENARIOS } from './scenarios';
@@ -55,7 +55,7 @@ function ProbeHook() {
 /** In VR: the current stage, its main action and the latest subtitle on panels beside the tray. */
 function XRStagePanel() {
   const s = useSuite();
-  useSkills((k) => k.step);
+  useSkills((k) => k.step + k.mode);
   const action = stageAction(s.stage);
   const alt = stageAlt(s.stage);
   return (
@@ -75,7 +75,7 @@ function stageText(st: Stage): string {
     case 'TEAM_BRIEFING': return 'Listen to the team. The anaesthetist will ask you to check the monitor.';
     case 'SCENARIO_SELECT': return 'Today: an anatomy examination of the heart on a sterile tray, with a simulated patient on the monitor.';
     case 'ANATOMY_EXAM': return 'Pick up the heart, turn it, and name the chambers and great vessels. It beats with the patient on the monitor.';
-    case 'SKILLS': { const k = useSkills.getState(); return skillsDone(k) ? 'All steps done on the practice pad. Finish to see your report.' : `Step ${k.step + 1} of ${STEPS.length}: ${STEPS[k.step].text}`; }
+    case 'SKILLS': { const k = useSkills.getState(); const S = stepsFor(k.mode); return skillsDone(k) ? (k.mode === 'heart' ? 'Heart operation done. Finish to see your report, or go back to the practice pad.' : 'All steps done on the practice pad. Next: the heart operation, or Finish.') : `${k.mode === 'heart' ? 'Heart operation' : 'Practice pad'}, step ${k.step + 1} of ${S.length}: ${S[k.step].text}`; }
     default: return '';
   }
 }
@@ -84,6 +84,9 @@ function stageText(st: Stage): string {
 function stageAlt(st: Stage): { label: string; run: () => void } | null {
   if (st === 'SCENARIO_SELECT') return { label: 'Surgical instruments', run: () => { useSuite.getState().chooseScenario(SCENARIOS[0]); useSuite.getState().go('SKILLS'); } };
   if (st === 'ANATOMY_EXAM') return { label: 'Next: instruments', run: () => useSuite.getState().go('SKILLS') };
+  if (st === 'SKILLS') return useSkills.getState().mode === 'pad'
+    ? { label: 'Heart operation', run: () => useSkills.getState().reset('heart') }
+    : { label: 'Practice pad', run: () => useSkills.getState().reset('pad') };
   return null;
 }
 
@@ -171,9 +174,9 @@ function Overlay({ onExit }: { onExit: () => void }) {
                 <li>In VR: <b className="text-[#111]">grip</b> (or point and pull the trigger) to hold it, touch the pad with the tip.</li>
               </ul>
               <ol className="mt-2 grid grid-cols-5 gap-1" aria-label="Steps">
-                {STEPS.map((st, i) => <li key={st.text} title={st.text} className={`h-1.5 rounded-full ${i < k.step ? 'bg-[#111]' : i === k.step ? 'bg-[#ce1126]' : 'bg-[#e6e8eb]'}`} />)}
+                {stepsFor(k.mode).map((st, i) => <li key={st.text} title={st.text} className={`h-1.5 rounded-full ${i < k.step ? 'bg-[#111]' : i === k.step ? 'bg-[#ce1126]' : 'bg-[#e6e8eb]'}`} />)}
               </ol>
-              <p className="mt-2 text-[13px]" aria-live="polite">Incision {Math.round(k.cut / 20 * 100)}% · stitches {k.stitches} of 3{k.held ? ` · holding the ${k.held === 'needleHolder' ? 'needle holder' : k.held}` : ''}</p>
+              <p className="mt-2 text-[13px]" aria-live="polite">{k.mode === 'pad' ? `Incision ${Math.round(k.cut / 20 * 100)}% · ` : `Heart ${k.step >= 2 ? 'open' : 'closed'} · `}stitches {k.stitches} of 3{k.held ? ` · holding the ${INSTRUMENT_NAME[k.held]}` : ''}</p>
               {k.hint && <p className="mt-1 text-[13px] text-[#b3261e]" role="alert">{k.hint}</p>}
             </>
           )}
@@ -204,6 +207,7 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
   const [gen, setGen] = useState(0); const restart = useCallback(() => setGen((g) => g + 1), []);
   const stage = useSuite((s) => s.stage);
   const trayGlow = useSuite((s) => s.highlight === 'tray');
+  const skillMode = useSkills((k) => k.mode);
   const sessionId = useSuite((s) => s.sessionId);
   const kind = useSuite((s) => s.scenario?.kind ?? 'exam');
   const variant = variantFor(kind);
@@ -239,7 +243,7 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
                 onColliders={(c) => { nav.colliders = [...c, ...TEAM_COLLIDERS]; }} onFloorDoubleClick={(p) => stepTo(p)} />
               <Team />
               <Monitor3D />
-              <group visible={stage !== 'SKILLS'}><ExamHeart active={stage === 'ANATOMY_EXAM'} /></group>
+              <group visible={stage !== 'SKILLS' || skillMode === 'heart'}><ExamHeart active={stage === 'ANATOMY_EXAM'} op={stage === 'SKILLS' && skillMode === 'heart'} /></group>
               <Instruments active={stage === 'SKILLS'} />
               <IfInSessionMode allow={['immersive-vr']}><XRStagePanel /></IfInSessionMode>
             </XR>
