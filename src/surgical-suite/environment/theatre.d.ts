@@ -6,6 +6,8 @@ export const TRANSPARENT: Set<string>;
 export const EMISSIVE: Set<string>;
 export const ROOM: { w: number; d: number; h: number };
 export const TRAY: { x: number; y: number; z: number };
+export const PROJECTOR_TOP: number;
+export const FIELD: { x: number; y: number; z: number };
 export const DOOR: { x0: number; x1: number; z: number; h: number };
 export const SPAWN: { scrub: [number, number, number]; theatre: [number, number, number] };
 export const AREA_LIGHTS: { c: [number, number, number]; s: [number, number]; L: number }[];

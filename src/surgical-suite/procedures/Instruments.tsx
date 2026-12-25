@@ -67,9 +67,12 @@ const SLOT: Record<InstrumentId, [number, number, number]> = {
 };
 const ORDER: InstrumentId[] = ['scalpel', 'forceps', 'retractor', 'needleHolder', 'ring', 'scissors'];
 /** Shared with ExamHeart: the heart's root group (heart-local metres) and how far it is opened (0..1). */
-export const examHeart = { root: null as THREE.Group | null, open: 0, opening: false, geo: null as THREE.BufferGeometry | null, centers: null as THREE.Vector3[] | null };
+export const examHeart = { root: null as THREE.Group | null, open: 0, opening: false, geo: null as THREE.BufferGeometry | null, centers: null as THREE.Vector3[] | null, marks: [false, false, false], ring: false };
+export { MITRAL_UNITS, HMARK_UNITS };
 // mitral valve (heart_data label, × 0.125 m per unit) and three stitch marks around it, in heart-local metres
 const MITRAL = new THREE.Vector3(0.0059, -0.0402, -0.2328).multiplyScalar(0.125);
+const MITRAL_UNITS = [0.0059, -0.0402, -0.2328] as const;
+const HMARK_UNITS = [90, 210, 330].map((a) => [MITRAL_UNITS[0] + 0.096 * Math.cos(a * Math.PI / 180), MITRAL_UNITS[1] + 0.096 * Math.sin(a * Math.PI / 180), MITRAL_UNITS[2]] as [number, number, number]);
 const HMARKS = [90, 210, 330].map((a) => MITRAL.clone().add(new THREE.Vector3(Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180), 0).multiplyScalar(0.012)));
 // laid flat with the tips pointing away from the learner (-z)
 const REST_Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, 0));
@@ -121,7 +124,7 @@ export function Instruments({ active }: { active: boolean }) {
     cutSegs.current.fill(false); placed.current.clear(); hplaced.current.clear();
     segMeshes.current.forEach((m) => { m.visible = false; }); sutures.current.forEach((g) => { g.visible = false; g.userData.cut = false; });
     hsut.current.forEach((m) => { m.visible = false; m.userData.cut = false; }); if (hring.current) hring.current.visible = false;
-    examHeart.open = 0; examHeart.opening = false;
+    examHeart.open = 0; examHeart.opening = false; examHeart.marks = [false, false, false]; examHeart.ring = false;
   };
 
   // a new session starts the task again
@@ -133,17 +136,20 @@ export function Instruments({ active }: { active: boolean }) {
   // switching between the pad and the heart starts that task from its first step
   const mode = useSkills((k) => k.mode);
   useEffect(() => { clearVisuals(); }, [mode]); // oxlint-disable-line react/exhaustive-effect-dependencies
-
   // desktop: bring the view down to the tray when the task begins
   useEffect(() => {
     if (!active || gl.xr.isPresenting || !controls) return;
     const fromP = camera.position.clone(), fromT = controls.target.clone();
-    const toP = new THREE.Vector3(TRAY.x + 0.02, 1.42, TRAY.z + 0.5), toT = new THREE.Vector3(TRAY.x, TRAY.y, TRAY.z - 0.02);
+    // heart operation: a little higher and further back, so the hologram above the table is in view too
+    const heart = mode === 'heart';
+    const toP = heart ? new THREE.Vector3(TRAY.x + 0.02, 1.5, TRAY.z + 0.62) : new THREE.Vector3(TRAY.x + 0.02, 1.42, TRAY.z + 0.5);
+    const toT = heart ? new THREE.Vector3(TRAY.x, 1.12, TRAY.z - 0.3) : new THREE.Vector3(TRAY.x, TRAY.y, TRAY.z - 0.02);
     let k = 0; let raf = 0;
     const tick = () => { k = Math.min(1, k + 0.025); const e = k * k * (3 - 2 * k); camera.position.lerpVectors(fromP, toP, e); controls.target.lerpVectors(fromT, toT, e); if (k < 1) raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [active, camera, controls, gl]);
+  }, [active, camera, controls, gl, mode]);
+
 
   const current = () => { const k = useSkills.getState(); return stepsFor(k.mode)[k.step]; };
   const advance = (step: string, tool: InstrumentId, hand: Hand) => {
@@ -243,8 +249,8 @@ export function Instruments({ active }: { active: boolean }) {
       if (st.act === 'open' && tipW.distanceTo(root.getWorldPosition(new THREE.Vector3())) < 0.075) { examHeart.opening = true; advance('heart: opened the heart with the retractor', h.id, h.hand); }
       else if (st.act === 'hstitch') {
         const i = HMARKS.findIndex((m, j) => !hplaced.current.has(j) && tipW.distanceTo(toWorld(m)) < 0.013);
-        if (i >= 0) { hplaced.current.add(i); hsut.current[i].visible = true; useSkills.getState().set({ stitches: hplaced.current.size }); advance(`heart: stitch ${hplaced.current.size} of 3 at the mitral valve`, h.id, h.hand); }
-      } else if (st.act === 'place' && tipW.distanceTo(toWorld(MITRAL)) < 0.03) { if (hring.current) hring.current.visible = true; advance('heart: seated the annuloplasty ring', h.id, h.hand); }
+        if (i >= 0) { hplaced.current.add(i); hsut.current[i].visible = true; examHeart.marks[i] = true; useSkills.getState().set({ stitches: hplaced.current.size }); advance(`heart: stitch ${hplaced.current.size} of 3 at the mitral valve`, h.id, h.hand); }
+      } else if (st.act === 'place' && tipW.distanceTo(toWorld(MITRAL)) < 0.03) { if (hring.current) hring.current.visible = true; examHeart.ring = true; advance('heart: seated the annuloplasty ring', h.id, h.hand); }
       else if (st.act === 'hcut' && HMARKS.some((m) => tipW.distanceTo(toWorld(m)) < 0.02)) { hsut.current.forEach((m) => { m.userData.cut = true; }); advance('heart: cut the stitch ends', h.id, h.hand); }
       return;
     }

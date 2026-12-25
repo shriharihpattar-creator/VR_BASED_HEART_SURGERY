@@ -18,6 +18,18 @@ export const TEAM: Member[] = [
   { role: 'SCRUB_NURSE', file: 'scrubnurse.glb', pos: [1.0, 0, -1.2], yaw: -0.55, scrubbed: true },        // by the back table
   { role: 'ANAESTHETIST', file: 'anaesthetist.glb', pos: [-1.2, 0, -0.25], yaw: 1.2, scrubbed: false },    // at the head end
 ];
+const LOOK = {
+  hologram: new THREE.Vector3(-0.36, 1.45, -0.9), field: new THREE.Vector3(-0.36, 1.12, -0.9), tray: new THREE.Vector3(0, 1.0, -0.22),
+  backTable: new THREE.Vector3(1.4, 0.95, -0.9), monitor: new THREE.Vector3(-1.05, 1.78, -1.32), head: new THREE.Vector3(-0.88, 1.05, -0.9),
+};
+/** Where each team member looks while not speaking: a slow cycle through the places of their job. */
+function idleLook(role: Member['role'], t: number): THREE.Vector3 {
+  const phase = Math.floor(t / 5) % 3;
+  if (role === 'SURGEON') return phase === 2 ? LOOK.field : LOOK.hologram;
+  if (role === 'SCRUB_NURSE') return phase === 0 ? LOOK.backTable : phase === 1 ? LOOK.tray : LOOK.field;
+  return phase === 1 ? LOOK.head : LOOK.monitor;
+}
+
 export const TEAM_COLLIDERS: [number, number, number, number][] = TEAM.map(({ pos: [x, , z] }) => [x - 0.28, z - 0.28, x + 0.28, z + 0.28]);
 
 const loader = new GLTFLoader();
@@ -111,7 +123,9 @@ function Person({ m, rig, seed }: { m: Member; rig: Rig; seed: number }) {
     if (head) {
       head.updateWorldMatrix(true, false);
       const hp = head.getWorldPosition(new THREE.Vector3());
-      const target = camera.getWorldPosition(new THREE.Vector3());
+      // speaking: towards the learner; otherwise at their own work (the surgeon at the heart above the field, the scrub
+      // nurse at the instruments, the anaesthetist between the monitor and the patient's head)
+      const target = s > 0.2 ? camera.getWorldPosition(new THREE.Vector3()) : idleLook(m.role, t);
       const toT = target.sub(hp);
       const yawWorld = Math.atan2(toT.x, toT.z) - m.yaw;
       const yaw = THREE.MathUtils.clamp(Math.atan2(Math.sin(yawWorld), Math.cos(yawWorld)), -1.05, 1.05);

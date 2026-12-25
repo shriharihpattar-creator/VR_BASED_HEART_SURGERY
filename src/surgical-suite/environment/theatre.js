@@ -139,6 +139,9 @@ function shell(b) {
 }
 
 // ───────────────────────────── theatre equipment ─────────────────────────────
+/** The surgical field on the draped patient's chest (the heart hologram floats above it). */
+export const FIELD = { x: -0.36, y: 1.115, z: -0.9 };
+export const PROJECTOR_TOP = FIELD.y;
 function table(b) {
   const z = -0.9;
   b.rbox('graphite', [0.7, 0.08, 1.0], 0.03, [0, 0.04, z]);                       // floor base
@@ -158,6 +161,13 @@ function table(b) {
   b.rod('steel', [-0.62, 0.95, z + 0.3], [-0.62, 1.45, z + 0.3], 0.012);
   b.rod('steel', [-0.62, 1.45, z - 0.3], [-0.62, 1.45, z + 0.3], 0.012);
   b.plane('drape', 0.62, 0.5, [-0.63, 1.2, z], [0, Math.PI / 2, 0], 2, 2);
+  // the patient, fully covered by sterile drapes (head end under the anaesthesia screen), chest field uncovered
+  b.sphere('drape', 0.1, [-0.88, 1.02, z], 16);                                        // head (draped)
+  b.rbox('drape', [0.62, 0.17, 0.46], 0.08, [-0.36, 1.03, z]);                         // chest and abdomen
+  b.rbox('drape', [0.42, 0.13, 0.4], 0.06, [0.14, 1.0, z]);                            // hips
+  for (const s of [-1, 1]) b.rbox('drape', [0.6, 0.1, 0.15], 0.05, [0.6, 0.995, z + s * 0.085]);   // legs
+  b.rbox('drape', [0.1, 0.16, 0.3], 0.04, [0.93, 1.03, z]);                            // feet
+  b.plane('offWhite', 0.24, 0.17, [FIELD.x, FIELD.y + 0.002, z], [-Math.PI / 2, 0, 0], 1, 1);   // surgical field (incise drape)
   b.collide(-1.15, z - 0.35, 1.0, z + 0.35);
 }
 

@@ -154,3 +154,4 @@ None.
 - Holographic heart above the operating table (user's reference image): shared heart geometry, faceted see-through shader with rim glow, beats with the simulated patient; orbit rings, a halo, four circular gauges, particles; projector ring on the table. Visual only.
 - Examination heart floats above a glowing holder on the tray with a slow bob; wetter surface (more clearcoat). A procedural skin texture was tried and not shipped (it looked blocky).
 - ✅ desktop screenshot check, no console errors · 🥽 Quest cost not measured.
+- Operating table back with a fully draped patient (chest field uncovered); hologram above the chest; live ECG strip (lead II from the physiology worker) beside it; during the heart operation the hologram opens too and shows the stitches and the ring at the mitral valve. Team members look at their own work when not speaking (surgeon: heart and field; scrub nurse: back table, tray, field; anaesthetist: monitor and patient). Bake re-run.
