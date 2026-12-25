@@ -311,7 +311,7 @@ export function Landing() {
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.55, ease: EASE }}
             exit={reduce ? { opacity: 0 } : { y: 28, opacity: 0, transition: { duration: 0.4, ease: [0.4, 0, 1, 1] } }} className="relative w-full pb-3">
             <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 md:px-8">
-              <p className="text-[12.5px] text-[#5f636b]"><span className="font-semibold text-white">Lead II</span>, live from the simulated heart. {ALL.length} procedures, {TRAY.length} instruments, {Object.keys(CASES).length} patient cases.</p>
+              <p className="text-[12.5px] text-[#5f636b]"><span className="font-semibold text-[#ff3346]">Lead II</span>, live from the simulated heart. {ALL.length} procedures, {TRAY.length} instruments, {Object.keys(CASES).length} patient cases.</p>
               <LiveBadge hr={hr} />
             </div>
             <EcgStrip className="mt-1 !h-[72px]" />
