@@ -24,7 +24,8 @@ async def main():
         await pg.add_init_script(f"try {{ localStorage.setItem('cv.comfort', JSON.stringify({{ vignette: 'on', seated: {'true' if SEATED else 'false'}, seatedOffset: {SEATED or 0.4}, snapDeg: {SNAP}, perfOverlay: false }})); }} catch (e) {{}}")
         await pg.goto(URL)
         await pg.wait_for_function('window.__sim && window.__sim.world.body && window.__iwer', timeout=240000)
-        await frames(pg, 5)
+        # the landing page shows a still picture (render loop paused) when frames are slow, as on this software renderer; the loop resumes in VR
+        if not await pg.evaluate("window.__sim.useApp.getState().landingStill"): await frames(pg, 5)
         btn = pg.get_by_role('button', name='Enter VR').first
         await btn.click()
         await pg.wait_for_function('window.__sim.useApp.getState().xr === true', timeout=60000)

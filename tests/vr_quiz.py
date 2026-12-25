@@ -10,7 +10,7 @@ async def main():
         pg.on('pageerror', lambda e: errs.append(str(e)))
         await pg.goto(URL)
         await pg.wait_for_function('window.__sim && window.__sim.world.body && window.__iwer && window.__sim.proc', timeout=240000)
-        await frames(pg, 5)
+        if not await pg.evaluate("window.__sim.useApp.getState().landingStill"): await frames(pg, 5)  # the landing pauses its render loop (still picture) on slow renderers
         await pg.get_by_role('button', name='Enter VR').first.click()
         await pg.wait_for_function('window.__sim.useApp.getState().xr === true', timeout=60000)
         await pg.evaluate(SETUP); await pg.evaluate("window.__vr.pose('left', [-0.25, 1.05, -0.3], [0, 0, 0, 1])")
