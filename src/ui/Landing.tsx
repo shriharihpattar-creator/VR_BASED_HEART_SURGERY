@@ -278,7 +278,7 @@ export function Landing() {
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.55, ease: EASE }}
             exit={reduce ? { opacity: 0 } : { y: 28, opacity: 0, transition: { duration: 0.4, ease: [0.4, 0, 1, 1] } }} className="relative w-full pb-5 pt-6">
             <div className="mx-auto flex max-w-[1240px] flex-wrap items-end justify-between gap-x-6 gap-y-3 px-5 md:px-8">
-              <p className="text-[13px] text-[#5f636b]"><span className="font-semibold text-[#111111]">Lead II</span>, drawn live from the simulated heart</p>
+              <p className="text-[13px] text-[#5f636b]"><span className="font-semibold text-[#ce1126]">Lead II</span>, drawn live from the simulated heart</p>
               <LiveBadge hr={hr} />
             </div>
             <EcgStrip className="mt-2" />
@@ -617,11 +617,10 @@ function LiveBadge({ hr }: { hr: number }) {
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [reduce]);
-  const emergency = cond === 'vf';
   return (
     <div className="flex flex-wrap items-center gap-3">
       <p className="flex items-center gap-2 text-[14px] font-semibold tabular-nums text-[#111111]">
-        <span ref={icon} className="inline-flex"><HeartPulse size={17} className={emergency ? 'text-[#d70015]' : 'text-[#111111]'} aria-hidden /></span>
+        <span ref={icon} className="inline-flex"><HeartPulse size={17} className="text-[#ce1126]" aria-hidden /></span>
         <span data-testid="live-rate">{hr > 0 ? `${hr} bpm` : 'No organized beat'}, {lc(CONDITIONS[cond].rhythm)}</span>
       </p>
       <div className="flex gap-1 rounded-full bg-[#f1f2f4] p-1" role="group" aria-label="Preview a rhythm on the live heart">
