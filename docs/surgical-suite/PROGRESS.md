@@ -1,0 +1,43 @@
+# Surgical Suite: progress log
+
+Branch `feature/surgical-suite` (local; never pushed). Resume from the first unchecked item.
+
+## Status
+
+| Phase | Status |
+|---|---|
+| P0 Audit & plan | ✅ BASELINE, ASSET_INVENTORY (+ generated table), PLAN (reuse matrix, risks, Mermaid, state and event model, test plan), SECURITY draft |
+| P1 Vertical slice | 🔄 in progress |
+| P2–P10 | ⏳ not started |
+
+## P1 checklist
+
+- [ ] Stage machine (typed union + transition table + guards) with unit tests
+- [ ] Suite store + append-only event log
+- [ ] Physiology worker (reused `Engine`, seeded; fixed 250 Hz; 1 Hz numerics; EtCO₂ and temperature layer), with determinism and R-peak tests
+- [ ] Monitor: sweep traces with erase bar on a CanvasTexture; numerics ≤ 4 Hz; SIMULATED tag; no-samples watchdog
+- [ ] Recorder: 1 Hz numerics, ECG strips (baseline, around events, periodic), Int16 delta, round-trip test
+- [ ] Room shell in real metres (procedural; no third-party assets)
+- [ ] Exam heart (reused Z-Anatomy mesh) on a sterile tray: grab, rotate, release on desktop (drag) and in XR (grip, two-hand resize); beat driven by the worker's cardiac phase
+- [ ] Voice: tier detection; tier 2 Web Speech with boundary-driven speaking indicator; audio unlock on first gesture; subtitles (DOM + XR panel) with history
+- [ ] Minimal report from recorded data + IndexedDB save (validated) + CSV and JSON export (sanitized)
+- [ ] Entry: ⋯ → Surgical Suite and `#suite`; lazy route; exit back to the simulator
+- [ ] Gates: typecheck, scoped lint, unit, build, E2E smoke, no console errors, docs
+
+## Decisions
+
+1. **Route:** the Suite replaces the main canvas while open (one WebGL context on the Quest). Reuses the
+   tested remount path.
+2. **Physiology:** reuse `src/engine` in a worker instead of writing a new model. It is already state-driven
+   (BASELINE.md).
+3. **Voice tier:** tier 1 model weights (Kokoro or Piper) cannot be downloaded here (only package registries
+   and GitHub are reachable), so tier 2 (Web Speech) is active. The tier 1 script is documented for running
+   on the user's machine.
+4. **Lint:** the repo has none. Add ESLint (dev, pinned) scoped to `src/surgical-suite/**` so the existing
+   code is untouched.
+5. **No characters in P1** (📦 NEEDS ASSETS). Voice lines are attributed to roles in subtitles. No placeholder
+   is presented as a person.
+
+## Blockers
+
+None.
