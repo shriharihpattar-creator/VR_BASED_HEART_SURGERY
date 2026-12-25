@@ -104,6 +104,9 @@
 .lp { --lp-ink: #111111; --lp-ink-2: #5d626b; --lp-ink-3: #6b7079; --lp-line: #e4e6ea; --lp-off: #f4f5f7; color: var(--lp-ink); }
 .lp-eyebrow { font-size: 14px; font-weight: 500; letter-spacing: 0; color: var(--lp-ink-3, #6b7079); }
 /* headings: Instrument Sans, a touch narrow, like the engraving on an instrument */
+.lp-hero { font-weight: 500; letter-spacing: -0.045em; line-height: 0.98; color: #111111; }
+.lp-statement { font-size: clamp(26px, 3.3vw, 46px); line-height: 1.22; letter-spacing: -0.025em; font-weight: 400; color: #2b2e33; }
+.lp-statement b { font-weight: 650; color: #111111; }
 .lp-display { font-family: 'Instrument Sans Variable', var(--font-sans); font-stretch: 90%; letter-spacing: -0.035em; }
 .lp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 0 26px; border-radius: 980px;
   font-size: 15px; font-weight: 600; color: #fff; background: linear-gradient(180deg, #2a2d33, #111111); box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 8px 24px -10px rgba(21,23,27,.55);
