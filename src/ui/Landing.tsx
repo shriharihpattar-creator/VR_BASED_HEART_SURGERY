@@ -230,7 +230,7 @@ export function Landing() {
     const el = ref.current; if (!el) return;
     const apply = () => {
       const { hero: h, preview: p } = seen.current;
-      useApp.setState({ landingCovered: !h && !p });
+      useApp.setState({ landingCovered: false });   // the heart stays behind the page all the way down
       world.landingR = p && !h ? 1.2 : 1.95;
       pv.visible = p;
       if (useApp.getState().screen !== 'start') return;
@@ -249,12 +249,12 @@ export function Landing() {
   const { scrollYProgress: hp } = useScroll({ container: ref, target: hero, offset: ['start start', 'end start'] });
   const heroY = useTransform(hp, [0, 1], [0, -160]);
   const heroO = useTransform(hp, [0, 0.6], [1, 0]);
-  useMotionValueEvent(hp, 'change', (v) => { world.landingSpin = v; });   // scrolling turns the heart as the words lift away
+  const { scrollY: pageY } = useScroll({ container: ref });
+  useMotionValueEvent(pageY, 'change', (v) => { world.landingSpin = v / Math.max(1, ref.current?.clientHeight ?? 900); });   // scrolling turns the heart: half a turn per screen
   useEffect(() => {
     const el = ref.current; if (!el) return;
-    const on = () => { world.landingScroll = Math.min(el.scrollTop, el.clientHeight * 1.5); };
-    on(); el.addEventListener('scroll', on, { passive: true });
-    return () => { el.removeEventListener('scroll', on); world.landingSpin = 0; world.landingScroll = 0; };
+    world.landingScroll = 0;
+    return () => { world.landingSpin = 0; world.landingScroll = 0; };
   }, []);
 
   return (
@@ -313,11 +313,11 @@ export function Landing() {
 
         <div className="relative">
           {/* ---------------------------------------------------- statement */}
-          <section className="bg-white px-5 pb-6 pt-24 md:px-8 md:pt-32">
+          <section className="relative px-5 pb-6 pt-24 md:px-8 md:pt-32">
             <Scrub className="mx-auto max-w-[1000px] text-center" text="Meet CARDIOVERSE, a training ground built for the *heart*. Turn it, *slice* it, step *inside* it, then treat it with the *instruments* a cardiac team uses, on a *live* *patient* whose vital signs answer every move." />
           </section>
           {/* ---------------------------------------------------- experience */}
-          <section id="experience" className="bg-white px-5 py-20 md:px-8 md:py-24">
+          <section id="experience" className="relative px-5 py-20 md:px-8 md:py-24">
             <div className="mx-auto max-w-[1240px]">
               <Reveal className="mx-auto max-w-[760px] text-center">
                 <H2><Words text="More than observation." /></H2>
@@ -340,7 +340,7 @@ export function Landing() {
           <Library onPractise={go.practise} onCase={go.newCase} />
 
           {/* ---------------------------------------------------- instruments */}
-          <section className="overflow-hidden bg-white py-20 md:py-24">
+          <section className="relative overflow-hidden py-20 md:py-24">
             <div className="mx-auto grid max-w-[1240px] items-center gap-10 px-5 md:grid-cols-[1fr_1.1fr] md:px-8">
               <Reveal>
                 <p className="lp-eyebrow mb-4">Instruments</p>
@@ -356,7 +356,7 @@ export function Landing() {
           </section>
 
           {/* ---------------------------------------------------- how it works */}
-          <section id="how" className="bg-white px-5 py-24 md:px-8 md:py-32">
+          <section id="how" className="relative px-5 py-24 md:px-8 md:py-32">
             <div className="mx-auto max-w-[1240px]">
               <Reveal className="mx-auto max-w-[760px] text-center"><p className="lp-eyebrow mb-4">How it works</p><H2><Words text="Three steps to the operating table." /></H2></Reveal>
               <div className="relative mt-16 grid gap-10 md:grid-cols-3 md:gap-5">
@@ -389,7 +389,7 @@ export function Landing() {
           </section>
 
           {/* ---------------------------------------------------- closing */}
-          <section className="relative overflow-hidden bg-white px-5 pb-28 pt-10 md:px-8 md:pb-32">
+          <section className="relative overflow-hidden px-5 pb-28 pt-10 md:px-8 md:pb-32">
             <ClosingHeart />
             <div className="relative mx-auto -mt-6 max-w-[860px] text-center">
               <Reveal><H2><Words text="The future of cardiac learning" /> <Words text="is immersive." delay={0.25} /></H2></Reveal>
@@ -539,7 +539,7 @@ function Library({ onPractise, onCase }: { onPractise: (id: TreatmentId, surpris
   const list = GROUPS.find((x) => x.id === g)!.ids.filter(match);
   const root = useContext(Root);
   return (
-    <section id="procedures" className="bg-[#f4f5f7] px-5 py-24 md:px-8 md:py-32">
+    <section id="procedures" className="relative px-5 py-24 md:px-8 md:py-32">
       <div className="mx-auto max-w-[1240px]">
         <div className="grid gap-6 md:grid-cols-[1.1fr_1fr] md:items-end">
           <Reveal><p className="lp-eyebrow mb-4">Procedure library</p><H2><Count to={ALL.length} /> <Words text="procedures." /><br /><Words text="One beating heart." delay={0.15} /></H2></Reveal>

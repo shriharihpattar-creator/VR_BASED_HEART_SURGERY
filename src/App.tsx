@@ -70,6 +70,8 @@ export default function App() {
   const screen = useApp((s) => s.screen);
   // a fresh canvas (new WebGL context) when the 3D view fails or the graphics card resets
   const [gen, setGen] = useState(0); const restart = useCallback(() => setGen((g) => g + 1), []);
+  // landing page: past the hero, the heart stays behind the text, faint so the words read over it
+  const dimHeart = useApp((s) => s.screen === 'start' && s.landingSection !== 'top' && s.landingSection !== 'simulation');
   useShortcuts();
   useEffect(() => bus.on((c) => { if (c.type === 'flash') fadeThen(() => {}, c.color, 60); }), []);
 
@@ -77,7 +79,7 @@ export default function App() {
     <MotionConfig reducedMotion="user">
     <div className="relative h-full w-full">
       <div className="absolute inset-0" aria-label="3D heart view">
-        <GLBoundary>{!hasWebGL ? <GLMissing /> : <SceneBoundary onRestart={restart}><Canvas key={gen} camera={{ position: [0.35, 1.15, 1.7], fov: 45, near: 0.005, far: 60 }} dpr={[1, 2]}
+        <GLBoundary>{!hasWebGL ? <GLMissing /> : <SceneBoundary onRestart={restart}><Canvas key={gen} style={{ opacity: dimHeart ? 0.28 : 1, transition: 'opacity .7s ease' }} camera={{ position: [0.35, 1.15, 1.7], fov: 45, near: 0.005, far: 60 }} dpr={[1, 2]}
           gl={{ antialias: true, stencil: true, powerPreference: 'high-performance' }}>
           <XR store={xrStore}>
             <ContextGuard onRestart={restart} />
