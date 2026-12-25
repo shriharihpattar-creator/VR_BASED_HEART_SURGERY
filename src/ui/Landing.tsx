@@ -244,7 +244,7 @@ export function Landing() {
           <motion.div aria-hidden className="pointer-events-none absolute inset-0 bg-white" initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ duration: reduce ? 0 : 0.5, ease: [0.4, 0, 0.2, 1] }} />
           <HeroStill />
           {/* a soft glow behind the heart (screen blend: it only lightens, so the heart's own colors stay true) */}
-          <div aria-hidden className="pointer-events-none absolute inset-0 mix-blend-screen bg-[radial-gradient(26%_30%_at_50%_74%,rgba(255,236,236,0.6)_0%,rgba(255,255,255,0.35)_55%,rgba(255,255,255,0.55)_100%)]" />
+          <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(34%_40%_at_50%_72%,rgba(255,255,255,0)_0%,rgba(255,255,255,0)_62%,rgba(255,255,255,0.6)_100%)]" />
           <motion.div style={{ y: heroY, opacity: heroO, willChange: 'transform, opacity' }} className="relative mx-auto flex w-full max-w-[1240px] flex-col items-center px-5 pt-[5vh] text-center md:px-8">
             {/* leaving for the simulator: the words lift away while the heart glides to the middle */}
             <motion.div className="flex flex-col items-center" exit={reduce ? { opacity: 0 } : { y: -40, opacity: 0, filter: 'blur(6px)', transition: { duration: 0.45, ease: [0.4, 0, 1, 1] } }}>
