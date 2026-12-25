@@ -19,9 +19,10 @@ function procKey(e: KeyboardEvent, down: boolean): boolean {
   return false;
 }
 
-/** Keyboard shortcuts for every desktop action. */
-export function useShortcuts() {
+/** Keyboard shortcuts for every desktop action (off while the Surgical Suite is open: it has its own keys). */
+export function useShortcuts(enabled = true) {
   useEffect(() => {
+    if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
@@ -84,5 +85,5 @@ export function useShortcuts() {
     window.addEventListener('keydown', onKey); window.addEventListener('keyup', onUp); window.addEventListener('blur', blur);
     window.addEventListener('wheel', onWheel, { capture: true, passive: false });
     return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onUp); window.removeEventListener('blur', blur); window.removeEventListener('wheel', onWheel, { capture: true }); };
-  }, []);
+  }, [enabled]);
 }

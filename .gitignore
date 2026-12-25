@@ -3,3 +3,7 @@ dist
 *.log
 .DS_Store
 shots
+
+# local environment files (never commit; .env.example documents the names only)
+.env*
+!.env.example

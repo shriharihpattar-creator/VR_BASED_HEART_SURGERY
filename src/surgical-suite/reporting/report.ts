@@ -1,0 +1,102 @@
+// The session report, built ONLY from the event log and the physiology recording. Nothing is hardcoded:
+// every number below is counted or measured from those two inputs. Feedback is formative, never a competence claim.
+import type { Recording } from '../physiology/recorder';
+import { REPORT_LABEL, type Numerics, type Scenario, type Stage, type SuiteEvent } from '../types';
+
+export const REPORT_VERSION = 1;
+
+export interface VitalSummary { min: number | null; max: number | null; mean: number | null; last: number | null }
+export interface SuiteReport {
+  v: typeof REPORT_VERSION;
+  id: string;
+  label: string;
+  createdAt: string;       // ISO date of the session start
+  durationS: number;
+  scenario: { id: string; version: number; title: string; kind: string; setting: string; patient: string; medicalReviewStatus: string };
+  seed: number;
+  completion: 'complete' | 'aborted';
+  stages: Stage[];
+  interactions: { grabs: number; heldS: number; rotationDeg: number; inspected: string[]; monitorChecks: number; drops: number; returnedToTray: number };
+  dialogue: { id: string; speaker: string; tier: number; t: number; text: string; speechFailed: boolean }[];
+  vitals: Record<'hr' | 'sbp' | 'dbp' | 'map' | 'spo2' | 'etco2' | 'temp', VitalSummary>;
+  finalOutcome: string;
+  feedback: string[];
+  timeline: { t: number; text: string; k: number }[];
+  recording: Recording;
+  events: SuiteEvent[];
+}
+
+function summary(xs: Numerics[], k: keyof Omit<Numerics, 'rhythm' | 't'>): VitalSummary {
+  const v = xs.map((x) => x[k]).filter((x): x is number => typeof x === 'number' && Number.isFinite(x));
+  if (!v.length) return { min: null, max: null, mean: null, last: null };
+  const r1 = (x: number) => Math.round(x * 10) / 10;
+  return { min: r1(Math.min(...v)), max: r1(Math.max(...v)), mean: r1(v.reduce((a, b) => a + b, 0) / v.length), last: r1(v[v.length - 1]) };
+}
+
+const fmt = (s: number) => `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
+
+export function buildReport(o: { id: string; createdAt: string; seed: number; scenario: Scenario; events: SuiteEvent[]; recording: Recording; endedAt: number }): SuiteReport {
+  const ev = o.events;
+  const stages: Stage[] = ['ENTRY'];
+  for (const e of ev) if (e.type === 'stage') stages.push(e.payload.to);
+  const aborted = ev.some((e) => e.type === 'session.abort');
+  const grabs = ev.filter((e) => e.type === 'exam.grab').length;
+  const releases = ev.filter((e): e is Extract<SuiteEvent, { type: 'exam.release' }> => e.type === 'exam.release');
+  const heldS = Math.round(releases.reduce((a, e) => a + e.payload.heldS, 0) * 10) / 10;
+  const rotationDeg = Math.round(ev.reduce((a, e) => a + (e.type === 'exam.rotate' ? Math.abs(e.payload.deg) : 0), 0));
+  const inspected = [...new Set(ev.flatMap((e) => (e.type === 'exam.inspect' ? [e.payload.part] : [])))];
+  const monitorChecks = ev.filter((e) => e.type === 'monitor.look').length;
+  const drops = releases.filter((e) => e.payload.dropped).length;
+  const returnedToTray = releases.filter((e) => e.payload.returnedToTray).length;
+  const failed = new Set(ev.flatMap((e) => (e.type === 'dialogue.speechError' ? [e.payload.id] : [])));
+  const dialogue = ev.flatMap((e) => (e.type === 'dialogue.line' ? [{ id: e.payload.id, speaker: e.payload.speaker, tier: e.payload.tier, t: e.t, text: e.payload.text, speechFailed: failed.has(e.payload.id) }] : []));
+  const N = o.recording.numerics;
+  const vitals = {
+    hr: summary(N, 'hr'), sbp: summary(N, 'sbp'), dbp: summary(N, 'dbp'), map: summary(N, 'map'),
+    spo2: summary(N, 'spo2'), etco2: summary(N, 'etco2'), temp: summary(N, 'temp'),
+  };
+  const last = N[N.length - 1];
+  const stable = last && last.hr != null && last.hr >= 50 && last.hr <= 110 && last.spo2 != null && last.spo2 >= 94 && last.map >= 65;
+  const finalOutcome = !last ? 'No physiology was recorded.' : stable
+    ? `Patient stable at the end (simulated): ${last.rhythm}, HR ${last.hr}, BP ${last.sbp}/${last.dbp}, SpO₂ ${last.spo2}%.`
+    : `Patient not within the stable range at the end (simulated): HR ${last.hr ?? '—'}, MAP ${last.map}, SpO₂ ${last.spo2 ?? '—'}%.`;
+
+  const feedback: string[] = [];
+  if (aborted) feedback.push('The session was stopped before the end; this is a partial report.');
+  if (grabs === 0) feedback.push('The heart was not picked up. Next time, take it from the tray to examine it from every side.');
+  else feedback.push(`You held the heart ${grabs} time${grabs > 1 ? 's' : ''} for ${fmt(heldS)} and turned it through ${rotationDeg}° in total.`);
+  if (grabs > 0 && rotationDeg < 180) feedback.push('Turn the heart further to see its back (posterior) surface as well as the front.');
+  if (inspected.length) feedback.push(`Structures you identified: ${inspected.join(', ')}.`);
+  else feedback.push('No structures were identified. Click (or point at) a part of the heart to name it.');
+  feedback.push(monitorChecks > 0 ? `You checked the patient monitor ${monitorChecks} time${monitorChecks > 1 ? 's' : ''}.` : 'You did not check the patient monitor. Glance at it regularly, as the anaesthetist asked.');
+  if (drops > 0) feedback.push(`The heart was released below table height ${drops} time${drops > 1 ? 's' : ''}; it was returned to the tray.`);
+
+  const timeline = ev.flatMap((e, k) => {
+    const item = (text: string) => [{ t: e.t, text, k }];
+    switch (e.type) {
+      case 'stage': return item(`Stage: ${e.payload.to.replace(/_/g, ' ').toLowerCase()}`);
+      case 'exam.grab': return item('Picked up the heart');
+      case 'exam.release': return item(e.payload.dropped ? 'Released the heart below table height' : 'Put the heart back on the tray');
+      case 'exam.inspect': return item(`Identified: ${e.payload.part}`);
+      case 'monitor.look': return item('Checked the monitor');
+      case 'session.abort': return item('Session stopped');
+      case 'session.pause': return item('Paused');
+      case 'session.resume': return item('Resumed');
+      default: return [];
+    }
+  });
+
+  return {
+    v: REPORT_VERSION, id: o.id, label: REPORT_LABEL, createdAt: o.createdAt, durationS: Math.round(o.endedAt * 10) / 10,
+    scenario: { id: o.scenario.id, version: o.scenario.version, title: o.scenario.title, kind: o.scenario.kind, setting: o.scenario.setting,
+      patient: `${o.scenario.patient.label}, ${o.scenario.patient.age} ${o.scenario.patient.sex}`, medicalReviewStatus: o.scenario.medicalReviewStatus },
+    seed: o.seed, completion: aborted ? 'aborted' : 'complete', stages,
+    interactions: { grabs, heldS, rotationDeg, inspected, monitorChecks, drops, returnedToTray },
+    dialogue, vitals, finalOutcome, feedback, timeline, recording: o.recording, events: ev,
+  };
+}
+
+/** Trend rows for CSV export (time, HR, SBP, DBP, MAP, SpO₂, EtCO₂, temperature). */
+export function trendRows(r: SuiteReport): unknown[][] {
+  return r.recording.numerics.map((n) => [n.t, n.hr, n.sbp, n.dbp, n.map, n.spo2, n.etco2, n.temp, n.rhythm]);
+}

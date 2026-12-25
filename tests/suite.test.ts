@@ -1,0 +1,254 @@
+// Surgical Suite (Phase 1): stage machine, physiology determinism and timing, recorder codec and windows, dialogue
+// scheduler, report built only from recorded data, record validation against hostile input, CSV injection.
+import { describe, expect, it } from 'vitest';
+import { canTransition, nextStage, ACTIVE, type FlowContext } from '../src/surgical-suite/app/stageMachine';
+import { PhysioCore, FS } from '../src/surgical-suite/physiology/model';
+import { mulberry32 } from '../src/surgical-suite/physiology/prng';
+import { decodeDelta, encodeDelta, SuiteRecorder, UV } from '../src/surgical-suite/physiology/recorder';
+import { DialogueScheduler } from '../src/surgical-suite/dialogue/scheduler';
+import { LINES, renderText, type Line } from '../src/surgical-suite/dialogue/lines';
+import { buildReport } from '../src/surgical-suite/reporting/report';
+import { validateReport, MAX_RECORD_BYTES } from '../src/surgical-suite/persistence/validate';
+import { upgrade } from '../src/surgical-suite/persistence/suiteDb';
+import { sanitizeCsvCell, safeFileName, toCsv } from '../src/surgical-suite/security/csv';
+import { isFromWorker, isToWorker } from '../src/surgical-suite/physiology/protocol';
+import { EXAM } from '../src/surgical-suite/scenarios';
+import type { Numerics, Stage, SuiteEvent } from '../src/surgical-suite/types';
+
+const ctx = (o: Partial<FlowContext> = {}): FlowContext => ({ scenarioKind: null, availableKinds: ['exam'], prepComplete: false, readinessPassed: false, timeOutDone: false, signOutDone: false, ...o });
+
+describe('stage machine', () => {
+  it('walks the anatomy-examination path ENTRY → REPORT', () => {
+    const c = ctx({ scenarioKind: 'exam' });
+    const path: Stage[] = ['ENTRY', 'TEAM_BRIEFING', 'SCENARIO_SELECT', 'ANATOMY_EXAM', 'COMPLETE', 'REPORT'];
+    for (let i = 0; i < path.length - 1; i++) expect(canTransition(path[i], path[i + 1], c)).toEqual({ ok: true, to: path[i + 1] });
+    expect(nextStage('SCENARIO_SELECT', c)).toBe('ANATOMY_EXAM');
+  });
+  it('blocks the examination until a scenario is chosen, and blocks unavailable procedure scenarios', () => {
+    expect(canTransition('SCENARIO_SELECT', 'ANATOMY_EXAM', ctx()).ok).toBe(false);
+    const pci = canTransition('SCENARIO_SELECT', 'PREP_CAP_MASK', ctx({ scenarioKind: 'pci' }));
+    expect(pci.ok).toBe(false);
+    if (!pci.ok) expect(pci.reason).toMatch(/not available/);
+  });
+  it('guards the procedure behind preparation, readiness and the Time Out', () => {
+    const c = ctx({ scenarioKind: 'pci', availableKinds: ['pci'] });
+    expect(canTransition('GOWN_GLOVE', 'READINESS_AND_SIGN_IN', c).ok).toBe(false);
+    expect(canTransition('READINESS_AND_SIGN_IN', 'TIME_OUT', { ...c, prepComplete: true }).ok).toBe(false);
+    expect(canTransition('TIME_OUT', 'PROCEDURE', { ...c, timeOutDone: false }).ok).toBe(false);
+    expect(canTransition('TIME_OUT', 'PROCEDURE', { ...c, timeOutDone: true }).ok).toBe(true);
+  });
+  it('allows abort from every active stage only, and never skips stages', () => {
+    for (const s of ACTIVE) expect(canTransition(s, 'ABORTED', ctx()).ok).toBe(true);
+    for (const s of ['ENTRY', 'COMPLETE', 'REPORT'] as Stage[]) expect(canTransition(s, 'ABORTED', ctx()).ok).toBe(false);
+    expect(canTransition('ENTRY', 'REPORT', ctx({ scenarioKind: 'exam' })).ok).toBe(false);
+    expect(canTransition('TEAM_BRIEFING', 'ANATOMY_EXAM', ctx({ scenarioKind: 'exam' })).ok).toBe(false);
+  });
+});
+
+describe('physiology core (reused engine, seeded)', () => {
+  it('same seed → identical samples and numerics; different seed differs where randomness is used (AF)', () => {
+    const run = (seed: number, cond: 'normal' | 'af') => { const p = new PhysioCore({ seed, hr: 80, cond }); const b = p.generate(FS * 6); return { ecg: Array.from(b.ecg), n: p.numerics() }; };
+    expect(run(42, 'normal')).toEqual(run(42, 'normal'));
+    expect(run(7, 'af')).toEqual(run(7, 'af'));
+    expect(run(7, 'af').ecg).not.toEqual(run(8, 'af').ecg);
+  });
+  it('produces exactly the requested samples at 250 Hz, in order', () => {
+    const p = new PhysioCore({ seed: 1, hr: 72, cond: 'normal' });
+    const a = p.generate(25), b = p.generate(25);
+    expect(a.n).toBe(25); expect(b.t0).toBeCloseTo(25 / FS, 10); expect(p.n).toBe(50);
+  });
+  it.each([60, 72, 110])('R-peak intervals match the heart rate (%i bpm)', (hr) => {
+    const p = new PhysioCore({ seed: 3, hr, cond: 'normal' });
+    const b = p.generate(FS * 20);
+    const peaks: number[] = [];
+    for (let i = 1; i < b.n - 1; i++) if (b.ecg[i] > 0.6 && b.ecg[i] >= b.ecg[i - 1] && b.ecg[i] > b.ecg[i + 1] && (!peaks.length || i - peaks[peaks.length - 1] > FS * 0.25)) peaks.push(i);
+    const rr = peaks.slice(1).map((x, k) => (x - peaks[k]) / FS);
+    const mean = rr.reduce((a, c) => a + c, 0) / rr.length;
+    expect(Math.abs(mean - 60 / hr) / (60 / hr)).toBeLessThan(0.03);
+    const n = p.numerics();
+    expect(Math.abs((n.hr ?? 0) - hr)).toBeLessThanOrEqual(3);
+  });
+  it('keeps numerics in plausible documented ranges for a stable patient', () => {
+    const p = new PhysioCore({ seed: 11, hr: 72, cond: 'normal' });
+    p.generate(FS * 30); const n = p.numerics();
+    expect(n.sbp! > 90 && n.sbp! < 160).toBe(true);
+    expect(n.dbp! > 50 && n.dbp! < 100).toBe(true);
+    expect(n.spo2! >= 94 && n.spo2! <= 100).toBe(true);
+    expect(n.etco2 >= 30 && n.etco2 <= 45).toBe(true);
+    expect(n.temp >= 36.4 && n.temp <= 36.8).toBe(true);
+    expect(n.rr).toBe(12);
+  });
+  it('the capnogram is ~0 in inspiration and reaches EtCO₂ in expiration', () => {
+    const p = new PhysioCore({ seed: 5, hr: 72, cond: 'normal' });
+    const b = p.generate(FS * 10);
+    const breath = FS * 5;
+    expect(b.co2[Math.round(breath * 0.2)]).toBeLessThan(2);
+    expect(Math.max(...Array.from(b.co2.slice(Math.round(breath * 0.6), breath)))).toBeGreaterThan(30);
+  });
+  it('mulberry32 is deterministic and in [0, 1)', () => {
+    const a = mulberry32(9), b = mulberry32(9);
+    for (let i = 0; i < 100; i++) { const x = a(); expect(x).toBe(b()); expect(x >= 0 && x < 1).toBe(true); }
+  });
+});
+
+describe('recorder', () => {
+  it('Int16 delta coding round-trips to 1 µV', () => {
+    const p = new PhysioCore({ seed: 2, hr: 90, cond: 'normal' });
+    const x = p.generate(FS * 4).ecg;
+    const y = decodeDelta(encodeDelta(x));
+    let worst = 0; for (let i = 0; i < x.length; i++) worst = Math.max(worst, Math.abs(x[i] - y[i]));
+    expect(worst).toBeLessThanOrEqual(0.5 / UV + 1e-7);
+  });
+  it('keeps baseline, ±10 s event strips, a strip each minute and the last 30 s', () => {
+    const r = new SuiteRecorder(); const p = new PhysioCore({ seed: 4, hr: 72, cond: 'normal' });
+    for (let s = 0; s < 75; s++) {
+      const b = p.generate(FS); r.pushEcg(b.t0, b.ecg);
+      r.pushNumerics({ ...p.numerics(), t: s });
+      if (s === 40) r.mark(40.5, 'test event');
+    }
+    const rec = r.finish();
+    const kinds = rec.strips.map((s) => s.kind);
+    expect(kinds).toEqual(expect.arrayContaining(['baseline', 'event', 'periodic', 'end']));
+    const ev = rec.strips.find((s) => s.kind === 'event')!;
+    expect(ev.t0).toBeCloseTo(30.5, 1); expect(ev.n / FS).toBeCloseTo(20, 1);
+    expect(rec.strips.find((s) => s.kind === 'baseline')!.n).toBe(30 * FS);
+    expect(rec.numerics.length).toBe(75);
+    expect(rec.markers).toEqual([{ t: 40.5, label: 'test event' }]);
+  });
+});
+
+describe('dialogue scheduler', () => {
+  const mk = (id: string, priority: Line['priority'], cooldown = 0): Line => ({ id, speaker: 'SURGEON', text: id, audioId: id, priority, cooldown, conditions: () => true, effects: [] });
+  it('plays one line at a time in priority order; a higher priority interrupts; cooldowns hold', () => {
+    let t = 0; const spoken: string[] = []; const stopped: string[] = []; let done: (() => void) | null = null; let cur = '';
+    const s = new DialogueScheduler({ speak: (l, _x, d) => { spoken.push(l.id); cur = l.id; done = d; }, stop: () => { stopped.push(cur); done?.(); } }, () => t);
+    s.say(mk('a', 'GUIDANCE'), 'a'); s.say(mk('b', 'AMBIENT'), 'b'); s.say(mk('c', 'GUIDANCE'), 'c');
+    expect(spoken).toEqual(['a']); expect(s.pending).toBe(2);
+    s.say(mk('safety', 'SAFETY'), 'x');
+    expect(stopped).toEqual(['a']); expect(spoken).toEqual(['a', 'safety']);
+    done!(); expect(spoken).toEqual(['a', 'safety', 'c']);
+    done!(); expect(spoken).toEqual(['a', 'safety', 'c', 'b']);
+    done!();
+    const cool = mk('cool', 'GUIDANCE', 30);
+    expect(s.say(cool, 'x')).toBe(true); done!(); t = 10;
+    expect(s.say(cool, 'x')).toBe(false); t = 31;
+    expect(s.say(cool, 'x')).toBe(true);
+  });
+  it('context lines use real values and are skipped when a value is missing', () => {
+    const v = { t: 0, hr: 74, sbp: 121, dbp: 79, map: 93, spo2: 98, etco2: 38, rr: 12, temp: 36.6, co: 5.1, rhythm: 'Sinus rhythm' } as Numerics;
+    const line = LINES.find((l) => l.id === 'exam.vitals')!;
+    expect(renderText(line.text, v)).toBe('Heart rate is 74, pressure 121 over 79, saturation 98 percent. All steady on the monitor.');
+    expect(renderText(line.text, { ...v, spo2: null })).toBeNull();
+  });
+});
+
+function session(events: SuiteEvent[], seconds = 70) {
+  const r = new SuiteRecorder(); const p = new PhysioCore({ seed: 6, hr: 72, cond: 'normal' });
+  for (let s = 0; s < seconds; s++) { const b = p.generate(FS); r.pushEcg(b.t0, b.ecg); r.pushNumerics({ ...p.numerics(), t: s }); }
+  return buildReport({ id: 'test1', createdAt: '2026-12-25T12:00:00.000Z', seed: 6, scenario: EXAM, events, recording: r.finish(), endedAt: seconds });
+}
+
+describe('report', () => {
+  const events: SuiteEvent[] = [
+    { t: 1, type: 'stage', payload: { from: 'ENTRY', to: 'TEAM_BRIEFING' } },
+    { t: 5, type: 'stage', payload: { from: 'TEAM_BRIEFING', to: 'SCENARIO_SELECT' } },
+    { t: 8, type: 'stage', payload: { from: 'SCENARIO_SELECT', to: 'ANATOMY_EXAM' } },
+    { t: 10, type: 'exam.grab', payload: { hand: 'mouse' } },
+    { t: 12, type: 'exam.rotate', payload: { deg: 120, hand: 'mouse' } },
+    { t: 14, type: 'exam.rotate', payload: { deg: -150, hand: 'mouse' } },
+    { t: 15, type: 'exam.inspect', payload: { part: 'Left ventricle' } },
+    { t: 16, type: 'exam.inspect', payload: { part: 'Left ventricle' } },
+    { t: 20, type: 'exam.release', payload: { hand: 'mouse', heldS: 10, returnedToTray: true, dropped: false } },
+    { t: 30, type: 'monitor.look', payload: { via: 'hover' } },
+    { t: 60, type: 'stage', payload: { from: 'ANATOMY_EXAM', to: 'COMPLETE' } },
+  ];
+  it('counts only what the event log and recording contain', () => {
+    const r = session(events);
+    expect(r.completion).toBe('complete');
+    expect(r.interactions).toEqual({ grabs: 1, heldS: 10, rotationDeg: 270, inspected: ['Left ventricle'], monitorChecks: 1, drops: 0, returnedToTray: 1 });
+    expect(r.stages).toEqual(['ENTRY', 'TEAM_BRIEFING', 'SCENARIO_SELECT', 'ANATOMY_EXAM', 'COMPLETE']);
+    expect(r.vitals.hr.mean).not.toBeNull();
+    expect(r.vitals.hr.min! <= r.vitals.hr.mean! && r.vitals.hr.mean! <= r.vitals.hr.max!).toBe(true);
+    expect(r.label).toBe('Educational simulation results — not clinically validated.');
+    expect(r.finalOutcome).toMatch(/stable at the end \(simulated\)/);
+  });
+  it('an empty session reports nothing was done, and an abort is a partial report', () => {
+    const empty = session([], 5);
+    expect(empty.interactions.grabs).toBe(0);
+    expect(empty.feedback.join(' ')).toMatch(/not picked up/);
+    const ab = session([{ t: 3, type: 'session.abort', payload: { at: 'ANATOMY_EXAM' } }], 5);
+    expect(ab.completion).toBe('aborted'); expect(ab.feedback[0]).toMatch(/partial report/);
+  });
+  it('the same inputs give the same report (no hidden state)', () => {
+    expect(JSON.stringify(session(events))).toBe(JSON.stringify(session(events)));
+  });
+});
+
+describe('record validation (storage is untrusted)', () => {
+  const good = () => session([{ t: 1, type: 'stage', payload: { from: 'ENTRY', to: 'TEAM_BRIEFING' } }], 5);
+  it('accepts a real report', () => { expect(validateReport(good()).ok).toBe(true); });
+  it.each<[string, (r: Record<string, unknown>) => unknown]>([
+    ['null', () => null],
+    ['array', () => []],
+    ['wrong version', (r) => ({ ...r, v: 2 })],
+    ['script in id', (r) => ({ ...r, id: '<img src=x onerror=alert(1)>' })],
+    ['bad date', (r) => ({ ...r, createdAt: 'yesterday' })],
+    ['negative duration', (r) => ({ ...r, durationS: -1 })],
+    ['NaN seed', (r) => ({ ...r, seed: NaN })],
+    ['unknown event type', (r) => ({ ...r, events: [{ t: 0, type: 'eval', payload: {} }] })],
+    ['event without payload', (r) => ({ ...r, events: [{ t: 0, type: 'stage' }] })],
+    ['numerics wrong type', (r) => ({ ...r, recording: { ...(r.recording as object), numerics: [{ t: 0, hr: '72' }] } })],
+    ['strip as plain array', (r) => ({ ...r, recording: { ...(r.recording as object), strips: [{ label: 'x', t0: 0, fs: 250, n: 2, codes: [1, 2] }] } })],
+    ['too many events', (r) => ({ ...r, events: Array.from({ length: 20001 }, () => ({ t: 0, type: 'stage', payload: {} })) })],
+    ['oversized feedback', (r) => ({ ...r, feedback: ['x'.repeat(401)] })],
+    ['huge record', (r) => ({ ...r, junk: 'x'.repeat(MAX_RECORD_BYTES) })],
+  ])('rejects %s', (_n, f) => { expect(validateReport(f(good() as unknown as Record<string, unknown>)).ok).toBe(false); });
+  it('creates the v1 store on upgrade from nothing, and leaves an existing store alone', () => {
+    const made: string[] = [];
+    const db = { objectStoreNames: { contains: (n: string) => made.includes(n) }, createObjectStore: (n: string) => { made.push(n); return {} as IDBObjectStore; } };
+    upgrade(db as never, 0); upgrade(db as never, 0); upgrade(db as never, 1);
+    expect(made).toEqual(['sessions']);
+  });
+});
+
+describe('worker message validation', () => {
+  it('accepts only well-formed messages', () => {
+    expect(isToWorker({ type: 'start', seed: 1, hr: 72, cond: 'normal' })).toBe(true);
+    expect(isToWorker({ type: 'start', seed: 'x', hr: 72, cond: 'normal' })).toBe(false);
+    expect(isToWorker({ type: 'start', seed: 1, hr: 72, cond: 'normal', timeScale: 1e9 })).toBe(false);
+    expect(isToWorker({ type: 'rm -rf' })).toBe(false);
+    expect(isFromWorker({ type: 'batch', t0: 0, n: 2, ecg: new Float32Array(2) })).toBe(true);
+    expect(isFromWorker({ type: 'batch', t0: 0, n: 3, ecg: new Float32Array(2) })).toBe(false);
+    expect(isFromWorker({ type: 'batch', t0: 0, n: 99999, ecg: new Float32Array(99999) })).toBe(false);
+  });
+});
+
+describe('CSV and file names', () => {
+  it.each(['=HYPERLINK("http://x")', '+1+1', '-2+3', '@SUM(A1)', '\tcmd', '\rcmd'])('neutralises formula %j', (v) => {
+    expect(sanitizeCsvCell(v).replace(/^"/, '').startsWith("'")).toBe(true);
+  });
+  it('quotes commas, quotes and newlines; leaves numbers alone', () => {
+    expect(sanitizeCsvCell('a,b')).toBe('"a,b"'); expect(sanitizeCsvCell('say "hi"')).toBe('"say ""hi"""');
+    expect(sanitizeCsvCell(72)).toBe('72'); expect(sanitizeCsvCell(null)).toBe('');
+    expect(toCsv(['t', 'hr'], [[0, 72], [1, '=1+1']])).toBe("t,hr\r\n0,72\r\n1,'=1+1");
+  });
+  it('makes safe file names', () => {
+    expect(safeFileName('../../etc/passwd', 'csv')).toBe('etc-passwd.csv');
+    expect(safeFileName('Report <script>', 'j<s>on')).toBe('Report-script-.json');
+    expect(safeFileName('', 'csv')).toBe('cardioverse.csv');
+  });
+});
+
+describe('secret scan', () => {
+  it('flags a credential and a dangerous API, and passes clean code', async () => {
+    const { mkdtempSync, writeFileSync } = await import('node:fs');
+    const { spawnSync } = await import('node:child_process');
+    const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
+    const run = (content: string) => { const d = mkdtempSync(join(tmpdir(), 'scan-')); writeFileSync(join(d, 'x.ts'), content); return spawnSync(process.execPath, ['scripts/secret-scan.mjs', d], { encoding: 'utf8' }); };
+    const fake = ['AKIA', 'ABCDEFGHIJKLMNOP'].join(''); // assembled so this test file itself never contains a key-shaped string
+    const bad = run(`const k = "${fake}";`);
+    expect(bad.status).toBe(1); expect(bad.stdout).toMatch(/AWS access key/); expect(bad.stdout).not.toContain(fake);
+    expect(run(['el.inner', 'HTML = userText;'].join('')).status).toBe(1);
+    expect(run('export const ok = (a: number) => a + 1;').status).toBe(0);
+  });
+});

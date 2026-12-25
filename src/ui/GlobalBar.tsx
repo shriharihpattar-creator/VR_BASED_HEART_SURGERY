@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, ChartLine, CircleQuestionMark, Ellipsis, Glasses, Heart, HeartPulse, ListChecks, Settings, Stethoscope, type LucideIcon } from 'lucide-react';
+import { BookOpen, ChartLine, CircleQuestionMark, Ellipsis, Glasses, Heart, HeartPulse, Hospital, ListChecks, Settings, Stethoscope, type LucideIcon } from 'lucide-react';
+import { useSuiteRoute } from '../surgical-suite/route';
 import { useApp } from '../app/store';
 import { useVRSupport } from '../vr/useVRSupport';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -100,13 +101,18 @@ function MoreMenu() {
         {open && (
           <motion.div role="menu" aria-label="More" initial={{ opacity: 0, y: -6, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -4, scale: 0.98 }}
             transition={{ duration: 0.18, ease: EASE }} style={{ transformOrigin: 'top left' }}
-            className={`absolute left-0 top-12 w-48 rounded-[18px] p-1.5 ${SHELL}`}>
+            className={`absolute left-0 top-12 w-56 rounded-[18px] p-1.5 ${SHELL}`}>
             {entries.map(({ label, icon: Icon, key }) => (
               <button key={key} role="menuitem" onClick={() => { setOpen(false); setSheet(key); }}
                 className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-2 text-left text-[13.5px] transition-colors ${sheet === key ? 'bg-[#eef0f2] font-semibold text-[#111111]' : 'text-[#3d4148] hover:bg-[#f4f5f7] hover:text-[#111111]'}`}>
                 <Icon size={16} aria-hidden /> {label}
               </button>
             ))}
+            <div className="my-1 h-px bg-[#eef0f2]" aria-hidden />
+            <button role="menuitem" onClick={() => { setOpen(false); setSheet(null); useSuiteRoute.getState().openSuite(); }}
+              className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2 text-left text-[13.5px] text-[#3d4148] transition-colors hover:bg-[#f4f5f7] hover:text-[#111111]">
+              <Hospital size={16} aria-hidden /> Surgical Suite <span className="ml-auto rounded-full bg-[#f1f2f4] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#5d626b]">Beta</span>
+            </button>
           </motion.div>
         )}
       </AnimatePresence>

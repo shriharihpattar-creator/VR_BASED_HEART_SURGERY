@@ -1,4 +1,4 @@
-import { Component, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Component, Suspense, lazy, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { AppBoundary, SceneBoundary, ContextGuard } from './ui/Recover';
 import { ComfortRig, ComfortDOM } from './vr/Comfort';
 import { Canvas, useThree } from '@react-three/fiber';
@@ -24,6 +24,10 @@ import { useApp } from './app/store';
 import { bus } from './app/bus';
 import { world } from './app/world';
 import { fadeThen } from './ui/fade';
+import { useSuiteRoute } from './surgical-suite/route';
+
+// the Surgical Suite is a separate route, loaded only when opened
+const SuiteApp = lazy(() => import('./surgical-suite/SuiteApp'));
 
 /** Picture quality: fixed High or Light, or Automatic (drops resolution and particle counts when frames run slow). */
 function Perf() {
@@ -70,8 +74,20 @@ export default function App() {
   const screen = useApp((s) => s.screen);
   // a fresh canvas (new WebGL context) when the 3D view fails or the graphics card resets
   const [gen, setGen] = useState(0); const restart = useCallback(() => setGen((g) => g + 1), []);
-  useShortcuts();
+  const suite = useSuiteRoute((s) => s.open);
+  useShortcuts(!suite);
   useEffect(() => bus.on((c) => { if (c.type === 'flash') fadeThen(() => {}, c.color, 60); }), []);
+
+  // while the Suite is open the simulator's canvas is unmounted (one WebGL context; rebuilt on return, as after a context loss)
+  if (suite) return (
+    <MotionConfig reducedMotion="user">
+      <AppBoundary>
+        <Suspense fallback={<div className="fixed inset-0 flex items-center justify-center bg-[#f5f6f8] text-[14px] text-[#5d626b]" role="status">Opening the Surgical Suite…</div>}>
+          <SuiteApp onExit={() => useSuiteRoute.getState().closeSuite()} />
+        </Suspense>
+      </AppBoundary>
+    </MotionConfig>
+  );
 
   return (
     <MotionConfig reducedMotion="user">

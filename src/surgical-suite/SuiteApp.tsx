@@ -1,0 +1,207 @@
+// CARDIOVERSE Surgical Suite (Phase 1 vertical slice): the theatre shell, the patient monitor driven by the physiology
+// worker, the examination heart, the team's voice with subtitles, and a report built from what was recorded.
+// Lazy-loaded; while it is open the main simulator canvas is unmounted (one WebGL context on the Quest).
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Canvas, useThree } from '@react-three/fiber';
+import { OrbitControls } from '@react-three/drei';
+import { XR, XROrigin, IfInSessionMode, useXRControllerLocomotion } from '@react-three/xr';
+import * as THREE from 'three';
+import { ArrowLeft, Glasses, Pause, Play, Square } from 'lucide-react';
+import { xrStore } from '../vr/xrStore';
+import { useVRSupport } from '../vr/useVRSupport';
+import { SceneBoundary, ContextGuard } from '../ui/Recover';
+import { Panel3D, Button3D } from '../vr/ui3d';
+import { Room, TheatreLights, TRAY } from './environment/Room';
+import { Monitor3D, lookAtMonitor } from './monitoring/Monitor3D';
+import { ExamHeart } from './anatomy/ExamHeart';
+import { ReportView } from './reporting/ReportView';
+import { physio, useSuite } from './app/store';
+import { SCENARIOS } from './scenarios';
+import { LABEL, type Stage } from './types';
+
+const STAGE_NAME: Partial<Record<Stage, string>> = {
+  ENTRY: 'Cardiac theatre', TEAM_BRIEFING: 'Team briefing', SCENARIO_SELECT: 'Choose a scenario', ANATOMY_EXAM: 'Anatomy examination',
+  COMPLETE: 'Complete', ABORTED: 'Stopped', REPORT: 'Report',
+};
+
+/** Test hook: window.__suite.project(x, y, z) → CSS pixel position of a world point (used by the E2E tests). */
+function ProbeHook() {
+  const { camera, gl } = useThree();
+  useEffect(() => {
+    const w = window as unknown as { __suite?: Record<string, unknown> };
+    w.__suite = w.__suite ?? {};
+    w.__suite.project = (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(camera); const r = gl.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; };
+  }, [camera, gl]);
+  return null;
+}
+
+function XRRig() {
+  const origin = useRef<THREE.Group>(null);
+  useXRControllerLocomotion(origin, false, { type: 'snap', degrees: 30, deadZone: 0.6 }, 'left');
+  return <XROrigin ref={origin} position={[0, 0, 0.45]} />;
+}
+
+/** In VR: the current stage, its main action and the latest subtitle on panels beside the tray. */
+function XRStagePanel() {
+  const s = useSuite();
+  const action = stageAction(s.stage);
+  return (
+    <group position={[-0.62, 1.3, -0.15]} rotation-y={0.6}>
+      <Panel3D w={0.5} h={0.3} eyebrow="Educational simulation" title={STAGE_NAME[s.stage] ?? s.stage} body={stageText(s.stage)}>
+        {action && <Button3D label={action.label} primary w={0.24} position={[0, -0.11, 0.004]} onPress={action.run} name="xr-stage-action" />}
+      </Panel3D>
+      {s.subtitle && <group position={[0.62, 0.55, -0.35]} rotation-y={-0.6}><Panel3D w={0.7} h={0.12} eyebrow={s.subtitle.name} body={s.subtitle.text} /></group>}
+    </group>
+  );
+}
+
+function stageText(st: Stage): string {
+  switch (st) {
+    case 'ENTRY': return 'You are joining a supervised training simulation in a cardiac theatre. The team speaks; subtitles are always on.';
+    case 'TEAM_BRIEFING': return 'Listen to the team. The anaesthetist will ask you to check the monitor.';
+    case 'SCENARIO_SELECT': return 'Today: an anatomy examination of the heart on a sterile tray, with a simulated patient on the monitor.';
+    case 'ANATOMY_EXAM': return 'Pick up the heart, turn it, and name the chambers and great vessels. It beats with the patient on the monitor.';
+    default: return '';
+  }
+}
+
+function stageAction(st: Stage): { label: string; run: () => void } | null {
+  const s = useSuite.getState();
+  switch (st) {
+    case 'ENTRY': return { label: 'Enter the theatre', run: () => useSuite.getState().enter() };
+    case 'TEAM_BRIEFING': return { label: 'Continue', run: () => useSuite.getState().go('SCENARIO_SELECT') };
+    case 'SCENARIO_SELECT': return { label: 'Start the examination', run: () => { s.chooseScenario(SCENARIOS[0]); useSuite.getState().go('ANATOMY_EXAM'); } };
+    case 'ANATOMY_EXAM': return { label: 'Finish the examination', run: () => useSuite.getState().finish() };
+    default: return null;
+  }
+}
+
+/** Escalating hints in the examination: highlight the heart after 20 s without picking it up, then a spoken hint. */
+function useHints() {
+  const stage = useSuite((s) => s.stage);
+  useEffect(() => {
+    if (stage !== 'ANATOMY_EXAM') return;
+    const t0 = physio.t; let step = 0;
+    const id = setInterval(() => {
+      const s = useSuite.getState(); if (s.heldOnce || s.paused) return;
+      const dt = physio.t - t0;
+      if (step === 0 && dt > 20) { step = 1; useSuite.setState({ highlight: 'heart' }); }
+      if (step === 1 && dt > 35) { step = 2; s.sayLine('exam.hint.grab'); }
+    }, 1000);
+    return () => clearInterval(id);
+  }, [stage]);
+}
+
+function Overlay({ onExit }: { onExit: () => void }) {
+  const s = useSuite();
+  const vr = useVRSupport();
+  const action = stageAction(s.stage);
+  const sc = SCENARIOS[0];
+  const exam = s.stage === 'ANATOMY_EXAM';
+  const held = s.events.filter((e) => e.type === 'exam.grab').length;
+  const named = new Set(s.events.flatMap((e) => (e.type === 'exam.inspect' ? [e.payload.part] : []))).size;
+  const canStop = !['ENTRY', 'REPORT', 'COMPLETE', 'ABORTED'].includes(s.stage);
+  return (
+    <>
+      <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-3 px-4">
+        <button className="pill pointer-events-auto !bg-white/95 border border-[#e6e8eb]" onClick={onExit} aria-label="Leave the Surgical Suite"><ArrowLeft size={16} aria-hidden /> Simulator</button>
+        <div className="pointer-events-auto hidden rounded-full border border-[#e6e8eb] bg-white/95 px-4 py-2 text-[13px] sm:block">
+          <b>Surgical Suite</b><span className="ml-2 text-[#6b7079]">{STAGE_NAME[s.stage] ?? s.stage}</span>
+        </div>
+        <div className="flex-1" />
+        {canStop && (s.paused
+          ? <button className="pill pointer-events-auto !bg-white/95 border border-[#e6e8eb]" onClick={s.resume}><Play size={16} aria-hidden /> Resume</button>
+          : <button className="pill pointer-events-auto !bg-white/95 border border-[#e6e8eb]" onClick={s.pause}><Pause size={16} aria-hidden /> Pause</button>)}
+        {canStop && <button className="pill pointer-events-auto !bg-white/95 border border-[#e6e8eb]" onClick={s.abort}><Square size={14} aria-hidden /> Stop</button>}
+        <button className="pointer-events-auto flex h-11 items-center gap-2 rounded-full bg-[#111] px-4 text-[13px] font-semibold text-white disabled:opacity-60" onClick={vr.enter} disabled={vr.state === 'checking' || vr.state === 'unsupported'} title={vr.reason}>
+          <Glasses size={18} aria-hidden /><span className="max-md:sr-only">{vr.state === 'presenting' ? 'Exit VR' : 'Enter VR'}</span>
+        </button>
+      </header>
+
+      {s.stage !== 'REPORT' && (
+        <section className="fixed bottom-4 left-4 z-30 w-[min(420px,calc(100vw-32px))] rounded-[22px] border border-[#e6e8eb] bg-white/[0.96] p-5 shadow-[0_18px_40px_-20px_rgba(16,18,22,0.35)]" aria-label="Current stage">
+          <p className="text-[12px] font-semibold text-[#ce1126]">{LABEL}</p>
+          <h1 className="mt-1 text-[20px] font-semibold tracking-[-0.01em] text-[#111]">{STAGE_NAME[s.stage] ?? s.stage}</h1>
+          <p className="mt-1.5 text-[14px] leading-relaxed text-[#3d4148]">{stageText(s.stage)}</p>
+          {s.stage === 'SCENARIO_SELECT' && (
+            <div className="mt-3 rounded-[16px] border border-[#e6e8eb] bg-[#f7f8f9] p-3 text-[13px]">
+              <p className="font-semibold">{sc.title}</p><p className="mt-1 text-[#5d626b]">{sc.summary}</p>
+              <p className="mt-1 text-[#5d626b]">Patient: {sc.patient.label}, {sc.patient.age} {sc.patient.sex}. {sc.patient.note}</p>
+              <p className="mt-1 text-[12px] text-[#6b7079]">Medical review: {sc.medicalReviewStatus}. Model source: {sc.sources.map((x) => x.publisher).join('; ')}.</p>
+            </div>
+          )}
+          {exam && (
+            <>
+              <ul className="mt-2 space-y-0.5 text-[13px] text-[#5d626b]">
+                <li><b className="text-[#111]">Drag</b> the heart to lift and turn it; let go to put it back.</li>
+                <li><b className="text-[#111]">Click</b> a part to name it. Keys: <kbd>Q</kbd>/<kbd>E</kbd>, <kbd>R</kbd>/<kbd>F</kbd> turn · <kbd>N</kbd> next structure · <kbd>M</kbd> check the monitor.</li>
+              </ul>
+              <p className="mt-2 text-[13px]" aria-live="polite">Picked up {held}× · {named} structure{named === 1 ? '' : 's'} named</p>
+            </>
+          )}
+          {s.lastBlocked && <p className="mt-2 text-[13px] text-[#b3261e]" role="alert">{s.lastBlocked}</p>}
+          {action && <button className="pill pill-primary mt-4 w-full justify-center" onClick={action.run} disabled={s.paused}>{action.label}</button>}
+        </section>
+      )}
+
+      {s.subtitle && s.stage !== 'REPORT' && (
+        <div className="pointer-events-none fixed bottom-6 left-1/2 z-30 w-[min(640px,calc(100vw-32px))] -translate-x-1/2 max-md:bottom-auto max-md:top-16" aria-live="polite" role="status">
+          <div className="rounded-[16px] bg-[#111]/[0.86] px-4 py-3 text-white md:ml-[220px]">
+            <p className="text-[12px] font-semibold text-[#ffb4ab]">{s.subtitle.name}{s.subtitle.tier === 0 ? ' · subtitles only' : ''}</p>
+            <p className="mt-0.5 text-[15px] leading-snug" data-testid="suite-subtitle">{s.subtitle.text}</p>
+          </div>
+        </div>
+      )}
+
+      {/* a text version of the monitor for screen readers, once a second */}
+      <p className="sr-only" aria-live="off" data-testid="suite-vitals">{s.vitals ? `Simulated vitals: heart rate ${s.vitals.hr}, blood pressure ${s.vitals.sbp} over ${s.vitals.dbp}, SpO2 ${s.vitals.spo2} percent, EtCO2 ${s.vitals.etco2}.` : 'No vitals yet.'}</p>
+
+      {s.stage === 'REPORT' && s.report && <ReportView r={s.report} saved={s.saved} onNew={() => useSuite.getState().resetAll()} onExit={onExit} />}
+    </>
+  );
+}
+
+export default function SuiteApp({ onExit }: { onExit: () => void }) {
+  const [gen, setGen] = useState(0); const restart = useCallback(() => setGen((g) => g + 1), []);
+  const stage = useSuite((s) => s.stage);
+  const trayGlow = useSuite((s) => s.highlight === 'tray');
+  useHints();
+  useEffect(() => {
+    if (useSuite.getState().stage !== 'ENTRY') useSuite.getState().resetAll();
+    const w = window as unknown as { __suite?: Record<string, unknown> }; w.__suite = Object.assign(w.__suite ?? {}, { useSuite, physio });
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null; if (t && /input|textarea|select/i.test(t.tagName)) return;
+      if (e.key.toLowerCase() === 'm') lookAtMonitor('keyboard');
+      if (e.key.toLowerCase() === 'p') { const s = useSuite.getState(); if (s.paused) s.resume(); else if (!['ENTRY', 'REPORT'].includes(s.stage)) s.pause(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('keydown', onKey); useSuite.getState().resetAll(); };
+  }, []);
+  const exit = () => { void xrStore.getState().session?.end(); onExit(); };
+  return (
+    <div className="fixed inset-0 bg-[#dfe4e8]">
+      <div className="absolute inset-0" role="region" aria-label="3D operating theatre">
+        <SceneBoundary onRestart={restart}>
+          <Canvas key={gen} camera={{ position: [0.02, 1.62, 0.55], fov: 60, near: 0.01, far: 30 }} dpr={[1, 2]}
+            gl={{ antialias: true, powerPreference: 'high-performance' }}
+            onCreated={({ gl }) => { gl.toneMapping = THREE.NeutralToneMapping; gl.toneMappingExposure = 1.0; }}>
+            <XR store={xrStore}>
+              <ContextGuard onRestart={restart} />
+              <IfInSessionMode deny={['immersive-vr', 'immersive-ar']}>
+                <OrbitControls makeDefault target={[TRAY.x + 0.12, 1.08, -0.6]} enableDamping minDistance={0.25} maxDistance={2.6} maxPolarAngle={Math.PI * 0.62} />
+              </IfInSessionMode>
+              <XRRig />
+              <ProbeHook />
+              <TheatreLights />
+              <Room trayGlow={trayGlow} />
+              <Monitor3D />
+              <ExamHeart active={stage === 'ANATOMY_EXAM'} />
+              <IfInSessionMode allow={['immersive-vr']}><XRStagePanel /></IfInSessionMode>
+            </XR>
+          </Canvas>
+        </SceneBoundary>
+      </div>
+      <Overlay onExit={exit} />
+    </div>
+  );
+}

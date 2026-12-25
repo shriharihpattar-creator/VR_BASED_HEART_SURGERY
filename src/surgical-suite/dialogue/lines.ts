@@ -1,0 +1,57 @@
+// Dialogue lines are data. Conditions are pure predicates over a small view of the session; effects come from a
+// whitelist. Text may use {hr}, {sbp}, {dbp}, {spo2} placeholders, filled from the live physiology snapshot.
+import type { Numerics, Speaker, Stage } from '../types';
+
+export type Priority = 'AMBIENT' | 'GUIDANCE' | 'CORRECTION' | 'SAFETY';
+export const RANK: Record<Priority, number> = { AMBIENT: 0, GUIDANCE: 1, CORRECTION: 2, SAFETY: 3 };
+
+export type Effect = { kind: 'highlight'; target: 'tray' | 'monitor' | 'heart' } | { kind: 'none' };
+
+export interface LineView { stage: Stage; vitals: Numerics | null; heldOnce: boolean; lookedAtMonitor: boolean }
+
+export interface Line {
+  id: string;
+  speaker: Speaker;
+  text: string;
+  /** pre-generated audio id (tier 1); none are generated in this build */
+  audioId: string;
+  priority: Priority;
+  /** seconds before the same line may play again */
+  cooldown: number;
+  conditions: (v: LineView) => boolean;
+  effects: Effect[];
+}
+
+export const SPEAKER_NAME: Record<Speaker, string> = { SURGEON: 'Surgeon', SCRUB_NURSE: 'Scrub nurse', ANAESTHETIST: 'Anaesthetist' };
+
+export const LINES: Line[] = [
+  { id: 'brief.welcome', speaker: 'SURGEON', priority: 'GUIDANCE', cooldown: 600, audioId: 'surgeon_brief_welcome',
+    text: "Welcome to the cardiac theatre. Today you're joining a supervised training simulation.",
+    conditions: (v) => v.stage === 'TEAM_BRIEFING', effects: [{ kind: 'none' }] },
+  { id: 'brief.monitor', speaker: 'ANAESTHETIST', priority: 'GUIDANCE', cooldown: 600, audioId: 'anaes_brief_monitor',
+    text: 'Before we start, check the monitor with me: rhythm, pressure and saturation.',
+    conditions: (v) => v.stage === 'TEAM_BRIEFING' || v.stage === 'SCENARIO_SELECT', effects: [{ kind: 'highlight', target: 'monitor' }] },
+  { id: 'exam.intro', speaker: 'SURGEON', priority: 'GUIDANCE', cooldown: 600, audioId: 'surgeon_exam_intro',
+    text: 'This is an anatomy examination. Pick up the heart from the tray and turn it to see the chambers and the great vessels.',
+    conditions: (v) => v.stage === 'ANATOMY_EXAM', effects: [{ kind: 'highlight', target: 'tray' }] },
+  { id: 'exam.hint.grab', speaker: 'SCRUB_NURSE', priority: 'GUIDANCE', cooldown: 45, audioId: 'nurse_exam_hint_grab',
+    text: 'The heart is on the examination tray in front of you. Take hold of it to lift it.',
+    conditions: (v) => v.stage === 'ANATOMY_EXAM' && !v.heldOnce, effects: [{ kind: 'highlight', target: 'heart' }] },
+  { id: 'exam.vitals', speaker: 'ANAESTHETIST', priority: 'GUIDANCE', cooldown: 120, audioId: 'anaes_exam_vitals',
+    text: 'Heart rate is {hr}, pressure {sbp} over {dbp}, saturation {spo2} percent. All steady on the monitor.',
+    conditions: (v) => v.vitals != null && v.vitals.hr != null && v.vitals.sbp != null && v.vitals.spo2 != null, effects: [{ kind: 'highlight', target: 'monitor' }] },
+  { id: 'exam.done', speaker: 'SURGEON', priority: 'GUIDANCE', cooldown: 600, audioId: 'surgeon_exam_done',
+    text: "Well done. Let's go through your report together.",
+    conditions: (v) => v.stage === 'COMPLETE', effects: [{ kind: 'none' }] },
+];
+
+export const lineById = (id: string) => LINES.find((l) => l.id === id) ?? null;
+
+/** Fill {hr} etc. from real values; returns null if a needed value is missing (the line is then not spoken). */
+export function renderText(text: string, v: Numerics | null): string | null {
+  let missing = false;
+  const out = text.replace(/\{(hr|sbp|dbp|spo2)\}/g, (_, k: 'hr' | 'sbp' | 'dbp' | 'spo2') => {
+    const x = v?.[k]; if (x == null) { missing = true; return ''; } return String(x);
+  });
+  return missing ? null : out;
+}
