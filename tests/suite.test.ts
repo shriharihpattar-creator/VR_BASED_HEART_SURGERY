@@ -252,3 +252,18 @@ describe('secret scan', () => {
     expect(run('export const ok = (a: number) => a + 1;').status).toBe(0);
   });
 });
+
+describe('security headers (dev and preview servers)', () => {
+  it('hashes only executable inline scripts and builds the documented policy', async () => {
+    const { inlineScriptHashes, csp, BASE_HEADERS } = await import('../tools/securityHeaders');
+    const { createHash } = await import('node:crypto');
+    const html = '<script>alert(1)</script><script type="application/ld+json">{"a":1}</script><script type="module" src="/x.js"></script>';
+    const h = inlineScriptHashes(html);
+    expect(h).toEqual([`'sha256-${createHash('sha256').update('alert(1)').digest('base64')}'`]);
+    const p = csp(h);
+    for (const d of ["default-src 'self'", "object-src 'none'", "frame-ancestors 'none'", "connect-src 'self' blob: data:", "base-uri 'self'", "'wasm-unsafe-eval'", h[0]]) expect(p).toContain(d);
+    expect(p).not.toContain("'unsafe-eval'");
+    expect(BASE_HEADERS['X-Content-Type-Options']).toBe('nosniff');
+    expect(BASE_HEADERS['Permissions-Policy']).toContain('xr-spatial-tracking=(self)');
+  });
+});

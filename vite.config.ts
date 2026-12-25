@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
+import { securityHeaders } from './tools/securityHeaders';
 
 // Relative base so the build works on GitHub Pages under /VR_BASED_HEART_SURGERY/ and anywhere else.
 // The service worker precaches the whole app (code, heart and body models, controller models) so it
@@ -10,7 +11,7 @@ export default defineConfig({
   base: './',
   resolve: { dedupe: ['three'] },
   plugins: [
-    react(), tailwindcss(),
+    react(), tailwindcss(), securityHeaders(),
     VitePWA({
       registerType: 'autoUpdate',
       injectRegister: false, // registered in src/main.tsx once the heart is on screen

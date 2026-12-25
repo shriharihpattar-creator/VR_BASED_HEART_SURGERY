@@ -8,6 +8,15 @@ import asyncio, json, sys
 from playwright.async_api import async_playwright
 BASE = 'http://localhost:4173/'
 res = {}
+async def wait_js(pg, expr, timeout=180000):
+    # polls with page.evaluate (not wait_for_function, which Playwright runs through new Function(): blocked by the CSP)
+    for _ in range(int(timeout / 250)):
+        try:
+            if await pg.evaluate(expr): return
+        except Exception: pass
+        await pg.wait_for_timeout(250)
+    raise TimeoutError(expr)
+
 def check(name, ok, detail=''):
     res[name] = bool(ok); print(('PASS' if ok else 'FAIL'), name, detail, flush=True)
 
@@ -19,8 +28,12 @@ async def desktop(b):
     pg = await b.new_page(viewport={'width': 1366, 'height': 820}); errs = []
     pg.on('pageerror', lambda e: errs.append('pageerror: ' + str(e)))
     pg.on('console', lambda m: errs.append('console: ' + m.text) if m.type == 'error' else None)
-    await pg.goto(BASE + '?seed=42#suite')
-    await pg.wait_for_function('!!(window.__suite && window.__suite.project && window.__suite.useSuite)', timeout=180000)
+    seen_csp = []
+    pg.on('console', lambda m: seen_csp.append(m.text) if 'Content Security Policy' in m.text or 'Refused to' in m.text else None)
+    resp = await pg.goto(BASE + '?seed=42#suite')
+    hdr = (resp.headers if resp else {})
+    check('security_headers', 'default-src' in hdr.get('content-security-policy', '') and hdr.get('x-content-type-options') == 'nosniff', hdr.get('content-security-policy', 'none')[:60])
+    await wait_js(pg, '!!(window.__suite && window.__suite.project && window.__suite.useSuite)', 180000)
     check('suite_route_lazy', await pg.evaluate("!window.__sim || !window.__sim.world.body"), '(simulator canvas not mounted)')
     await pg.get_by_role('button', name='Enter the theatre').first.click(); await pg.wait_for_timeout(1200)
     s = await pg.evaluate(STATE)
@@ -45,7 +58,7 @@ async def desktop(b):
     check('drag_grab_rotate_release', all(t in s['events'] for t in ('exam.grab', 'exam.rotate', 'exam.release')))
     check('monitor_check_logged', 'monitor.look' in s['events'])
     await pg.get_by_role('button', name='Finish the examination').first.click()
-    await pg.wait_for_function("window.__suite.useSuite.getState().saved !== null", timeout=30000)
+    await wait_js(pg, "window.__suite.useSuite.getState().saved !== null", 30000)
     s = await pg.evaluate(STATE)
     r = s['report'] or {}
     check('report_from_recording', s['stage'] == 'REPORT' and r.get('completion') == 'complete' and r['inter']['grabs'] >= 1 and r['strips'] >= 2 and r['numerics'] >= 3, json.dumps(r))
@@ -55,20 +68,23 @@ async def desktop(b):
     check('report_visible', await pg.get_by_role('dialog', name='Session report').count() == 1)
     check('no_console_errors', not errs, str(errs[:3]))
     await pg.get_by_role('button', name='Back to the simulator').first.click()
-    await pg.wait_for_function('window.__sim && window.__sim.world.body', timeout=180000)
+    await wait_js(pg, 'window.__sim && window.__sim.world.body', 180000)
     check('back_to_simulator', await pg.evaluate("location.hash !== '#suite'"))
+    await pg.wait_for_timeout(3000)
+    check('csp_clean_suite_and_simulator', not seen_csp, str(seen_csp[:2]))
     await pg.close()
 
 async def xr(b):
     pg = await b.new_page(viewport={'width': 1100, 'height': 700}); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
     await pg.goto(BASE + '?emulate&seed=7#suite')
-    await pg.wait_for_function('!!(window.__suite && window.__suite.useSuite && window.__iwer)', timeout=180000)
+    await wait_js(pg, '!!(window.__suite && window.__suite.useSuite && window.__iwer)', 180000)
     await pg.get_by_role('button', name='Enter the theatre').first.click(); await pg.wait_for_timeout(800)
     await pg.get_by_role('button', name='Continue').first.click(); await pg.wait_for_timeout(500)
     await pg.get_by_role('button', name='Start the examination').first.click(); await pg.wait_for_timeout(2500)
     await pg.get_by_role('button', name='Enter VR').first.click()
-    await pg.wait_for_function('window.__suite && window.__iwer && window.__iwer.controllers && window.__iwer.controllers.right', timeout=60000)
+    await wait_js(pg, '!!(window.__suite && window.__iwer && window.__iwer.controllers && window.__iwer.controllers.right)', 60000)
     await pg.wait_for_timeout(2500)
     # the XR origin stands at z = 0.45: the heart (world 0, 1.06, -0.22) is at (0, 1.06, -0.67) in the session's space
     await pg.evaluate("(() => { const c = window.__iwer.controllers.right; c.position.set(0, 1.06, -0.67); })()"); await pg.wait_for_timeout(600)
@@ -79,7 +95,7 @@ async def xr(b):
     ev2 = await pg.evaluate('window.__suite.useSuite.getState().events.filter(e => e.type.startsWith("exam.")).map(e => e.type + ":" + (e.payload.hand || ""))')
     check('xr_grab', 'exam.grab:right' in ev1, str(ev1))
     check('xr_release_returns_to_tray', 'exam.release:right' in ev2, str(ev2))
-    check('xr_no_page_errors', not errs, str(errs[:3]))
+    check('xr_no_errors_or_csp_violations', not errs, str(errs[:3]))
     await pg.close()
 
 async def main():
