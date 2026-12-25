@@ -306,29 +306,38 @@ function Slide({ from, delay, children }: { from: 'left' | 'right' | 'up'; delay
   );
 }
 
+/** Mounts the panels a few frames apart after the simulator opens, so no single frame does all the work
+ *  (measured on a laptop GPU: one 76 ms frame at the click before, as everything mounted at once). */
+function useStaged(times: number[]) {
+  const [n, setN] = useState(0);
+  useEffect(() => { const ids = times.map((t, i) => window.setTimeout(() => setN((v) => Math.max(v, i + 1)), t)); return () => ids.forEach(clearTimeout); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return n;
+}
+
 export function SimScreen() {
   const space = useApp((s) => s.space); const pick = useApp((s) => s.pick);
   const inProc = useApp((s) => !!s.proc && s.cs?.stage === 'proc');
+  const stage = useStaged([40, 110, 180, 250]);
   return (
     <motion.div className="pointer-events-none absolute inset-0 z-10" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.3, ease: [0.4, 0, 1, 1] } }} transition={{ duration: 0.45, delay: 0.15, ease: [0, 0, 0.5, 1] }}>
       {/* the panels arrive one after another as the heart settles: left, top, right, then the controls */}
-      {space === 'body' && !inProc && <><HeartHotspot /><Slide from="up" delay={0.5}><LayerPills /></Slide></>}
-      <Slide from="left" delay={0.42}>{inProc ? <ProcRail /> : space === 'body' ? <BodyRail /> : <Rail />}</Slide>
+      {stage >= 4 && space === 'body' && !inProc && <><HeartHotspot /><Slide from="up" delay={0.25}><LayerPills /></Slide></>}
+      {stage >= 1 && <Slide from="left" delay={0.38}>{inProc ? <ProcRail /> : space === 'body' ? <BodyRail /> : <Rail />}</Slide>}
       <ToolTray />
       <ImagingCards />
       <StrokeBanner />
       <NewCaseSheet />
       <Debrief />
       <CoachPanel />
-      <Slide from="right" delay={0.55}>
+      {stage >= 2 && <Slide from="right" delay={0.44}>
         <div className="pointer-events-none absolute right-4 top-16 z-20 flex w-[320px] flex-col gap-4">
           {pick ? <PartCard /> : <InfoCard />}
           {space === 'body' && !inProc && <VitalsCard />}
         </div>
         {/* the bedside monitor belongs to the heart view; it stays mounted (VR shows its canvas) */}
         <div className={`pointer-events-auto absolute bottom-24 right-4 z-20 w-[320px] ${space === 'body' && !inProc ? 'hidden' : ''}`}><Monitor /></div>
-      </Slide>
-      {!inProc && <Slide from="up" delay={0.68}><PlaybackBar /></Slide>}
+      </Slide>}
+      {stage >= 3 && !inProc && <Slide from="up" delay={0.5}><PlaybackBar /></Slide>}
     </motion.div>
   );
 }
