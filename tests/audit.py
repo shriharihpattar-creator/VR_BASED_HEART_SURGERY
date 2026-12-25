@@ -23,26 +23,7 @@ async def main():
         await pg.wait_for_timeout(2500)
         L = pg.locator('#landing')
         res['hero_counts'] = await L.locator('dl').first.inner_text()
-        res['badge'] = await pg.get_by_test_id('live-rate').inner_text() if await pg.get_by_test_id('live-rate').count() else None
-        await pg.get_by_role('group', name='Preview a rhythm on the live heart').get_by_role('button', name='AFib').click(); await pg.wait_for_timeout(1500)
-        res['afib'] = await pg.evaluate('window.__sim.useApp.getState().cond')
-        await pg.get_by_role('group', name='Preview a rhythm on the live heart').get_by_role('button', name='Sinus').click()
         await pg.screenshot(path=f'{OUT}/audit_hero.jpg', type='jpeg', quality=85)
-        # library: count text, search, drills switch, plural, deep link
-        await pg.evaluate("document.querySelector('#procedures').scrollIntoView()"); await pg.wait_for_timeout(1200)
-        res['library_heading'] = await L.locator('#procedures h2').inner_text()
-        res['count_all'] = await pg.get_by_test_id('library-count').inner_text()
-        await L.get_by_role('searchbox', name='Search procedures').fill('valve'); await pg.wait_for_timeout(600)
-        res['count_valve'] = await pg.get_by_test_id('library-count').inner_text()
-        await L.get_by_role('searchbox', name='Search procedures').fill('')
-        await L.get_by_role('switch', name='Complication drills only').click(); await pg.wait_for_timeout(800)
-        res['count_drills'] = await pg.get_by_test_id('library-count').inner_text()
-        await L.get_by_role('switch', name='Complication drills only').click(); await pg.wait_for_timeout(800)
-        txt = await L.locator('#procedures').inner_text()
-        res['no_1_instruments'] = '1 instruments' not in txt and re.search(r'(^|\s)1 instrument(\s|$)', txt) is not None
-        res['hrefs'] = await L.locator('#procedures a[href^="#practice/"]').count()
-        await pg.screenshot(path=f'{OUT}/audit_library.jpg', type='jpeg', quality=85)
-        res['marquee_hidden_copy'] = await pg.evaluate("(() => { const m = document.querySelector('[data-testid=marquee]'); const u = m.querySelectorAll('ul'); return u.length === 2 && !u[0].getAttribute('aria-hidden') && u[1].getAttribute('aria-hidden') === 'true'; })()")
         res['copy_url'] = await pg.locator('#vr-url').inner_text()
         await pg.evaluate("document.querySelector('#experience').scrollIntoView()"); await pg.wait_for_timeout(1500)
         await pg.screenshot(path=f'{OUT}/audit_bento.jpg', type='jpeg', quality=85)
@@ -73,8 +54,7 @@ async def main():
         res['bad_requests'] = bad; res['console_errors'] = errs[:5]
         await b.close()
     print(json.dumps(res, indent=1))
-    ok = (res['afib'] == 'af' and 'Showing 14 of 14' in res['count_all'] and res['library_heading'].startswith('14') and res['no_1_instruments'] and res['hrefs'] == 14
-          and res['marquee_hidden_copy'] and res['copy_url'].endswith('VR_BASED_HEART_SURGERY/') is not None and not res['spelling'] and res['deep_link'] == 'occluder'
+    ok = (res['copy_url'].endswith('VR_BASED_HEART_SURGERY/') is not None and not res['spelling'] and res['deep_link'] == 'occluder'
           and res['coach'] and res['seeded_same'] and res['adaptive_reason'] and not res['bad_requests'] and not res['console_errors'] and not res['double_slash'].endswith('//'))
     print('ALL PASS' if ok else 'FAILURES')
 

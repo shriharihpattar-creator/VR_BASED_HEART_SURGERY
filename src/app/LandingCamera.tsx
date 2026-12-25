@@ -63,7 +63,7 @@ export function CameraFraming() {
       // the heart is the page's main object: under the words in the first two screens, then beside each section
       const sec = st.landingSection, side = sec === 'simulation' ? 'right' : SECTION_HEART[sec]?.side ?? 'center';
       tx = side === 'right' ? -0.23 * w : side === 'left' ? 0.23 * w : 0;
-      ty = sec === 'top' ? -0.255 * h : sec === 'about' ? -0.25 * h : sec === 'launch' ? 0.17 * h : 0.02 * h;
+      ty = sec === 'top' ? -0.285 * h : sec === 'about' ? -0.25 * h : sec === 'launch' ? 0.17 * h : 0.02 * h;
     }
     else { tx = 40; ty = st.proc && st.cs?.stage === 'proc' ? 0.06 * h : 0; }
     if (!cur.on) { cur.x = tx; cur.y = ty; }
