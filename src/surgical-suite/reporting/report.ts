@@ -35,8 +35,8 @@ function summary(xs: Numerics[], k: keyof Omit<Numerics, 'rhythm' | 't'>): Vital
 
 /** Instrument actions in the surgical-skills task (incision, hold the edge, three stitches, cut). */
 export const SKILL_ACTIONS = 6;
-/** Actions in the heart operation (open the tank, open the heart, three stitches, the ring, cut). */
-export const HEART_ACTIONS = 7;
+/** Actions in the heart operation (open the chest and the heart, three stitches, the ring, cut). */
+export const HEART_ACTIONS = 6;
 const fmt = (s: number) => `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
 
 export function buildReport(o: { id: string; createdAt: string; seed: number; scenario: Scenario; events: SuiteEvent[]; recording: Recording; endedAt: number }): SuiteReport {

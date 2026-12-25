@@ -25,7 +25,7 @@ export const EMISSIVE = new Set(['canopy', 'lampFace']);
 export const ROOM = { w: 7, d: 7, h: 3 };
 export const TRAY = { x: 0, y: 0.985, z: -0.22 };
 export const DOOR = { x0: -2.4, x1: -0.8, z: 3.5, h: 2.1 };
-export const SPAWN = { scrub: [-2.7, 0, 5.4], theatre: [0, 0, 0.45] };
+export const SPAWN = { scrub: [-2.7, 0, 5.4], theatre: [-0.38, 0, -0.08] };
 
 /** Area lights used by the bake (centre, size, downward-facing, relative radiance). */
 export const AREA_LIGHTS = [
@@ -139,19 +139,34 @@ function shell(b) {
 }
 
 // ───────────────────────────── theatre equipment ─────────────────────────────
-/** No patient and no operating table: in their place a round hologram projector (the heart hologram floats above it,
- *  with the team around it). FIELD is the projector's emitter, centre and top. */
-export const FIELD = { x: -0.03, y: 0.92, z: -0.95 };
-export const PROJECTOR_TOP = FIELD.y;
+/** The patient lies supine on the table, head towards -x. FIELD is the chest field over the heart (world). */
+export const FIELD = { x: -0.615, y: 1.115, z: -0.922 };
 function table(b) {
-  const { x, z } = FIELD, top = PROJECTOR_TOP;
-  b.cyl('graphite', 0.5, 0.54, 0.05, [x, 0.025, z], [0, 0, 0], 56);                    // floor plinth
-  b.cyl('steelDark', 0.46, 0.46, 0.012, [x, 0.056, z], [0, 0, 0], 56);                 // plinth trim
-  b.cyl('offWhite', 0.15, 0.24, top - 0.16, [x, 0.05 + (top - 0.16) / 2, z], [0, 0, 0], 40);   // column
-  b.cyl('steelDark', 0.4, 0.3, 0.1, [x, top - 0.06, z], [0, 0, 0], 56);                // projector head
-  b.cyl('steel', 0.405, 0.405, 0.012, [x, top - 0.006, z], [0, 0, 0], 56);             // rim
-  b.cyl('black', 0.36, 0.36, 0.006, [x, top + 0.002, z], [0, 0, 0], 56);               // emitter glass
-  b.collide(x - 0.5, z - 0.5, x + 0.5, z + 0.5);
+  const z = -0.9;
+  b.rbox('graphite', [0.7, 0.08, 1.0], 0.03, [0, 0.04, z]);                       // floor base
+  b.rbox('offWhite', [0.32, 0.62, 0.42], 0.04, [0, 0.39, z]);                       // column shroud
+  b.rbox('steelDark', [0.26, 0.12, 0.34], 0.02, [0, 0.76, z]);                       // tilt head
+  const segs = [[-0.86, 0.36], [-0.45, 0.5], [0.08, 0.5], [0.62, 0.62]];             // head, back, seat, legs sections (x centre, length)
+  for (const [x, l] of segs) {
+    b.rbox('steelDark', [l - 0.02, 0.05, 0.5], 0.01, [x, 0.855, z]);
+    b.rbox('gelPad', [l - 0.03, 0.07, 0.5], 0.03, [x, 0.915, z]);
+  }
+  for (const s of [-1, 1]) b.box('steel', [1.95, 0.03, 0.012], [-0.03, 0.85, z + s * 0.265]);  // side rails
+  // drape over the patient area
+  b.plane('drape', 2.06, 0.62, [0, 0.957, z], [-Math.PI / 2, 0, 0], 8, 3);
+  for (const s of [-1, 1]) b.plane('drape', 2.06, 0.34, [0, 0.79, z + s * 0.31], [0, s > 0 ? 0 : Math.PI, 0], 8, 2);
+  // anaesthesia screen (drape bar) at the patient's neck: it separates the head from the sterile field
+  const sx = -0.88;
+  b.rod('steel', [sx, 0.95, z - 0.3], [sx, 1.5, z - 0.3], 0.012);
+  b.rod('steel', [sx, 0.95, z + 0.3], [sx, 1.5, z + 0.3], 0.012);
+  b.rod('steel', [sx, 1.5, z - 0.3], [sx, 1.5, z + 0.3], 0.012);
+  b.plane('drape', 0.62, 0.46, [sx + 0.01, 1.27, z], [0, Math.PI / 2, 0], 2, 2);
+  // sterile drapes over the patient, from the table up: lower body and legs, and both arms (tucked at the sides);
+  // the chest field stays uncovered
+  b.rbox('drape', [1.42, 0.3, 0.66], 0.1, [0.32, 1.09, z]);                           // abdomen, hips and legs
+  for (const s of [-1, 1]) b.rbox('drape', [0.84, 0.26, 0.22], 0.08, [-0.42, 1.07, z + s * 0.25]);  // arms
+  b.rbox('drape', [0.16, 0.22, 0.66], 0.06, [-0.95, 1.06, z]);                        // shoulders and neck, at the screen
+  b.collide(-1.15, z - 0.35, 1.0, z + 0.35);
 }
 
 function mayoStand(b) {
@@ -171,7 +186,7 @@ function surgicalLights(b) {
   const axis = [0, 3.0, -0.9];
   b.cyl('white', 0.16, 0.16, 0.06, [axis[0], 2.97, axis[2]]);
   b.cyl('white', 0.05, 0.05, 0.42, [axis[0], 2.75, axis[2]]);
-  const heads = [[-0.42, 2.05, -0.72, 0.25], [0.45, 2.12, -0.42, -0.3]];
+  const heads = [[-0.85, 2.02, -0.62, 0.25], [-0.25, 2.1, -1.2, -0.3]];               // over the chest field
   heads.forEach(([x, y, z, tilt], i) => {
     const elbow = [axis[0] + (x - axis[0]) * 0.55 + (i ? 0.1 : -0.1), 2.48, axis[2] + (z - axis[2]) * 0.55];
     b.rod('white', [axis[0], 2.56 - i * 0.06, axis[2]], elbow, 0.03);

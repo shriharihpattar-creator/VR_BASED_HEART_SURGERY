@@ -14,13 +14,13 @@ import { SPEAKER_NAME } from '../dialogue/lines';
 
 export interface Member { role: Speaker; file: string; pos: [number, number, number]; yaw: number; scrubbed: boolean }
 export const TEAM: Member[] = [
-  { role: 'SURGEON', file: 'surgeon.glb', pos: [-0.3, 0, -1.62], yaw: 0.25, scrubbed: true },            // across the table
-  { role: 'SCRUB_NURSE', file: 'scrubnurse.glb', pos: [1.0, 0, -1.2], yaw: -0.55, scrubbed: true },        // by the back table
+  { role: 'SURGEON', file: 'surgeon.glb', pos: [-0.6, 0, -1.52], yaw: 0, scrubbed: true },               // across the table, at the chest
+  { role: 'SCRUB_NURSE', file: 'scrubnurse.glb', pos: [0.82, 0, -0.32], yaw: -2.0, scrubbed: true },      // by the instrument trolley
   { role: 'ANAESTHETIST', file: 'anaesthetist.glb', pos: [-1.2, 0, -0.25], yaw: 1.2, scrubbed: false },    // at the head end
 ];
 const LOOK = {
-  hologram: new THREE.Vector3(-0.03, 1.42, -0.95), field: new THREE.Vector3(-0.03, 1.1, -0.95), tray: new THREE.Vector3(0, 1.0, -0.22),
-  backTable: new THREE.Vector3(1.4, 0.95, -0.9), monitor: new THREE.Vector3(-1.05, 1.78, -1.32), head: new THREE.Vector3(-0.03, 1.6, -0.95),
+  hologram: new THREE.Vector3(-0.615, 1.15, -0.92), field: new THREE.Vector3(-0.6, 1.19, -0.92), tray: new THREE.Vector3(0, 1.0, -0.22),
+  backTable: new THREE.Vector3(1.4, 0.95, -1.7), monitor: new THREE.Vector3(-1.05, 1.78, -1.32), head: new THREE.Vector3(-0.95, 1.1, -0.9),
 };
 /** Where each team member looks while not speaking: a slow cycle through the places of their job. */
 function idleLook(role: Member['role'], t: number): THREE.Vector3 {
@@ -124,7 +124,7 @@ function Person({ m, rig, seed }: { m: Member; rig: Rig; seed: number }) {
       head.updateWorldMatrix(true, false);
       const hp = head.getWorldPosition(new THREE.Vector3());
       // speaking: towards the learner; otherwise at their own work (the surgeon at the heart above the field, the scrub
-      // nurse at the instruments, the anaesthetist between the monitor and the hologram)
+      // nurse at the instruments, the anaesthetist between the monitor and the patient's head)
       const target = s > 0.2 ? camera.getWorldPosition(new THREE.Vector3()) : idleLook(m.role, t);
       const toT = target.sub(hp);
       const yawWorld = Math.atan2(toT.x, toT.z) - m.yaw;

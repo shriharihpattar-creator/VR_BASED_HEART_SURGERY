@@ -26,7 +26,7 @@ export const SPEAKER_NAME: Record<Speaker, string> = { SURGEON: 'Surgeon', SCRUB
 
 export const LINES: Line[] = [
   { id: 'brief.welcome', speaker: 'SURGEON', priority: 'GUIDANCE', cooldown: 600, audioId: 'surgeon_brief_welcome',
-    text: "Welcome to the heart lab. Today you're joining a supervised training simulation.",
+    text: "Welcome to the cardiac operating theatre. Today you're joining a supervised training simulation.",
     conditions: (v) => v.stage === 'TEAM_BRIEFING', effects: [{ kind: 'none' }] },
   { id: 'brief.monitor', speaker: 'ANAESTHETIST', priority: 'GUIDANCE', cooldown: 600, audioId: 'anaes_brief_monitor',
     text: 'Before we start, check the monitor with me: rhythm, pressure and saturation.',
@@ -45,9 +45,6 @@ export const LINES: Line[] = [
     conditions: (v) => v.stage === 'SKILLS', effects: [{ kind: 'highlight', target: 'tray' }] },
   { id: 'skills.done', speaker: 'SURGEON', priority: 'GUIDANCE', cooldown: 600, audioId: 'surgeon_skills_done',
     text: 'Neat work: one incision, three stitches, and the ends cut. Finish when you are ready.',
-    conditions: (v) => v.stage === 'SKILLS', effects: [{ kind: 'none' }] },
-  { id: 'heart.tank', speaker: 'SCRUB_NURSE', priority: 'GUIDANCE', cooldown: 600, audioId: 'nurse_heart_tank',
-    text: 'Draining the tank and lowering the glass. The heart is ready for you; take the retractor.',
     conditions: (v) => v.stage === 'SKILLS', effects: [{ kind: 'none' }] },
   { id: 'heart.done', speaker: 'SURGEON', priority: 'GUIDANCE', cooldown: 600, audioId: 'surgeon_heart_done',
     text: 'Good. The ring is seated on three stitches around the mitral valve. That is the end of this practice repair.',

@@ -18,9 +18,8 @@ import { rowFor } from './procedures/realismMatrix';
 import type { Variant } from './environment/theatre';
 import { Monitor3D, lookAtMonitor } from './monitoring/Monitor3D';
 import { ExamHeart } from './anatomy/ExamHeart';
-import { HeartHologram } from './anatomy/HeartHologram';
-import { Instruments, useSkills, stepsFor, skillsDone, INSTRUMENT_NAME, examHeart, openTank } from './procedures/Instruments';
-import { LabProps, LAB_COLLIDERS } from './environment/LabProps';
+import { Instruments, useSkills, stepsFor, skillsDone, INSTRUMENT_NAME, examHeart } from './procedures/Instruments';
+import { Patient } from './anatomy/Patient';
 import { ReportView } from './reporting/ReportView';
 import { physio, useSuite } from './app/store';
 import { SCENARIOS } from './scenarios';
@@ -36,7 +35,7 @@ function variantFor(kind: ReturnType<typeof rowFor>['kind']): Variant {
 function toneMapping() { return params().get('tm') === 'agx' ? THREE.AgXToneMapping : THREE.NeutralToneMapping; }
 
 const STAGE_NAME: Partial<Record<Stage, string>> = {
-  ENTRY: 'Heart lab', TEAM_BRIEFING: 'Team briefing', SCENARIO_SELECT: 'Choose a scenario', ANATOMY_EXAM: 'Anatomy examination', SKILLS: 'Surgical instruments',
+  ENTRY: 'Cardiac theatre', TEAM_BRIEFING: 'Team briefing', SCENARIO_SELECT: 'Choose a scenario', ANATOMY_EXAM: 'Anatomy examination', SKILLS: 'Surgical instruments',
   COMPLETE: 'Complete', ABORTED: 'Stopped', REPORT: 'Report',
 };
 
@@ -62,7 +61,7 @@ function XRStagePanel() {
   const action = stageAction(s.stage);
   const alt = stageAlt(s.stage);
   return (
-    <group position={s.stage === 'ENTRY' ? [-1.9, 1.35, 4.55] : [-0.62, 1.3, -0.15]} rotation-y={s.stage === 'ENTRY' ? -0.35 : 0.6}>
+    <group position={s.stage === 'ENTRY' ? [-1.9, 1.35, 4.55] : [0.35, 1.45, -0.5]} rotation-y={s.stage === 'ENTRY' ? -0.35 : -1.05}>
       <Panel3D w={0.5} h={0.3} eyebrow="Educational simulation" title={STAGE_NAME[s.stage] ?? s.stage} body={stageText(s.stage)}>
         {action && <Button3D label={action.label} primary w={alt ? 0.22 : 0.24} position={[alt ? -0.12 : 0, -0.11, 0.004]} onPress={action.run} name="xr-stage-action" />}
         {alt && <Button3D label={alt.label} w={0.22} position={[0.12, -0.11, 0.004]} onPress={alt.run} name="xr-stage-alt" />}
@@ -74,10 +73,10 @@ function XRStagePanel() {
 
 function stageText(st: Stage): string {
   switch (st) {
-    case 'ENTRY': return 'You are in the scrub area outside the Heart Lab. Walk in to join a supervised training simulation; the team speaks, and subtitles are always on.';
+    case 'ENTRY': return 'You are in the scrub area outside the cardiac theatre. Walk in to join a supervised training simulation; the team speaks, and subtitles are always on.';
     case 'TEAM_BRIEFING': return 'Listen to the team. The anaesthetist will ask you to check the monitor.';
-    case 'SCENARIO_SELECT': return 'Today in the heart lab: an educational heart model kept beating in a perfusion tank, with a simulated patient on the monitor. Examine it, practise with the instruments, or open the tank and operate.';
-    case 'ANATOMY_EXAM': return 'Pick up the heart, turn it, and name the chambers and great vessels. It beats with the patient on the monitor.';
+    case 'SCENARIO_SELECT': return 'Today: a simulated patient on the operating table, with the monitor connected. Examine the heart in the open chest, practise with the instruments, or do the guided heart operation (educational, not medically reviewed).';
+    case 'ANATOMY_EXAM': return 'The chest is open. Lift the heart out to examine it, turn it, and name the chambers and great vessels; let go and it returns to its place. It beats with the patient on the monitor.';
     case 'SKILLS': { const k = useSkills.getState(); const S = stepsFor(k.mode); return skillsDone(k) ? (k.mode === 'heart' ? 'Heart operation done. Finish to see your report, or go back to the practice pad.' : 'All steps done on the practice pad. Next: the heart operation, or Finish.') : `${k.mode === 'heart' ? 'Heart operation' : 'Practice pad'}, step ${k.step + 1} of ${S.length}: ${S[k.step].text}`; }
     default: return '';
   }
@@ -150,7 +149,7 @@ function Overlay({ onExit }: { onExit: () => void }) {
       </header>
 
       {s.stage !== 'REPORT' && (
-        <section className="fixed bottom-4 left-4 z-30 w-[min(420px,calc(100vw-32px))] rounded-[22px] border border-[#e6e8eb] bg-white/[0.96] p-5 shadow-[0_18px_40px_-20px_rgba(16,18,22,0.35)]" aria-label="Current stage">
+        <section className="fixed bottom-4 left-4 z-30 w-[min(340px,calc(100vw-32px))] rounded-[20px] border border-[#e6e8eb] bg-white/[0.96] p-4 shadow-[0_18px_40px_-20px_rgba(16,18,22,0.35)]" aria-label="Current stage">
           <p className="text-[12px] font-semibold text-[#ce1126]">{LABEL}</p>
           <h1 className="mt-1 text-[20px] font-semibold tracking-[-0.01em] text-[#111]">{STAGE_NAME[s.stage] ?? s.stage}</h1>
           <p className="mt-1.5 text-[14px] leading-relaxed text-[#3d4148]">{stageText(s.stage)}</p>
@@ -172,16 +171,12 @@ function Overlay({ onExit }: { onExit: () => void }) {
           )}
           {s.stage === 'SKILLS' && (
             <>
-              <ul className="mt-2 space-y-0.5 text-[13px] text-[#5d626b]">
-                <li><b className="text-[#111]">Press and drag</b> an instrument: its tip follows the pointer on the pad. Let go to put it back.</li>
-                <li>In VR: <b className="text-[#111]">grip</b> (or point and pull the trigger) to hold it, touch the pad with the tip.</li>
-              </ul>
+              <p className="mt-1.5 text-[12px] text-[#5d626b]"><b className="text-[#111]">Drag</b> an instrument (VR: <b className="text-[#111]">grip</b>); touch the target with its tip.</p>
               <ol className="mt-2 grid grid-cols-5 gap-1" aria-label="Steps">
                 {stepsFor(k.mode).map((st, i) => <li key={st.text} title={st.text} className={`h-1.5 rounded-full ${i < k.step ? 'bg-[#111]' : i === k.step ? 'bg-[#ce1126]' : 'bg-[#e6e8eb]'}`} />)}
               </ol>
               <p className="mt-2 text-[13px]" aria-live="polite">{k.mode === 'pad' ? `Incision ${Math.round(k.cut / 20 * 100)}% · ` : `Heart ${k.step >= 2 ? 'open' : 'closed'} · `}stitches {k.stitches} of 3{k.held ? ` · holding the ${INSTRUMENT_NAME[k.held]}` : ''}</p>
               {k.hint && <p className="mt-1 text-[13px] text-[#b3261e]" role="alert">{k.hint}</p>}
-              {stepsFor(k.mode)[k.step]?.act === 'tank' && <button className="pill pill-primary mt-3 w-full justify-center !bg-[#1f8f4e]" onClick={() => openTank('mouse')}>Open the tank</button>}
             </>
           )}
           {s.lastBlocked && <p className="mt-2 text-[13px] text-[#b3261e]" role="alert">{s.lastBlocked}</p>}
@@ -212,13 +207,14 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
   const stage = useSuite((s) => s.stage);
   const trayGlow = useSuite((s) => s.highlight === 'tray');
   const skillMode = useSkills((k) => k.mode);
+  const skillStep = useSkills((k) => k.step);
   const sessionId = useSuite((s) => s.sessionId);
   const kind = useSuite((s) => s.scenario?.kind ?? 'exam');
   const variant = variantFor(kind);
   useHints();
   useEffect(() => {
     if (useSuite.getState().stage !== 'ENTRY') useSuite.getState().resetAll();
-    const w = window as unknown as { __suite?: Record<string, unknown> }; w.__suite = Object.assign(w.__suite ?? {}, { useSuite, physio,
+    const w = window as unknown as { __suite?: Record<string, unknown> }; w.__suite = Object.assign(w.__suite ?? {}, { useSuite, physio, useSkills,
       // test hook: a point in the heart's local metres → world (null unless the heart operation is on)
       heartPoint: (x: number, y: number, z: number) => { const r = examHeart.root; if (!r) return null; r.updateMatrixWorld(); return new THREE.Vector3(x, y, z).applyMatrix4(r.matrixWorld).toArray(); } });
     const onKey = (e: KeyboardEvent) => {
@@ -246,13 +242,12 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
               <XRNav key={`xr-${sessionId}`} start="scrub" />
               <ProbeHook />
               <Theatre variant={variant} doorOpen={nav.doorOpen} trayGlow={trayGlow}
-                onColliders={(c) => { nav.colliders = [...c, ...TEAM_COLLIDERS, ...LAB_COLLIDERS]; }} onFloorDoubleClick={(p) => stepTo(p)} />
+                onColliders={(c) => { nav.colliders = [...c, ...TEAM_COLLIDERS]; }} onFloorDoubleClick={(p) => stepTo(p)} />
               <Team />
               <Monitor3D />
               <ExamHeart active={stage === 'ANATOMY_EXAM'} op={stage === 'SKILLS' && skillMode === 'heart'} />
               <Instruments active={stage === 'SKILLS'} />
-              <HeartHologram visible />
-              <LabProps />
+              <Patient chestOpen={stage === 'ANATOMY_EXAM' || (stage === 'SKILLS' && skillMode === 'heart' && skillStep >= 2)} />
               <IfInSessionMode allow={['immersive-vr']}><XRStagePanel /></IfInSessionMode>
             </XR>
           </Canvas>

@@ -135,7 +135,7 @@ export function Theatre({ variant, doorOpen, onColliders, onFloorDoubleClick, tr
       <SlidingDoor open={doorOpen} />
       <Clock />
       <Sign text="Scrub area" position={[-3.44, 2.05, 4.15]} rotation={[0, Math.PI / 2, 0]} />
-      <Sign text="Heart Lab" position={[-0.2, 2.25, 3.52]} rotation={[0, 0, 0]} />
+      <Sign text="Theatre 1" position={[-0.2, 2.25, 3.52]} rotation={[0, 0, 0]} />
       <TheatreLights />
       <TrayRing glow={!!trayGlow} />
     </group>

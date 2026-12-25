@@ -12,19 +12,18 @@ import * as THREE from 'three';
 import { loadHeart } from '../../heart/HeartSim';
 import type { HeartData } from '../../heart/types';
 import { physio, useSuite } from '../app/store';
-import { FIELD } from '../environment/theatre';
+import { HEART_WORLD, PATIENT_Q } from './Patient';
 import { handOf, pulse } from '../../vr/haptics';
 import type { Hand } from '../types';
 import { examHeart } from '../procedures/Instruments';
 
-const OP_Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.7, 0, 0));
 const OP_PLANE = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0.12);
 
 const UNIT_M = 0.125;                   // heart_data unit_mm 0.008 → 1 unit = 125 mm
-/** The one heart floats above the stand (where the operating table was), 2.5× life size. */
-export const HEART_K = 2.5;
-const REST = new THREE.Vector3(FIELD.x, 1.38, FIELD.z);
-const LIFT = new THREE.Vector3(0, 0.12, 0.08);
+/** Life size, in its anatomical place in the patient's chest (REST is set once the mesh is loaded). */
+export const HEART_K = 1;
+const REST = HEART_WORLD.clone();
+const LIFT = new THREE.Vector3(0, 0.22, 0.14);       // lifted out of the chest towards the learner for examination
 const QUEST = typeof navigator !== 'undefined' && /OculusBrowser|Quest/i.test(navigator.userAgent);
 
 /** Region colours (aAttr.x): 0–1 ventricles, 2–3 atria, 4–8 great vessels. */
@@ -88,6 +87,9 @@ export function ExamHeart({ active, op = false }: { active: boolean; op?: boolea
       const sum = Array.from({ length: 9 }, () => new THREE.Vector3()), n = new Array(9).fill(0);
       for (let i = 0; i < P.count; i++) { const r = A.getX(i); if (r < 9) { sum[r].x += P.getX(i); sum[r].y += P.getY(i); sum[r].z += P.getZ(i); n[r]++; } }
       const centers = sum.map((v, i) => (n[i] ? v.multiplyScalar(1 / n[i]) : v));
+      // place the mesh's centre on the heart's anatomical position in the body
+      const c = g.boundingSphere!.center.clone().multiplyScalar(UNIT_M * HEART_K).applyQuaternion(PATIENT_Q);
+      REST.copy(HEART_WORLD).sub(c);
       if (alive) { setData({ geo: g, D, centers }); examHeart.geo = g; examHeart.centers = centers; } else g.dispose();
     }).catch((e: unknown) => { if (alive) setError(String(e)); });
     return () => { alive = false; };
@@ -101,10 +103,10 @@ export function ExamHeart({ active, op = false }: { active: boolean; op?: boolea
     gl.localClippingEnabled = true;
     mat.mat.clippingPlanes = op ? [clip] : null; mat.mat.side = op ? THREE.DoubleSide : THREE.FrontSide; mat.mat.needsUpdate = true;
     examHeart.root = op ? root.current : null;
-    if (op && root.current) { root.current.quaternion.copy(OP_Q); target.current.copy(REST); }
-    else if (root.current) root.current.rotation.set(0.2, -0.6, 0);
+    if (root.current) { root.current.quaternion.copy(PATIENT_Q); target.current.copy(REST); }
   }, [op, mat, gl, clip]);
   const beatOn = useRef(false);
+  const returning = useRef(false);
   const tmpV = useMemo(() => new THREE.Vector3(), []);
   useEffect(() => () => { mat?.mat.dispose(); data?.geo.dispose(); }, [mat, data]);
 
@@ -132,7 +134,7 @@ export function ExamHeart({ active, op = false }: { active: boolean; op?: boolea
     const dropped = g.position.y < 0.7;
     if (h.rot > 0.5) log({ type: 'exam.rotate', payload: { deg: Math.round(h.rot), hand } });
     log({ type: 'exam.release', payload: { hand, heldS: Math.round((physio.t - h.since) * 10) / 10, returnedToTray: true, dropped } });
-    held.current = null; target.current.copy(REST); g.scale.setScalar(HEART_K);
+    held.current = null; target.current.copy(REST); g.scale.setScalar(HEART_K); returning.current = true;
     if (controls) controls.enabled = true;
   };
 
@@ -151,7 +153,7 @@ export function ExamHeart({ active, op = false }: { active: boolean; op?: boolea
     const h = held.current; if (!h || h.hand !== 'mouse') return;
     const mx = e.nativeEvent.movementX, my = e.nativeEvent.movementY;
     if (!h.dragging && Math.hypot(e.nativeEvent.clientX - h.start.x, e.nativeEvent.clientY - h.start.y) > 4) {
-      h.dragging = true; h.since = physio.t; target.current.copy(REST).add(LIFT); log({ type: 'exam.grab', payload: { hand: 'mouse' } });
+      h.dragging = true; returning.current = false; h.since = physio.t; target.current.copy(REST).add(LIFT); log({ type: 'exam.grab', payload: { hand: 'mouse' } });
     }
     if (!h.dragging || !root.current) return;
     const up = new THREE.Vector3(0, 1, 0), right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
@@ -170,7 +172,7 @@ export function ExamHeart({ active, op = false }: { active: boolean; op?: boolea
     e.stopPropagation(); (e.target as unknown as Element).setPointerCapture?.(e.pointerId);
     const pe = e as unknown as { pointerPosition: THREE.Vector3; pointerQuaternion: THREE.Quaternion };
     const hand = handOf(e) as Hand;
-    grabs.current.set(e.pointerId, { pos: pe.pointerPosition.clone(), quat: pe.pointerQuaternion.clone(), hand });
+    grabs.current.set(e.pointerId, { pos: pe.pointerPosition.clone(), quat: pe.pointerQuaternion.clone(), hand }); returning.current = false;
     const g = root.current!; g.updateMatrixWorld();
     if (grabs.current.size === 1) {
       one.current = new THREE.Matrix4().compose(pe.pointerPosition, pe.pointerQuaternion, new THREE.Vector3(1, 1, 1)).invert().multiply(g.matrixWorld.clone()); two.current = null;
@@ -225,9 +227,10 @@ export function ExamHeart({ active, op = false }: { active: boolean; op?: boolea
     mat.u.uCv.value = physio.batches ? physio.sample('cv', cur) : 0;
     mat.u.uCa.value = physio.batches ? physio.sample('ca', cur) : 0;
     mat.u.uHi.value = highlight && active && !held.current ? 0.6 + 0.4 * Math.sin(performance.now() / 160) : 0;
-    // floats above its holder with a slow bob (no gravity); held or lifted, it follows the hand or the drag
-    const bob = held.current ? 0 : Math.sin(performance.now() / 900) * 0.004;
-    if (grabs.current.size === 0) g.position.lerp(tmpV.copy(target.current).setY(target.current.y + bob), 1 - Math.exp(-dt * 10)); // ease to the tray / lifted pose
+    const bob = 0;   // in the chest: no floating
+    if (grabs.current.size === 0) g.position.lerp(tmpV.copy(target.current).setY(target.current.y + bob), 1 - Math.exp(-dt * 10)); // ease back into the chest / lifted pose
+    // after release it turns back to its anatomical orientation in the chest
+    if (returning.current && grabs.current.size === 0 && !held.current) { g.quaternion.slerp(PATIENT_Q, 1 - Math.exp(-dt * 6)); if (g.quaternion.angleTo(PATIENT_Q) < 0.01) returning.current = false; }
     if (op) { g.updateMatrixWorld(); const c = THREE.MathUtils.lerp(0.12, -0.0125, examHeart.open); clip.copy(OP_PLANE).set(OP_PLANE.normal, c).applyMatrix4(g.matrixWorld); }
     // feel the heartbeat in the hand that holds the heart (controller vibration on each simulated beat)
     const hh = held.current?.hand; const cvNow = mat.u.uCv.value;
@@ -238,7 +241,7 @@ export function ExamHeart({ active, op = false }: { active: boolean; op?: boolea
   if (error) return null;
   return (
     <group>
-      <group ref={root} position={REST.toArray()} rotation={[0.2, -0.6, 0]} scale={HEART_K}>
+      <group ref={root} position={REST.toArray()} quaternion={PATIENT_Q} scale={HEART_K}>
         {data && mat && (
           <mesh name="exam-heart" geometry={data.geo} material={mat.mat} scale={UNIT_M}
             onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} />

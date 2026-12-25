@@ -42,7 +42,7 @@ async def desktop(b):
     s = await pg.evaluate(STATE)
     check('audio_unlock_logged', 'audio.unlock' in s['events'])
     sub = await pg.evaluate("document.querySelector('[data-testid=suite-subtitle]')?.textContent || ''")
-    check('subtitle_visible', 'Welcome to the cardiac theatre' in sub, repr(sub[:60]))
+    check('subtitle_visible', 'Welcome to the cardiac operating theatre' in sub, repr(sub[:60]))
     await pg.wait_for_timeout(2500)
     s = await pg.evaluate(STATE)
     check('monitor_receives_samples', s['batches'] > 5 and s['written'] > 250, f"{s['batches']} batches, {s['written']} samples")
@@ -55,7 +55,7 @@ async def desktop(b):
     check('scene_budget', st1['calls'] <= 150 and st1['triangles'] <= 750000, f"{st1['calls']} draw calls, {st1['triangles']} triangles")
     await pg.get_by_role('button', name='Continue').first.click(); await pg.wait_for_timeout(600)
     await pg.get_by_role('button', name='Start the examination').first.click(); await pg.wait_for_timeout(2500)
-    c = await pg.evaluate('window.__suite.project(-0.03, 1.41, -0.95)')  # the heart floats above the stand
+    c = await pg.evaluate('window.__suite.project(-0.615, 1.115, -0.922)')  # the heart in the patient's open chest
     await pg.mouse.click(c[0], c[1]); await pg.wait_for_timeout(600)
     await pg.mouse.move(c[0], c[1]); await pg.mouse.down()
     for i in range(20): await pg.mouse.move(c[0] + i * 10, c[1] + i * 3); await pg.wait_for_timeout(20)
@@ -94,10 +94,10 @@ async def xr(b):
     await pg.get_by_role('button', name='Enter VR').first.click()
     await wait_js(pg, '!!(window.__suite && window.__iwer && window.__iwer.controllers && window.__iwer.controllers.right)', 60000)
     await pg.wait_for_timeout(2500)
-    # the XR origin stands at z = 0.45: the heart (world -0.03, 1.41, -0.95) is at (-0.03, 1.41, -1.4) in the session's space
-    await pg.evaluate("(() => { const c = window.__iwer.controllers.right; c.position.set(-0.03, 1.41, -1.4); })()"); await pg.wait_for_timeout(600)
+    # the XR origin stands at the theatre spawn (-0.38, 0, -0.08): the heart (world -0.615, 1.115, -0.922) is at (-0.235, 1.115, -0.842) in the session's space
+    await pg.evaluate("(() => { const c = window.__iwer.controllers.right; c.position.set(-0.235, 1.115, -0.842); })()"); await pg.wait_for_timeout(600)
     await pg.evaluate("window.__iwer.controllers.right.updateButtonValue('squeeze', 1)"); await pg.wait_for_timeout(600)
-    await pg.evaluate("window.__iwer.controllers.right.position.set(0.02, 1.5, -1.25)"); await pg.wait_for_timeout(800)
+    await pg.evaluate("window.__iwer.controllers.right.position.set(-0.2, 1.35, -0.7)"); await pg.wait_for_timeout(800)
     ev1 = await pg.evaluate('window.__suite.useSuite.getState().events.filter(e => e.type.startsWith("exam.")).map(e => e.type + ":" + (e.payload.hand || ""))')
     await pg.evaluate("window.__iwer.controllers.right.updateButtonValue('squeeze', 0)"); await pg.wait_for_timeout(800)
     ev2 = await pg.evaluate('window.__suite.useSuite.getState().events.filter(e => e.type.startsWith("exam.")).map(e => e.type + ":" + (e.payload.hand || ""))')

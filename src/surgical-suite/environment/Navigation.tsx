@@ -13,7 +13,7 @@ import { SPAWN } from './theatre';
 export const EYE = 1.62;
 export const VIEW = {
   scrub: { eye: new THREE.Vector3(SPAWN.scrub[0], EYE, SPAWN.scrub[2]), target: new THREE.Vector3(-1.2, 1.35, 4.3) },
-  theatre: { eye: new THREE.Vector3(0.02, EYE, 0.55), target: new THREE.Vector3(0.12, 1.08, -0.6) },
+  theatre: { eye: new THREE.Vector3(-0.3, EYE, 0.3), target: new THREE.Vector3(-0.5, 1.05, -0.78) },
 };
 
 type Controls = { target: THREE.Vector3; update: () => void; enabled: boolean } | null;

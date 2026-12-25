@@ -95,8 +95,8 @@ Theatre geometry and materials (PBR maps, more detail) · lighting (light maps o
 ## 7. Implementation order (your phases, with what each one delivers)
 | Phase | Delivers | Size | Main risks |
 |---|---|---|---|
-| 1 | This audit and the asset inventory | Done | — |
-| 2 | Operating table and supine patient (Z-Anatomy body, skin, drapes), life-size heart in the chest, lights, monitors and trolley around the table; tank, arms and lab benches removed | M | Body draw cost on Quest; the lying pose is a rigid rotation (no rig) |
+| 1 ✅ | This audit and the asset inventory | Done | — |
+| 2 ✅ | Operating table and supine patient (Z-Anatomy body, skin, drapes), life-size heart in the chest, lights, monitors and trolley around the table; tank, arms and lab benches removed | M | Body draw cost on Quest; the lying pose is a rigid rotation (no rig) |
 | 3 | Room and equipment upgrade: detailed table, anaesthesia workstation, suction, cabinets, cables, PBR materials, better bake and contact shadows | L | Free licensed models are scarce; Quest budget |
 | 4 | Characters: gowns, gloves, skin normal maps, blinks, task animations (nurse handing instruments, surgeon gesturing to the field) | L | Hand-made animation quality; better characters may need a purchase |
 | 5 | First-person VR: gloved tracked hands (controllers and hand tracking), gown visible when looking down, hand-object collision | M | 🥽 needs headset testing |
@@ -115,3 +115,6 @@ After every phase: TypeScript, unit tests, production build, console check, Suit
 3. **Medical review:** the prompt asks for medically reviewed task sequences. Nobody has reviewed `mvRepair` yet. Unless you name a reviewer, it ships labelled "unreviewed".
 4. **First procedure:** mitral valve repair (recommended; it matches the current heart operation and `mvRepair`).
 5. **Futuristic parts** (tank, robotic arms, lab benches): remove them from the theatre (recommended), or keep them as an optional separate "heart lab" room.
+
+## Decisions (26 Dec 2026)
+Z-Anatomy patient · upgrade the MakeHuman team (CC0) · remove the tank, arms and lab benches · mitral valve repair first, labelled not medically reviewed.

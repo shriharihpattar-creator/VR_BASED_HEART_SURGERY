@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { create } from 'zustand';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeToolModel } from '../../procedures/toolModels';
 import { TRAY } from '../environment/theatre';
 import { handOf, pulse } from '../../vr/haptics';
@@ -18,7 +19,7 @@ import type { Hand } from '../types';
 export type InstrumentId = 'scalpel' | 'forceps' | 'retractor' | 'needleHolder' | 'ring' | 'scissors';
 export const INSTRUMENT_NAME: Record<InstrumentId, string> = { scalpel: 'scalpel', forceps: 'forceps', retractor: 'retractor', needleHolder: 'needle holder', ring: 'annuloplasty ring', scissors: 'scissors' };
 
-interface Step { tool: InstrumentId; act: 'pick' | 'incise' | 'hold' | 'stitch' | 'cut' | 'tank' | 'open' | 'hstitch' | 'place' | 'hcut'; text: string; n?: number }
+interface Step { tool: InstrumentId; act: 'pick' | 'incise' | 'hold' | 'stitch' | 'cut' | 'open' | 'hstitch' | 'place' | 'hcut'; text: string; n?: number }
 export type SkillMode = 'pad' | 'heart';
 export const STEPS: Step[] = [
   { tool: 'scalpel', act: 'pick', text: 'Pick up the scalpel (glowing ring on the tray).' },
@@ -34,9 +35,8 @@ export const STEPS: Step[] = [
 ];
 /** Heart operation (educational practice, mitral valve repair with a ring): open the heart, stitch, seat the ring, cut. */
 export const HEART_STEPS: Step[] = [
-  { tool: 'retractor', act: 'tank', text: 'Open the tank: press the green button on the tank base (or "Open the tank"). The fluid drains and the glass lowers.' },
   { tool: 'retractor', act: 'pick', text: 'Pick up the retractor (glowing ring on the tray).' },
-  { tool: 'retractor', act: 'open', text: 'Bring the retractor to the floating heart and touch it to open it and see inside.' },
+  { tool: 'retractor', act: 'open', text: 'The breastbone has been divided. Bring the retractor to the patient\'s chest and touch it to open the chest and see the heart.' },
   { tool: 'needleHolder', act: 'pick', text: 'Pick up the needle holder.' },
   { tool: 'needleHolder', act: 'hstitch', n: 0, text: 'Inside the heart: touch a blue mark around the mitral valve to place a stitch (1 of 3).' },
   { tool: 'needleHolder', act: 'hstitch', n: 1, text: 'Place the next stitch at a blue mark (2 of 3).' },
@@ -52,19 +52,9 @@ interface SkillsState { mode: SkillMode; step: number; cut: number; stitches: nu
 export const useSkills = create<SkillsState>((set) => ({
   mode: 'pad', step: 0, cut: 0, stitches: 0, hint: null, held: null,
   set: (p) => set(p),
-  reset: (mode = 'pad') => { set({ mode, step: 0, cut: 0, stitches: 0, hint: null, held: null }); examHeart.open = 0; examHeart.tankOpen = false; },
+  reset: (mode = 'pad') => { set({ mode, step: 0, cut: 0, stitches: 0, hint: null, held: null }); examHeart.open = 0; },
 }));
 export const skillsDone = (s: { step: number; mode: SkillMode }) => s.step >= stepsFor(s.mode).length;
-/** The tank's open control (3D button on the base, or the panel button): drains the tank and lowers the glass. */
-export function openTank(hand: Hand = 'mouse'): boolean {
-  const k = useSkills.getState(); const st = stepsFor(k.mode)[k.step];
-  if (!st || st.act !== 'tank') return false;
-  examHeart.tankOpen = true;
-  useSuite.getState().log({ type: 'skills.step', payload: { step: 'heart: opened the tank', tool: 'tank control', hand } });
-  k.set({ step: k.step + 1, hint: null });
-  useSuite.getState().sayLine('heart.tank');
-  return true;
-}
 
 // layout on the Mayo tray (metres, world space)
 const PAD = { x: TRAY.x, y: TRAY.y + 0.03, z: TRAY.z, w: 0.2, h: 0.012, d: 0.12 };
@@ -78,7 +68,7 @@ const SLOT: Record<InstrumentId, [number, number, number]> = {
 };
 const ORDER: InstrumentId[] = ['scalpel', 'forceps', 'retractor', 'needleHolder', 'ring', 'scissors'];
 /** Shared with ExamHeart: the heart's root group (heart-local metres) and how far it is opened (0..1). */
-export const examHeart = { root: null as THREE.Group | null, open: 0, opening: false, tankOpen: false, geo: null as THREE.BufferGeometry | null, centers: null as THREE.Vector3[] | null, marks: [false, false, false], ring: false };
+export const examHeart = { root: null as THREE.Group | null, open: 0, opening: false, geo: null as THREE.BufferGeometry | null, centers: null as THREE.Vector3[] | null, marks: [false, false, false], ring: false };
 export { MITRAL_UNITS, HMARK_UNITS };
 // mitral valve (heart_data label, × 0.125 m per unit) and three stitch marks around it, in heart-local metres
 const MITRAL = new THREE.Vector3(0.0059, -0.0402, -0.2328).multiplyScalar(0.125);
@@ -106,7 +96,7 @@ function buildInstrument(id: InstrumentId) {
   const tip = new THREE.Vector3(box.max.x, (box.min.y + box.max.y) / 2, (box.min.z + box.max.z) / 2);
   // an invisible, slightly larger box makes small instruments easy to grab (and to hit with the ray)
   const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
-  const hit = new THREE.Mesh(new THREE.BoxGeometry(size.x + 0.02, Math.max(size.y, 0.02) + 0.02, Math.max(size.z, 0.02) + 0.02), new THREE.MeshBasicMaterial({ visible: false }));
+  const hit = new THREE.Mesh(new THREE.BoxGeometry(size.x + 0.012, Math.max(size.y, 0.012) + 0.006, Math.max(size.z, 0.014) + 0.012), new THREE.MeshBasicMaterial({ visible: false }));
   hit.position.copy(c); hit.name = `instrument-${id}`; g.add(hit);
   g.position.set(...SLOT[id]); g.quaternion.copy(REST_Q); g.name = `tool-${id}`;
   return { group: g, tip };
@@ -120,7 +110,13 @@ export function Instruments({ active }: { active: boolean }) {
   const sessionId = useSuite((s) => s.sessionId);
   const tools = useMemo(() => Object.fromEntries(ORDER.map((id) => [id, buildInstrument(id)])) as Record<InstrumentId, ReturnType<typeof buildInstrument>>, []);
   const cutSegs = useRef(new Array<boolean>(SEGS).fill(false));
-  const segMeshes = useRef<THREE.Mesh[]>([]);
+  const segs = useRef<THREE.InstancedMesh>(null);
+  const setSeg = (k: number, on: boolean) => {
+    const m = segs.current; if (!m) return;
+    const w = (LINE.x1 - LINE.x0) / SEGS;
+    m.setMatrixAt(k, new THREE.Matrix4().makeScale(on ? 1 : 0, on ? 1 : 0, on ? 1 : 0).setPosition(LINE.x0 + (k + 0.5) * w, PAD_TOP + 0.0006, LINE.z));
+    m.instanceMatrix.needsUpdate = true;
+  };
   const sutures = useRef<THREE.Group[]>([]);
   const ring = useRef<THREE.Mesh>(null);
   const held = useRef<{ id: InstrumentId; hand: Hand; pointer: number; offset: THREE.Matrix4 | null } | null>(null);
@@ -133,9 +129,9 @@ export function Instruments({ active }: { active: boolean }) {
   const beat = useRef(false);
   const clearVisuals = () => {
     cutSegs.current.fill(false); placed.current.clear(); hplaced.current.clear();
-    segMeshes.current.forEach((m) => { m.visible = false; }); sutures.current.forEach((g) => { g.visible = false; g.userData.cut = false; });
+    for (let k = 0; k < SEGS; k++) setSeg(k, false); sutures.current.forEach((g) => { g.visible = false; g.userData.cut = false; });
     hsut.current.forEach((m) => { m.visible = false; m.userData.cut = false; }); if (hring.current) hring.current.visible = false;
-    examHeart.open = 0; examHeart.opening = false; examHeart.marks = [false, false, false]; examHeart.ring = false; examHeart.tankOpen = false;
+    examHeart.open = 0; examHeart.opening = false; examHeart.marks = [false, false, false]; examHeart.ring = false;
   };
 
   // a new session starts the task again
@@ -153,10 +149,13 @@ export function Instruments({ active }: { active: boolean }) {
     const fromP = camera.position.clone(), fromT = controls.target.clone();
     // heart operation: a little higher and further back, so the hologram above the table is in view too
     const heart = mode === 'heart';
-    const toP = heart ? new THREE.Vector3(TRAY.x + 0.02, 1.6, 0.5) : new THREE.Vector3(TRAY.x + 0.02, 1.42, TRAY.z + 0.5);
-    const toT = heart ? new THREE.Vector3(TRAY.x - 0.02, 1.15, -0.6) : new THREE.Vector3(TRAY.x, TRAY.y, TRAY.z - 0.02);
-    let k = 0; let raf = 0;
-    const tick = () => { k = Math.min(1, k + 0.025); const e = k * k * (3 - 2 * k); camera.position.lerpVectors(fromP, toP, e); controls.target.lerpVectors(fromT, toT, e); if (k < 1) raf = requestAnimationFrame(tick); };
+    // heart operation: the patient's chest and the instrument tray both in view
+    // (the camera looks a little to the left of the work so the instruction panel at the bottom left covers none of it)
+    const toP = heart ? new THREE.Vector3(-0.3, 1.62, 0.28) : new THREE.Vector3(TRAY.x - 0.16, 1.42, TRAY.z + 0.5);
+    const toT = heart ? new THREE.Vector3(-0.42, 1.02, -0.62) : new THREE.Vector3(TRAY.x - 0.2, TRAY.y, TRAY.z - 0.02);
+    let raf = 0; const t0 = performance.now();
+    // time-based (1.2 s whatever the frame rate)
+    const tick = () => { const k = Math.min(1, (performance.now() - t0) / 1200); const e = k * k * (3 - 2 * k); camera.position.lerpVectors(fromP, toP, e); controls.target.lerpVectors(fromT, toT, e); if (k < 1) raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [active, camera, controls, gl, mode]);
@@ -203,6 +202,7 @@ export function Instruments({ active }: { active: boolean }) {
       const pe = e as unknown as PointerPose;
       const m = new THREE.Matrix4().compose(pe.pointerPosition, pe.pointerQuaternion, new THREE.Vector3(1, 1, 1)).multiply(h.offset);
       m.decompose(g.position, g.quaternion, new THREE.Vector3());
+      evalTip(performance.now() / 1000);
       return;
     }
     // desktop: the tip follows the pointer on the pad's surface, the instrument tilted towards the learner
@@ -221,9 +221,61 @@ export function Instruments({ active }: { active: boolean }) {
     const dir = away.multiplyScalar(Math.cos(0.6)).add(new THREE.Vector3(0, -Math.sin(0.6), 0)).normalize();
     g.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
     g.position.copy(hit).sub(tools[h.id].tip.clone().applyQuaternion(g.quaternion));
+    g.updateMatrixWorld();
+    evalTip(performance.now() / 1000);
   };
   const onUp = (e: ThreeEvent<PointerEvent>) => { const h = held.current; if (!h || e.pointerId !== h.pointer) return; e.stopPropagation(); drop(); };
 
+  // the task: the held instrument's tip against the pad or the heart (each frame, and on every pointer move, so a
+  // slow frame rate skips nothing)
+  const evalTip = (t: number) => {
+    const h = held.current; if (!active || !h) return;
+    const st = current();
+    const heartMode = useSkills.getState().mode === 'heart';
+    const root = examHeart.root;
+    tools[h.id].group.localToWorld(tipW.copy(tools[h.id].tip));
+    // feel the heartbeat: the controller pulses with each beat while the instrument is at the heart
+    if (heartMode && root && (h.hand === 'left' || h.hand === 'right')) {
+      const near = tipW.distanceTo(root.getWorldPosition(new THREE.Vector3())) < 0.25;
+      const cv = physio.batches ? physio.sample('cv', physio.cursor) : 0;
+      if (near && cv > 0.5 && !beat.current) pulse(h.hand, 0.35, 60);
+      beat.current = cv > 0.5;
+    }
+    if (!st || st.tool !== h.id) { prevTip.current = null; return; }
+    if (heartMode && root && heartFx.current) {
+      const toWorld = (v: THREE.Vector3) => v.clone().applyMatrix4(heartFx.current!.matrix);
+      if (st.act === 'open' && tipW.distanceTo(root.getWorldPosition(new THREE.Vector3())) < 0.15) { examHeart.opening = true; advance('heart: opened the heart with the retractor', h.id, h.hand); }
+      else if (st.act === 'hstitch') {
+        const i = HMARKS.findIndex((m, j) => !hplaced.current.has(j) && tipW.distanceTo(toWorld(m)) < 0.016);
+        if (i >= 0) { hplaced.current.add(i); hsut.current[i].visible = true; examHeart.marks[i] = true; useSkills.getState().set({ stitches: hplaced.current.size }); advance(`heart: stitch ${hplaced.current.size} of 3 at the mitral valve`, h.id, h.hand); }
+      } else if (st.act === 'place' && tipW.distanceTo(toWorld(MITRAL)) < 0.05) { if (hring.current) hring.current.visible = true; examHeart.ring = true; advance('heart: seated the annuloplasty ring', h.id, h.hand); }
+      else if (st.act === 'hcut' && HMARKS.some((m) => tipW.distanceTo(toWorld(m)) < 0.035)) { hsut.current.forEach((m) => { m.userData.cut = true; }); advance('heart: cut the stitch ends', h.id, h.hand); }
+      return;
+    }
+    const onPad = Math.abs(tipW.y - PAD_TOP) < 0.025 && Math.abs(tipW.x - PAD.x) < PAD.w / 2 + 0.005 && Math.abs(tipW.z - PAD.z) < PAD.d / 2 + 0.005;
+    if (!onPad) { prevTip.current = null; return; }
+    const nearLine = Math.abs(tipW.z - LINE.z) < 0.016 && tipW.x > LINE.x0 - 0.01 && tipW.x < LINE.x1 + 0.01;
+    if (st.act === 'incise' && nearLine) {
+      // mark every segment between the last tip position and this one (a fast stroke skips no part of the line)
+      const segOf = (x: number) => Math.round((x - LINE.x0) / (LINE.x1 - LINE.x0) * (SEGS - 1));
+      const k1 = segOf(tipW.x), k0 = prevTip.current ? segOf(prevTip.current.x) : k1;
+      prevTip.current = tipW.clone();
+      let changed = false;
+      for (let k = Math.max(0, Math.min(k0, k1)); k <= Math.min(SEGS - 1, Math.max(k0, k1)); k++) if (!cutSegs.current[k]) { cutSegs.current[k] = true; setSeg(k, true); changed = true; }
+      if (changed) {
+        if (t - lastBuzz > 0.05) { pulse(h.hand === 'left' || h.hand === 'right' ? h.hand : 'both', 0.2, 12); lastBuzz = t; }
+        const n = cutSegs.current.filter(Boolean).length; useSkills.getState().set({ cut: n });
+        if (n >= Math.ceil(SEGS * 0.85)) { cutSegs.current.fill(true); for (let k = 0; k < SEGS; k++) setSeg(k, true); useSkills.getState().set({ cut: SEGS }); advance('incision along the line', h.id, h.hand); }
+      }
+    } else if (st.act === 'hold' && nearLine) {
+      advance('held the edge of the incision', h.id, h.hand);
+    } else if (st.act === 'stitch') {
+      const i = STITCH_X.findIndex((x, j) => !placed.current.has(j) && Math.abs(tipW.x - x) < 0.014 && Math.abs(tipW.z - LINE.z) < 0.02);
+      if (i >= 0) { placed.current.add(i); sutures.current[i].visible = true; useSkills.getState().set({ stitches: placed.current.size }); advance(`stitch ${placed.current.size} of 3`, h.id, h.hand); }
+    } else if (st.act === 'cut') {
+      if (STITCH_X.some((x) => Math.abs(tipW.x - x) < 0.02 && Math.abs(tipW.z - LINE.z) < 0.03)) { sutures.current.forEach((g) => { g.userData.cut = true; }); advance('cut the suture ends', h.id, h.hand); }
+    }
+  };
   // the task: watch the held instrument's tip against the pad
   const tipW = new THREE.Vector3();
   let lastBuzz = 0;
@@ -248,54 +300,15 @@ export function Instruments({ active }: { active: boolean }) {
     if (heartFx.current) { heartFx.current.visible = active && heartMode && !!root; if (root) { root.updateMatrixWorld(); heartFx.current.matrix.copy(root.matrixWorld); } }
     if (examHeart.opening) { examHeart.open = Math.min(1, examHeart.open + dt / 1.2); if (examHeart.open >= 1) examHeart.opening = false; }
     hsut.current.forEach((m) => { m.scale.setScalar(m.userData.cut ? 0.7 : 1); });
-    const h = held.current; if (!active || !h) return;
-    tools[h.id].group.localToWorld(tipW.copy(tools[h.id].tip));
-    // feel the heartbeat: the controller pulses with each beat while the instrument is at the heart
-    if (heartMode && root && (h.hand === 'left' || h.hand === 'right')) {
-      const near = tipW.distanceTo(root.getWorldPosition(new THREE.Vector3())) < 0.25;
-      const cv = physio.batches ? physio.sample('cv', physio.cursor) : 0;
-      if (near && cv > 0.5 && !beat.current) pulse(h.hand, 0.35, 60);
-      beat.current = cv > 0.5;
-    }
-    if (!st || st.tool !== h.id) { prevTip.current = null; return; }
-    if (heartMode && root && heartFx.current) {
-      const toWorld = (v: THREE.Vector3) => v.clone().applyMatrix4(heartFx.current!.matrix);
-      if (st.act === 'open' && tipW.distanceTo(root.getWorldPosition(new THREE.Vector3())) < 0.2) { examHeart.opening = true; advance('heart: opened the heart with the retractor', h.id, h.hand); }
-      else if (st.act === 'hstitch') {
-        const i = HMARKS.findIndex((m, j) => !hplaced.current.has(j) && tipW.distanceTo(toWorld(m)) < 0.016);
-        if (i >= 0) { hplaced.current.add(i); hsut.current[i].visible = true; examHeart.marks[i] = true; useSkills.getState().set({ stitches: hplaced.current.size }); advance(`heart: stitch ${hplaced.current.size} of 3 at the mitral valve`, h.id, h.hand); }
-      } else if (st.act === 'place' && tipW.distanceTo(toWorld(MITRAL)) < 0.05) { if (hring.current) hring.current.visible = true; examHeart.ring = true; advance('heart: seated the annuloplasty ring', h.id, h.hand); }
-      else if (st.act === 'hcut' && HMARKS.some((m) => tipW.distanceTo(toWorld(m)) < 0.035)) { hsut.current.forEach((m) => { m.userData.cut = true; }); advance('heart: cut the stitch ends', h.id, h.hand); }
-      return;
-    }
-    const onPad = Math.abs(tipW.y - PAD_TOP) < 0.025 && Math.abs(tipW.x - PAD.x) < PAD.w / 2 + 0.005 && Math.abs(tipW.z - PAD.z) < PAD.d / 2 + 0.005;
-    if (!onPad) { prevTip.current = null; return; }
-    const nearLine = Math.abs(tipW.z - LINE.z) < 0.016 && tipW.x > LINE.x0 - 0.01 && tipW.x < LINE.x1 + 0.01;
-    if (st.act === 'incise' && nearLine) {
-      // mark every segment between the last tip position and this one (a fast stroke skips no part of the line)
-      const segOf = (x: number) => Math.round((x - LINE.x0) / (LINE.x1 - LINE.x0) * (SEGS - 1));
-      const k1 = segOf(tipW.x), k0 = prevTip.current ? segOf(prevTip.current.x) : k1;
-      prevTip.current = tipW.clone();
-      let changed = false;
-      for (let k = Math.max(0, Math.min(k0, k1)); k <= Math.min(SEGS - 1, Math.max(k0, k1)); k++) if (!cutSegs.current[k]) { cutSegs.current[k] = true; segMeshes.current[k].visible = true; changed = true; }
-      if (changed) {
-        if (t - lastBuzz > 0.05) { pulse(h.hand === 'left' || h.hand === 'right' ? h.hand : 'both', 0.2, 12); lastBuzz = t; }
-        const n = cutSegs.current.filter(Boolean).length; useSkills.getState().set({ cut: n });
-        if (n >= Math.ceil(SEGS * 0.85)) { cutSegs.current.fill(true); segMeshes.current.forEach((m) => { m.visible = true; }); useSkills.getState().set({ cut: SEGS }); advance('incision along the line', h.id, h.hand); }
-      }
-    } else if (st.act === 'hold' && nearLine) {
-      advance('held the edge of the incision', h.id, h.hand);
-    } else if (st.act === 'stitch') {
-      const i = STITCH_X.findIndex((x, j) => !placed.current.has(j) && Math.abs(tipW.x - x) < 0.014 && Math.abs(tipW.z - LINE.z) < 0.02);
-      if (i >= 0) { placed.current.add(i); sutures.current[i].visible = true; useSkills.getState().set({ stitches: placed.current.size }); advance(`stitch ${placed.current.size} of 3`, h.id, h.hand); }
-    } else if (st.act === 'cut') {
-      if (STITCH_X.some((x) => Math.abs(tipW.x - x) < 0.02 && Math.abs(tipW.z - LINE.z) < 0.03)) { sutures.current.forEach((g) => { g.userData.cut = true; }); advance('cut the suture ends', h.id, h.hand); }
-    }
+    evalTip(t);
   });
 
   const padMat = useMemo(() => new THREE.MeshPhysicalMaterial({ color: '#e7bfa5', roughness: 0.55, sheen: 0.4, sheenColor: new THREE.Color('#ffd9c4'), clearcoat: 0.15 }), []);
   const baseMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#c99a80', roughness: 0.7 }), []);
   const dotMat = useMemo(() => new THREE.MeshBasicMaterial({ color: '#3b4a6b' }), []);
+  // the dotted line and the blue stitch marks, each merged into one mesh (fewer draw calls)
+  const dotsGeo = useMemo(() => mergeGeometries(Array.from({ length: 15 }, (_, i) => new THREE.CircleGeometry(0.0015, 8).rotateX(-Math.PI / 2).translate(LINE.x0 + (i / 14) * (LINE.x1 - LINE.x0), PAD_TOP + 0.0004, LINE.z)))!, []);
+  const padMarksGeo = useMemo(() => mergeGeometries(STITCH_X.flatMap((x) => [-1, 1].map((sd) => new THREE.CircleGeometry(0.0022, 10).rotateX(-Math.PI / 2).translate(x, PAD_TOP + 0.0005, LINE.z + sd * 0.011))))!, []);
   const cutMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#7a2a2a', roughness: 0.6 }), []);
   const markMat = useMemo(() => new THREE.MeshBasicMaterial({ color: '#2f6fd6' }), []);
   const sutureMat = useMemo(() => new THREE.MeshStandardMaterial({ color: '#1d3a8a', roughness: 0.5 }), []);
@@ -307,16 +320,11 @@ export function Instruments({ active }: { active: boolean }) {
       <group visible={active && mode === 'pad'}>
         <mesh position={[PAD.x, PAD.y - 0.002, PAD.z]} material={baseMat} receiveShadow><boxGeometry args={[PAD.w + 0.01, PAD.h - 0.004, PAD.d + 0.01]} /></mesh>
         <mesh name="practice-pad" position={[PAD.x, PAD.y, PAD.z]} material={padMat} receiveShadow><boxGeometry args={[PAD.w, PAD.h, PAD.d]} /></mesh>
-        {Array.from({ length: 15 }, (_, i) => (
-          <mesh key={`d${i}`} position={[LINE.x0 + (i / 14) * (LINE.x1 - LINE.x0), PAD_TOP + 0.0004, LINE.z]} rotation-x={-Math.PI / 2} material={dotMat}><circleGeometry args={[0.0015, 8]} /></mesh>
-        ))}
-        {Array.from({ length: SEGS }, (_, i) => (
-          <mesh key={`c${i}`} ref={(m) => { if (m) segMeshes.current[i] = m; }} visible={false} material={cutMat}
-            position={[LINE.x0 + (i + 0.5) * segW, PAD_TOP + 0.0006, LINE.z]}><boxGeometry args={[segW * 1.05, 0.0012, 0.0022]} /></mesh>
-        ))}
+        <mesh geometry={dotsGeo} material={dotMat} />
+        <mesh geometry={padMarksGeo} material={markMat} />
+        <instancedMesh ref={segs} args={[undefined, undefined, SEGS]} material={cutMat} frustumCulled={false}><boxGeometry args={[segW * 1.05, 0.0012, 0.0022]} /></instancedMesh>
         {STITCH_X.map((x, i) => (
           <group key={x}>
-            {[-1, 1].map((sd) => <mesh key={sd} position={[x, PAD_TOP + 0.0005, LINE.z + sd * 0.011]} rotation-x={-Math.PI / 2} material={markMat}><circleGeometry args={[0.0022, 10]} /></mesh>)}
             {/* the stitch: a loop across the line, and its two loose ends (cut in the last step) */}
             <group ref={(g) => { if (g) sutures.current[i] = g; }} visible={false} position={[x, PAD_TOP, LINE.z]}>
               <mesh rotation-y={Math.PI / 2} material={sutureMat}><torusGeometry args={[0.011, 0.0007, 6, 24, Math.PI]} /></mesh>
