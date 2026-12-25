@@ -9,6 +9,7 @@
 //             learner's place at z ≈ +0.45 on the patient's right.
 // Variants: 'cardiac' (heart-lung machine + perfusionist station) and 'hybrid' (C-arm, imaging boom display, lead aprons).
 import * as THREE from 'three';
+import { DRAPE_GRID, DRAPE_H } from './drapeHeight.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -161,12 +162,68 @@ function table(b) {
   b.rod('steel', [sx, 0.95, z + 0.3], [sx, 1.5, z + 0.3], 0.012);
   b.rod('steel', [sx, 1.5, z - 0.3], [sx, 1.5, z + 0.3], 0.012);
   b.plane('drape', 0.62, 0.46, [sx + 0.01, 1.27, z], [0, Math.PI / 2, 0], 2, 2);
-  // sterile drapes over the patient, from the table up: lower body and legs, and both arms (tucked at the sides);
-  // the chest field stays uncovered
-  b.rbox('drape', [1.42, 0.3, 0.66], 0.1, [0.32, 1.09, z]);                           // abdomen, hips and legs
-  for (const s of [-1, 1]) b.rbox('drape', [0.84, 0.26, 0.22], 0.08, [-0.42, 1.07, z + s * 0.25]);  // arms
-  b.rbox('drape', [0.16, 0.22, 0.66], 0.06, [-0.95, 1.06, z]);                        // shoulders and neck, at the screen
+  // sterile drapes over the patient (cloth sheets shaped over the body): lower body and legs, both arms, and the
+  // shoulders at the screen; the chest field stays uncovered
+  // padded arm boards beside the chest: the arms rest on them under the drape
+  for (const s of [-1, 1]) { b.rbox('gelPad', [0.86, 0.04, 0.13], 0.015, [-0.43, 0.93, z + s * 0.325]); b.rbox('steelDark', [0.86, 0.02, 0.11], 0.006, [-0.43, 0.9, z + s * 0.325]); }
+  drapeSheets(b, z);
+  b.rbox('drape', [0.16, 0.2, 0.66], 0.06, [-0.95, 1.05, z]);                         // shoulders and neck, at the screen
   b.collide(-1.15, z - 0.35, 1.0, z + 0.35);
+}
+
+/** A cloth sheet as a height field over the table: y(x, dz) in world metres (dz across the table from its centre). */
+function heightSheet(b, key, x0, x1, z0, z1, zc, nx, nz, yf) {
+  const g = new THREE.BufferGeometry(); const pos = []; const idx = [];
+  for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) {
+    const x = x0 + (x1 - x0) * i / nx, dz = z0 + (z1 - z0) * j / nz;
+    pos.push(x, yf(x, dz), zc + dz);
+  }
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+    const a = i * (nz + 1) + j, c = a + nz + 1;
+    idx.push(a, a + 1, c, a + 1, c + 1, c);
+  }
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  // the sheet is seen from above: make sure the normals point up
+  const n = g.getAttribute('normal'); let up = 0; for (let k = 0; k < n.count; k++) up += n.getY(k);
+  if (up < 0) { for (let k = 0; k < idx.length; k += 3) { const t = idx[k]; idx[k] = idx[k + 2]; idx[k + 2] = t; } g.setIndex(idx); g.computeVertexNormals(); }
+  return b.add(key, g);
+}
+const smooth = (e0, e1, v) => { const t = Math.min(1, Math.max(0, (v - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+
+/** The patient's skin height at (x, dz) in world metres (bilinear on the generated map), or -1 off the body. */
+function bodyHeight(x, dz) {
+  const { x0, z0, d, nx, nz } = DRAPE_GRID;
+  const fx = (x - x0) / d, fz = (dz - z0) / d, i = Math.floor(fx), j = Math.floor(fz);
+  let best = -1;
+  for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1], [-1, 0], [0, -1], [2, 0], [0, 2]]) {
+    const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) continue;
+    const v = DRAPE_H[ii * nz + jj]; if (v > best) best = v;
+  }
+  return best;
+}
+/** Drapes over the supine patient (head towards -x): lower body and legs, and the two arms on their arm boards. The
+ *  sheet follows the real skin (generated height map), lifted a little, smoothed like cloth, and hangs over the edges. */
+function drapeSheets(b, z) {
+  const T = 0.957;
+  const armZone = (x) => x > -0.88 && x < 0.04;
+  const edgeZ = (x) => (armZone(x) ? 0.39 : 0.26);
+  const target = (x, dz) => {
+    const body = bodyHeight(x, dz), ad = Math.abs(dz);
+    const support = ad <= 0.26 ? T : (armZone(x) && ad <= 0.39 ? 0.952 : -1);
+    const top = Math.max(support, body > 0 ? body + 0.018 : -1);
+    if (top > 0) return top;
+    return Math.max(0.62, T - 3.5 * (ad - edgeZ(x)));                       // hanging over the edge
+  };
+  // a little cloth smoothing (3×3 average of the target, never below the body)
+  const yAt = (x, dz) => {
+    let s = 0; for (const ox of [-0.02, 0, 0.02]) for (const oz of [-0.02, 0, 0.02]) s += target(x + ox, dz + oz);
+    const body = bodyHeight(x, dz);
+    let y = Math.max(s / 9, body > 0 ? body + 0.012 : -1);
+    y -= 0.32 * smooth(0.95, 1.05, x);                                       // over the foot end
+    return y + 0.003 * Math.sin(x * 29 + dz * 7) + 0.002 * Math.sin(x * 11 - dz * 17);
+  };
+  heightSheet(b, 'drape', -0.4, 1.05, -0.46, 0.46, z, 96, 46, yAt);
+  for (const side of [-1, 1]) heightSheet(b, 'drape', -0.88, -0.38, side < 0 ? -0.46 : 0.13, side < 0 ? -0.13 : 0.46, z, 34, 22, yAt);
 }
 
 function mayoStand(b) {
@@ -390,12 +447,42 @@ function scrubArea(b) {
   b.collide(x - 0.7, cz - 1.0, x, cz + 1.0);
 }
 
+/** Suction unit at the head end, cables from the patient to the monitor and the IV line from the pole. */
+function linesAndSuction(b) {
+  // suction: canister on a small stand with a regulator, tubing up onto the sterile field
+  const sx = -1.12, sz = -1.6;
+  b.rod('steel', [sx, 0.05, sz], [sx, 1.05, sz], 0.014);
+  b.cyl('graphite', 0.2, 0.22, 0.04, [sx, 0.03, sz], [0, 0, 0], 24);
+  b.cyl('glass', 0.075, 0.075, 0.22, [sx + 0.1, 0.92, sz], [0, 0, 0], 24);
+  b.cyl('red', 0.078, 0.078, 0.03, [sx + 0.1, 1.045, sz], [0, 0, 0], 24);
+  b.rbox('offWhite', [0.1, 0.12, 0.07], 0.015, [sx, 1.12, sz]);
+  b.cyl('screen', 0.03, 0.03, 0.01, [sx, 1.13, sz + 0.04], [Math.PI / 2, 0, 0], 20);
+  b.tube('bag', [[sx + 0.1, 1.06, sz], [sx + 0.3, 1.25, sz + 0.25], [-0.55, 1.24, -1.12], [-0.45, 1.21, -1.0]], 0.006, false, 48);
+  // ECG leads and the pulse-oximeter cable: from under the drape at the shoulders to the monitor boom
+  for (const [dz, k] of [[-0.12, 'graphite'], [0.0, 'white'], [0.12, 'red']]) b.tube(k, [[-0.93, 1.1, -0.9 + dz], [-1.0, 1.35, -1.05 + dz * 0.3], [-1.05, 1.55, -1.25]], 0.004, false, 32);
+  b.tube('grey', [[-0.6, 1.08, -0.62], [-0.9, 1.0, -0.5], [-1.3, 0.98, -0.8]], 0.004, false, 32);
+  // IV line from the bag on the pole to the arm under the drape
+  b.tube('bag', [[-0.97, 1.75, 0.25], [-0.85, 1.3, 0.05], [-0.7, 1.12, -0.55], [-0.62, 1.07, -0.64]], 0.003, false, 48);
+}
+
+/** An open instrument set on the back table (laid out, not interactive). */
+function backTableSet(b) {
+  const x = 1.45, z = -1.7, y = 0.905;
+  b.rbox('steel', [0.5, 0.012, 0.34], 0.004, [x - 0.3, y - 0.004, z + 0.05]);
+  for (let i = 0; i < 9; i++) {
+    const xi = x - 0.5 + i * 0.05, len = 0.13 + (i % 3) * 0.03;
+    b.box('steel', [0.008, 0.006, len], [xi, y + 0.006, z + 0.05]);
+    if (i % 2 === 0) { b.torus('steel', 0.011, 0.002, [xi - 0.008, y + 0.006, z + 0.05 + len / 2 + 0.01], [Math.PI / 2, 0, 0], Math.PI * 2, 16); b.torus('steel', 0.011, 0.002, [xi + 0.008, y + 0.006, z + 0.05 + len / 2 + 0.01], [Math.PI / 2, 0, 0], Math.PI * 2, 16); }
+  }
+  for (let i = 0; i < 4; i++) b.cyl('white', 0.03, 0.03, 0.02, [x + 0.1 + i * 0.07, y + 0.01, z - 0.18], [0, 0, 0], 16);   // gauze rolls
+}
+
 /** Build the static scene for a variant. Returns geometries grouped by material key, plus walk colliders. */
 export function buildSuite(variant = 'cardiac') {
   if (!VARIANTS.includes(variant)) throw new Error(`unknown variant ${variant}`);
   const b = new Builder();
   shell(b); canopy(b); table(b); mayoStand(b); surgicalLights(b); anaesthesia(b); anaesthesiaBoom(b);
-  backTable(b); kickBucket(b); esuCart(b); ivPole(b, -1.05, 0.25); defibCart(b); cabinets(b); monitorsAndBoomScreens(b); scrubArea(b);
+  backTable(b); kickBucket(b); esuCart(b); ivPole(b, -1.05, 0.25); defibCart(b); cabinets(b); monitorsAndBoomScreens(b); scrubArea(b); linesAndSuction(b); backTableSet(b);
   if (variant === 'cardiac') heartLungMachine(b); else hybridSuite(b);
   return { parts: b.parts, colliders: b.colliders };
 }
