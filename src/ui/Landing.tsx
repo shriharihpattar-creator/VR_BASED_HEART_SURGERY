@@ -289,7 +289,7 @@ export function Landing() {
               </motion.p>
               <motion.p initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.28, ease: EASE }} className="mt-7 flex items-center gap-3 text-[14px] font-medium text-[#111111]">
                 <span aria-hidden className="relative h-9 w-[22px] rounded-full border-2 border-[#111111]"><span className="absolute left-1/2 top-1.5 h-2 w-[3px] -translate-x-1/2 animate-[nudge_1.6s_ease-in-out_infinite] rounded-full bg-[#ce1126]" /></span>
-                Scroll to step inside
+                Scroll to step inside<span className="hidden font-normal text-[#5d626b] md:inline">, or press Enter</span>
               </motion.p>
               <p className="mt-3 text-[12px] text-[#6b7079]">An educational simulation, not clinically validated and not medical advice.</p>
               {still && (
@@ -471,9 +471,9 @@ function Preview({ sref, openView }: { sref: RefObject<HTMLElement | null>; open
         <Reveal className="lp-glass rounded-[28px] p-5 md:p-8">
           <p className="lp-eyebrow">Live simulation preview</p>
           <h2 className="mt-3 text-[26px] font-semibold leading-[1.08] tracking-[-0.03em] md:text-[36px]">The real simulator, running behind this page.</h2>
-          <div className="mt-5 space-y-1" role="tablist" aria-label="Preview views">
+          <div className="mt-5 space-y-1" role="list" aria-label="Preview views">
             {STEPS.map((st, i) => (
-              <div key={st.key} aria-current={i === step ? 'true' : undefined} className="relative block w-full rounded-2xl px-4 py-3 text-left">
+              <div key={st.key} role="listitem" aria-current={i === step ? 'true' : undefined} className="relative block w-full rounded-2xl px-4 py-3 text-left">
                 <span className="flex items-center gap-3">
                   <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] transition-all duration-500 ${i === step ? 'lp-metal' : 'bg-[#eef0f2]'}`}><st.icon size={15} aria-hidden /></span>
                   <span className={`text-[16px] font-semibold transition-colors duration-500 ${i === step ? 'text-[#111111]' : 'text-[#6b7079]'}`}>{st.t}</span>

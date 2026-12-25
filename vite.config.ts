@@ -27,6 +27,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,json,bin,glb,png,webp,svg,woff2,ico,webmanifest}'],
+        // the WebXR emulator (a testing tool: only with ?emulate or in development) and its room scenes are ~4.9 MB of
+        // scripts no visitor needs; they load on demand instead of being downloaded for offline use on every first visit
+        globIgnores: ['**/assets/{emulate,office_small,office_large,meeting_room,living_room,music_room}-*.js'],
         maximumFileSizeToCacheInBytes: 40 * 1024 * 1024,
         // meshes and pictures rarely change: precache them without the cache-busting query, so the service worker
         // reuses what the page already downloaded instead of fetching ~20 MB a second time

@@ -12,6 +12,9 @@ async def fresh(b):
     await pg.goto(URL); await pg.wait_for_function('window.__sim && window.__sim.world.body', timeout=180000)
     return ctx, pg
 
+async def enter(pg):
+    await pg.keyboard.press('Enter'); await pg.wait_for_timeout(2500)   # the landing page has no buttons: Enter opens the simulator
+
 async def top_is(pg, locator):
     bb = await locator.bounding_box()
     return await pg.evaluate('([x, y, label]) => { const e = document.elementFromPoint(x, y); return !!e && !!e.closest(`[aria-label="${label}"]`); }',
@@ -26,7 +29,7 @@ async def main():
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-blink-features=AutomationControlled'])
 
         # 1. first visit, Training in the top bar: the sheet is on top and its X closes it
-        ctx, pg = await fresh(b)
+        ctx, pg = await fresh(b); await enter(pg)
         await pg.get_by_role('button', name='Training', exact=True).first.click(); await pg.wait_for_timeout(1200)
         x = pg.get_by_role('dialog', name='New case').get_by_role('button', name='Close')
         on_top = await top_is(pg, x); await x.click(); await pg.wait_for_timeout(800)
@@ -34,7 +37,7 @@ async def main():
         await ctx.close()
 
         # 2. first visit, Training, then choose Learn: the case starts
-        ctx, pg = await fresh(b)
+        ctx, pg = await fresh(b); await enter(pg)
         await pg.get_by_role('button', name='Training', exact=True).first.click(); await pg.wait_for_timeout(1200)
         await pg.get_by_role('dialog', name='New case').get_by_role('button', name='Learn Hints are free, labels are on and every target lights up.').click()
         await pg.wait_for_timeout(1500); s = await state(pg)
@@ -45,7 +48,7 @@ async def main():
 
         # 3. the guide is showing (Enter the Simulation), then Training: the guide steps aside and the sheet works
         ctx, pg = await fresh(b)
-        await pg.get_by_role('button', name='Enter the Simulation', exact=False).first.click(); await pg.wait_for_timeout(2500)
+        await enter(pg)
         guide_shown = (await state(pg))['guide'] == 0
         await pg.get_by_role('button', name='Training', exact=True).first.click(); await pg.wait_for_timeout(1200)
         x = pg.get_by_role('dialog', name='New case').get_by_role('button', name='Close')
@@ -53,17 +56,11 @@ async def main():
         results['guide_then_training'] = guide_shown and on_top and (await state(pg))['sheet'] is None
         await ctx.close()
 
-        # 4. Start a patient case on the landing page (the sheet opens after the fly-in)
-        ctx, pg = await fresh(b)
-        await pg.get_by_role('button', name='Start a patient case', exact=True).first.click(); await pg.wait_for_timeout(3500)
-        x = pg.get_by_role('dialog', name='New case').get_by_role('button', name='Close')
-        on_top = await top_is(pg, x); await x.click(); await pg.wait_for_timeout(800)
-        results['tile_then_close'] = on_top and (await state(pg))['sheet'] is None
-        await ctx.close()
+        # 4. (removed: the landing page no longer has a 'Start a patient case' link; Training in the simulator covers the sheet)
 
         # 5. guide alone still works: Next, Next, Start
         ctx, pg = await fresh(b)
-        await pg.get_by_role('button', name='Enter the Simulation', exact=False).first.click(); await pg.wait_for_timeout(2500)
+        await enter(pg)
         for n in ('Next', 'Next', 'Start'): await pg.get_by_role('button', name=n, exact=True).click(); await pg.wait_for_timeout(500)
         results['guide_steps'] = (await state(pg))['guide'] is None and await pg.evaluate("localStorage.getItem('cv.guide.done')") == '1'
         await ctx.close()

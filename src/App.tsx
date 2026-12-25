@@ -76,7 +76,7 @@ export default function App() {
   return (
     <MotionConfig reducedMotion="user">
     <div className="relative h-full w-full">
-      <div className="absolute inset-0" aria-label="3D heart view">
+      <div className="absolute inset-0" role="region" aria-label="3D heart view">
         <GLBoundary>{!hasWebGL ? <GLMissing /> : <SceneBoundary onRestart={restart}><Canvas key={gen} camera={{ position: [0.35, 1.15, 1.7], fov: 45, near: 0.005, far: 60 }} dpr={[1, 2]}
           gl={{ antialias: true, stencil: true, powerPreference: 'high-performance' }}>
           <XR store={xrStore}>

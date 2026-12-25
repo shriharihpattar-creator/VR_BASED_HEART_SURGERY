@@ -239,7 +239,7 @@ function PlaybackBar() {
   const icon = 'ix ix-light flex h-9 w-9 items-center justify-center rounded-[10px] text-[#2b2e33] hover:bg-[#f1f2f4] hover:text-[#111111] [&_svg]:transition-transform [&_svg]:duration-200 hover:[&_svg]:scale-110';
   const sep = <span aria-hidden className="mx-1 h-6 w-px bg-black/[0.07]" />;
   return (
-    <div className={`pointer-events-auto absolute bottom-6 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-[16px] px-2 py-1.5 ${GLASS}`} role="toolbar" aria-label="Heartbeat controls">
+    <div className={`pointer-events-auto absolute bottom-6 left-1/2 z-20 flex max-w-[calc(100vw-16px)] -translate-x-1/2 items-center gap-1 overflow-x-auto rounded-[16px] px-2 py-1.5 ${GLASS}`} role="toolbar" aria-label="Heartbeat controls">
       <button className={icon} onClick={s.togglePause} aria-label={s.paused ? 'Play' : 'Pause'} title={s.paused ? 'Play' : 'Pause'}>{s.paused ? <Play size={17} /> : <Pause size={17} />}</button>
       <button className={icon} onClick={s.restart} aria-label="Restart the beat" title="Restart the beat"><RotateCcw size={17} /></button>
       {sep}
@@ -330,12 +330,12 @@ export function SimScreen() {
       <Debrief />
       <CoachPanel />
       {stage >= 2 && <Slide from="right" delay={0.44}>
-        <div className="pointer-events-none absolute right-4 top-16 z-20 flex w-[320px] flex-col gap-4">
+        <div className="pointer-events-none absolute right-4 top-16 z-20 flex w-[320px] flex-col gap-4 max-md:hidden">
           {pick ? <PartCard /> : <InfoCard />}
           {space === 'body' && !inProc && <VitalsCard />}
         </div>
         {/* the bedside monitor belongs to the heart view; it stays mounted (VR shows its canvas) */}
-        <div className={`pointer-events-auto absolute bottom-24 right-4 z-20 w-[320px] ${space === 'body' && !inProc ? 'hidden' : ''}`}><Monitor /></div>
+        <div className={`pointer-events-auto absolute bottom-24 right-4 z-20 w-[320px] max-md:hidden ${space === 'body' && !inProc ? 'hidden' : ''}`}><Monitor /></div>
       </Slide>}
       {stage >= 3 && !inProc && <Slide from="up" delay={0.5}><PlaybackBar /></Slide>}
     </motion.div>

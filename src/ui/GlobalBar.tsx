@@ -37,7 +37,7 @@ function SimBar() {
       <nav className="flex h-12 items-center gap-1 px-4" aria-label="Main">
         <button onClick={goHome} aria-label="CARDIOVERSE home" className="mr-5 flex items-center gap-2.5">
           <span className="lp-metal flex h-7 w-7 items-center justify-center rounded-[9px]"><HeartPulse size={14} className="text-[#111111]" aria-hidden /></span>
-          <span className="text-[14px] font-semibold tracking-[0.08em] text-[#111111]">CARDIOVERSE</span>
+          <span className="hidden text-[14px] font-semibold tracking-[0.08em] text-[#111111] min-[420px]:inline">CARDIOVERSE</span>
         </button>
         {link('Heart', screen === 'sim' && mode === 'explore', () => { if (mode === 'case') exitCase(); go('sim'); })}
         {link('Training', screen === 'sim' && mode === 'case', () => { go('sim'); setSheet('newcase'); })}
@@ -49,7 +49,7 @@ function SimBar() {
         <button className="mr-2 flex h-8 w-8 items-center justify-center rounded-[9px] text-[#5d626b] transition-colors hover:bg-[#f1f2f4] hover:text-[#111111]" aria-label="Settings" onClick={() => setSheet('settings')}><Settings size={17} /></button>
         <button className="pill pill-primary !min-h-8 !px-4 !text-[13px]" onClick={vr.enter} disabled={vr.state === 'checking'}
           title={vr.reason}>
-          <Glasses size={16} aria-hidden /> {vr.state === 'presenting' ? 'Exit VR' : 'Enter VR'}
+          <Glasses size={16} aria-hidden /> <span className="max-sm:sr-only">{vr.state === 'presenting' ? 'Exit VR' : 'Enter VR'}</span>
         </button>
       </nav>
     </header>
