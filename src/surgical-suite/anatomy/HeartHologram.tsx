@@ -2,9 +2,12 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { physio, useSuite } from '../app/store';
 import { FIELD, PROJECTOR_TOP } from '../environment/theatre';
-import { examHeart } from '../procedures/Instruments';
+import { examHeart, openTank } from '../procedures/Instruments';
+import { handOf } from '../../vr/haptics';
+import type { Hand } from '../types';
 
 export const HOLO_CENTER = new THREE.Vector3(FIELD.x, 1.4, FIELD.z);
 const CENTER = HOLO_CENTER;
@@ -94,7 +97,7 @@ function RobotArm({ base, phase }: { base: [number, number, number]; phase: numb
   });
   const link = (len: number, r: number) => (
     <>
-      <mesh material={mats.white} position-y={len / 2} castShadow><cylinderGeometry args={[r, r * 1.1, len, 20]} /></mesh>
+      <mesh material={mats.white} position-y={len / 2}><cylinderGeometry args={[r, r * 1.1, len, 20]} /></mesh>
       <mesh material={mats.steel} position-y={len}><sphereGeometry args={[r * 1.25, 18, 14]} /></mesh>
     </>
   );
@@ -108,7 +111,6 @@ function RobotArm({ base, phase }: { base: [number, number, number]; phase: numb
           <group position-y={0.45} ref={fore}>
             {link(0.3, 0.04)}
             <group position-y={0.3}>
-              <mesh material={mats.dark} position-y={0.04}><cylinderGeometry args={[0.03, 0.035, 0.08, 16]} /></mesh>
               <mesh material={mats.steel} position-y={0.13}><cylinderGeometry args={[0.003, 0.008, 0.1, 10]} /></mesh>
             </group>
           </group>
@@ -123,6 +125,8 @@ function RobotArm({ base, phase }: { base: [number, number, number]; phase: numb
  *  robotic arms. During the heart operation the glass and fluid lower into the base so the heart can be reached. */
 export function HeartHologram({ visible }: { visible: boolean }) {
   const glass = useRef<THREE.Group>(null);
+  const fluid = useRef<THREE.Group>(null);
+  const button = useRef<THREE.MeshStandardMaterial>(null);
   const lowered = useRef(0);
   const mats = useMemo(() => ({
     steel: new THREE.MeshStandardMaterial({ color: '#c3c9d0', roughness: 0.22, metalness: 0.95 }),
@@ -134,40 +138,54 @@ export function HeartHologram({ visible }: { visible: boolean }) {
     tube: new THREE.MeshPhysicalMaterial({ color: '#e6f6ff', roughness: 0.15, transparent: true, opacity: 0.45, depthWrite: false }),
   }), []);
   const yb = YB, yt = YT, h = TANK.y1 - TANK.y0;
-  const tubes = useMemo(() => [
+  const posts = useMemo(() => mergeGeometries([1.05, 3.14, 5.24].map((a) => new THREE.CylinderGeometry(0.012, 0.012, TANK.y1 - TANK.y0, 10).translate(Math.sin(a) * 0.335, (YB + YT) / 2, Math.cos(a) * 0.335)))!, []);
+  const tubes = useMemo(() => mergeGeometries([
     tube([[-0.06, YT, 0.02], [-0.07, YT - 0.15, 0.03], [-0.04, 0.2, 0.0]]),
     tube([[0.05, YT, -0.03], [0.06, YT - 0.18, -0.02], [0.03, 0.22, -0.02]]),
     tube([[0.0, YT, 0.07], [0.01, YT - 0.2, 0.06], [0.0, 0.18, 0.04]], 0.006),
     tube([[0.22, YB - 0.06, 0.25], [0.45, YB - 0.25, 0.42], [0.55, -CENTER.y + 0.02, 0.5]], 0.012),
     tube([[-0.22, YB - 0.06, 0.25], [-0.45, YB - 0.3, 0.4], [-0.6, -CENTER.y + 0.02, 0.45]], 0.012),
-  ], []);
-  useFrame((_, dt) => {
-    // the glass and fluid sink into the base while the heart operation is on
-    const want = examHeart.root ? 1 : 0;
-    lowered.current += (want - lowered.current) * Math.min(1, dt * 1.5);
-    const g = glass.current; if (!g) return;
-    g.scale.y = Math.max(0.02, 1 - lowered.current); g.visible = g.scale.y > 0.03;
+  ])!, []);
+  useFrame((st, dt) => {
+    // opening the tank: the fluid drains first, then the glass sinks into the base (and the reverse when it closes)
+    const want = examHeart.tankOpen ? 1 : 0;
+    lowered.current = THREE.MathUtils.clamp(lowered.current + Math.sign(want - lowered.current) * dt * 0.4, 0, 1);
+    const f = THREE.MathUtils.clamp(1 - lowered.current * 2, 0, 1), gl = THREE.MathUtils.clamp(2 - lowered.current * 2, 0, 1);
+    if (fluid.current) { fluid.current.scale.y = Math.max(0.01, f); fluid.current.visible = f > 0.02; }
+    if (glass.current) { glass.current.scale.y = Math.max(0.01, gl); glass.current.visible = gl > 0.02; }
+    // the open button pulses while the step asks for it
+    if (button.current) button.current.emissiveIntensity = examHeart.tankOpen ? 0.2 : 0.8 + 0.6 * Math.sin(st.clock.elapsedTime * 5);
   });
   return (
     <group name="heart-tank" position={CENTER.toArray()} visible={visible}>
       {/* base cap with a live ECG display, the glow ring the heart floats above */}
-      <mesh material={mats.steel} position-y={yb - 0.06} castShadow><cylinderGeometry args={[0.36, 0.38, 0.12, 48]} /></mesh>
+      <mesh material={mats.steel} position-y={yb - 0.06}><cylinderGeometry args={[0.36, 0.38, 0.12, 48]} /></mesh>
       <mesh material={mats.steelDark} position-y={yb + 0.004}><cylinderGeometry args={[0.33, 0.33, 0.01, 48]} /></mesh>
       <mesh material={mats.glow} position-y={yb + 0.012} rotation-x={-Math.PI / 2}><ringGeometry args={[0.22, 0.29, 72]} /></mesh>
       {/* glass and fluid (scaled down from the base when lowered) */}
       <group ref={glass} position-y={yb}>
         <mesh material={mats.glass} position-y={h / 2}><cylinderGeometry args={[TANK.r, TANK.r, h, 64, 1, true]} /></mesh>
+      </group>
+      <group ref={fluid} position-y={yb}>
         <mesh material={mats.fluid} position-y={(h - 0.06) / 2}><cylinderGeometry args={[TANK.r - 0.006, TANK.r - 0.006, h - 0.06, 48, 1, true]} /></mesh>
         <mesh material={mats.surface} position-y={h - 0.06} rotation-x={-Math.PI / 2}><circleGeometry args={[TANK.r - 0.006, 48]} /></mesh>
         <Bubbles />
       </group>
       {/* top cap on three posts, with tubes down to the heart */}
-      <mesh material={mats.steel} position-y={yt + 0.07} castShadow><cylinderGeometry args={[0.34, 0.36, 0.14, 48]} /></mesh>
-      <mesh material={mats.steelDark} position-y={yt + 0.17}><cylinderGeometry args={[0.2, 0.26, 0.06, 40]} /></mesh>
-      {[1.05, 3.14, 5.24].map((a) => <mesh key={a} material={mats.steelDark} position={[Math.sin(a) * 0.335, (yb + yt) / 2, Math.cos(a) * 0.335]}><cylinderGeometry args={[0.012, 0.012, h, 10]} /></mesh>)}
-      {tubes.map((g) => <mesh key={g.uuid} geometry={g} material={mats.tube} />)}
+      <mesh material={mats.steel} position-y={yt + 0.07}><cylinderGeometry args={[0.34, 0.36, 0.14, 48]} /></mesh>
+      <mesh geometry={posts} material={mats.steelDark} />
+      <mesh geometry={tubes} material={mats.tube} />
       <group position={[0, yb - 0.06, 0.381]}><EcgStrip panel /></group>
-      <EcgStrip />
+      {/* (the large live ECG is on the wall display and the data screen; the base shows a small one) */}
+      {/* the tank's open control: a green button on the base (click, or point and pull the trigger in VR) */}
+      <group position={[0.17, yb - 0.06, 0.37]} rotation-y={0.45}>
+        <mesh material={mats.steelDark} rotation-x={Math.PI / 2}><cylinderGeometry args={[0.03, 0.03, 0.02, 24]} /></mesh>
+        <mesh name="tank-open-button" position-z={0.012} rotation-x={Math.PI / 2}
+          onClick={(e) => { e.stopPropagation(); openTank((e.nativeEvent as PointerEvent).pointerType === 'mouse' ? 'mouse' : (handOf(e) as Hand)); }}>
+          <cylinderGeometry args={[0.022, 0.022, 0.012, 24]} />
+          <meshStandardMaterial ref={button} color="#2fd06f" emissive="#22c060" emissiveIntensity={0.8} roughness={0.3} />
+        </mesh>
+      </group>
       <RobotArm base={[0.62, 0, -1.3]} phase={0} />
       <RobotArm base={[-0.72, 0, -1.25]} phase={2.1} />
     </group>

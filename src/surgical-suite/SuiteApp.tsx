@@ -19,7 +19,8 @@ import type { Variant } from './environment/theatre';
 import { Monitor3D, lookAtMonitor } from './monitoring/Monitor3D';
 import { ExamHeart } from './anatomy/ExamHeart';
 import { HeartHologram } from './anatomy/HeartHologram';
-import { Instruments, useSkills, stepsFor, skillsDone, INSTRUMENT_NAME, examHeart } from './procedures/Instruments';
+import { Instruments, useSkills, stepsFor, skillsDone, INSTRUMENT_NAME, examHeart, openTank } from './procedures/Instruments';
+import { LabProps, LAB_COLLIDERS } from './environment/LabProps';
 import { ReportView } from './reporting/ReportView';
 import { physio, useSuite } from './app/store';
 import { SCENARIOS } from './scenarios';
@@ -35,7 +36,7 @@ function variantFor(kind: ReturnType<typeof rowFor>['kind']): Variant {
 function toneMapping() { return params().get('tm') === 'agx' ? THREE.AgXToneMapping : THREE.NeutralToneMapping; }
 
 const STAGE_NAME: Partial<Record<Stage, string>> = {
-  ENTRY: 'Cardiac theatre', TEAM_BRIEFING: 'Team briefing', SCENARIO_SELECT: 'Choose a scenario', ANATOMY_EXAM: 'Anatomy examination', SKILLS: 'Surgical instruments',
+  ENTRY: 'Heart lab', TEAM_BRIEFING: 'Team briefing', SCENARIO_SELECT: 'Choose a scenario', ANATOMY_EXAM: 'Anatomy examination', SKILLS: 'Surgical instruments',
   COMPLETE: 'Complete', ABORTED: 'Stopped', REPORT: 'Report',
 };
 
@@ -48,6 +49,7 @@ function ProbeHook() {
     // scene cost of the last frame and what is loaded (dev HUD, benchmark and E2E tests read this)
     w.__suite.stats = () => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles, geometries: gl.info.memory.geometries, textures: gl.info.memory.textures,
       team: (scene.getObjectByName('team')?.children.length ?? 0), eye: camera.position.toArray().map((x) => Math.round(x * 100) / 100) });
+    w.__suite.objectPos = (name: string) => { const o = scene.getObjectByName(name); return o ? o.getWorldPosition(new THREE.Vector3()).toArray() : null; };
     w.__suite.project = (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(camera); const r = gl.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; };
   }, [camera, gl, scene]);
   return null;
@@ -72,9 +74,9 @@ function XRStagePanel() {
 
 function stageText(st: Stage): string {
   switch (st) {
-    case 'ENTRY': return 'You are in the scrub area outside Theatre 1. Walk in to join a supervised training simulation; the team speaks, and subtitles are always on.';
+    case 'ENTRY': return 'You are in the scrub area outside the Heart Lab. Walk in to join a supervised training simulation; the team speaks, and subtitles are always on.';
     case 'TEAM_BRIEFING': return 'Listen to the team. The anaesthetist will ask you to check the monitor.';
-    case 'SCENARIO_SELECT': return 'Today: an anatomy examination of the heart on a sterile tray, with a simulated patient on the monitor.';
+    case 'SCENARIO_SELECT': return 'Today in the heart lab: an educational heart model kept beating in a perfusion tank, with a simulated patient on the monitor. Examine it, practise with the instruments, or open the tank and operate.';
     case 'ANATOMY_EXAM': return 'Pick up the heart, turn it, and name the chambers and great vessels. It beats with the patient on the monitor.';
     case 'SKILLS': { const k = useSkills.getState(); const S = stepsFor(k.mode); return skillsDone(k) ? (k.mode === 'heart' ? 'Heart operation done. Finish to see your report, or go back to the practice pad.' : 'All steps done on the practice pad. Next: the heart operation, or Finish.') : `${k.mode === 'heart' ? 'Heart operation' : 'Practice pad'}, step ${k.step + 1} of ${S.length}: ${S[k.step].text}`; }
     default: return '';
@@ -179,6 +181,7 @@ function Overlay({ onExit }: { onExit: () => void }) {
               </ol>
               <p className="mt-2 text-[13px]" aria-live="polite">{k.mode === 'pad' ? `Incision ${Math.round(k.cut / 20 * 100)}% · ` : `Heart ${k.step >= 2 ? 'open' : 'closed'} · `}stitches {k.stitches} of 3{k.held ? ` · holding the ${INSTRUMENT_NAME[k.held]}` : ''}</p>
               {k.hint && <p className="mt-1 text-[13px] text-[#b3261e]" role="alert">{k.hint}</p>}
+              {stepsFor(k.mode)[k.step]?.act === 'tank' && <button className="pill pill-primary mt-3 w-full justify-center !bg-[#1f8f4e]" onClick={() => openTank('mouse')}>Open the tank</button>}
             </>
           )}
           {s.lastBlocked && <p className="mt-2 text-[13px] text-[#b3261e]" role="alert">{s.lastBlocked}</p>}
@@ -243,12 +246,13 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
               <XRNav key={`xr-${sessionId}`} start="scrub" />
               <ProbeHook />
               <Theatre variant={variant} doorOpen={nav.doorOpen} trayGlow={trayGlow}
-                onColliders={(c) => { nav.colliders = [...c, ...TEAM_COLLIDERS]; }} onFloorDoubleClick={(p) => stepTo(p)} />
+                onColliders={(c) => { nav.colliders = [...c, ...TEAM_COLLIDERS, ...LAB_COLLIDERS]; }} onFloorDoubleClick={(p) => stepTo(p)} />
               <Team />
               <Monitor3D />
               <ExamHeart active={stage === 'ANATOMY_EXAM'} op={stage === 'SKILLS' && skillMode === 'heart'} />
               <Instruments active={stage === 'SKILLS'} />
-              <HeartHologram visible={stage !== 'ENTRY'} />
+              <HeartHologram visible />
+              <LabProps />
               <IfInSessionMode allow={['immersive-vr']}><XRStagePanel /></IfInSessionMode>
             </XR>
           </Canvas>

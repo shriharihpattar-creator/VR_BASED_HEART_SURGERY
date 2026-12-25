@@ -35,6 +35,8 @@ function summary(xs: Numerics[], k: keyof Omit<Numerics, 'rhythm' | 't'>): Vital
 
 /** Instrument actions in the surgical-skills task (incision, hold the edge, three stitches, cut). */
 export const SKILL_ACTIONS = 6;
+/** Actions in the heart operation (open the tank, open the heart, three stitches, the ring, cut). */
+export const HEART_ACTIONS = 7;
 const fmt = (s: number) => `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
 
 export function buildReport(o: { id: string; createdAt: string; seed: number; scenario: Scenario; events: SuiteEvent[]; recording: Recording; endedAt: number }): SuiteReport {
@@ -79,7 +81,7 @@ export function buildReport(o: { id: string; createdAt: string; seed: number; sc
   const wrongPicks = ev.filter((e) => e.type === 'skills.pick' && !e.payload.correct).length;
   if (stages.includes('SKILLS')) {
     feedback.push(`Surgical skills on the practice pad: ${skillSteps} of ${SKILL_ACTIONS} instrument actions done${skillSteps >= SKILL_ACTIONS ? ' (all of them)' : ''}.`);
-    if (heartSteps) feedback.push(`Heart operation (mitral valve repair practice, educational): ${heartSteps} of ${SKILL_ACTIONS} steps done.`);
+    if (heartSteps) feedback.push(`Heart operation (mitral valve repair practice, educational): ${heartSteps} of ${HEART_ACTIONS} steps done.`);
     feedback.push(wrongPicks ? `You picked up an instrument the step did not need ${wrongPicks} time${wrongPicks > 1 ? 's' : ''}. Check the step before reaching for the tray.` : 'You always picked up the instrument the step asked for.');
   }
 

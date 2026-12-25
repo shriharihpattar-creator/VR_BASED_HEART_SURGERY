@@ -18,7 +18,7 @@ import type { Hand } from '../types';
 export type InstrumentId = 'scalpel' | 'forceps' | 'retractor' | 'needleHolder' | 'ring' | 'scissors';
 export const INSTRUMENT_NAME: Record<InstrumentId, string> = { scalpel: 'scalpel', forceps: 'forceps', retractor: 'retractor', needleHolder: 'needle holder', ring: 'annuloplasty ring', scissors: 'scissors' };
 
-interface Step { tool: InstrumentId; act: 'pick' | 'incise' | 'hold' | 'stitch' | 'cut' | 'open' | 'hstitch' | 'place' | 'hcut'; text: string; n?: number }
+interface Step { tool: InstrumentId; act: 'pick' | 'incise' | 'hold' | 'stitch' | 'cut' | 'tank' | 'open' | 'hstitch' | 'place' | 'hcut'; text: string; n?: number }
 export type SkillMode = 'pad' | 'heart';
 export const STEPS: Step[] = [
   { tool: 'scalpel', act: 'pick', text: 'Pick up the scalpel (glowing ring on the tray).' },
@@ -34,6 +34,7 @@ export const STEPS: Step[] = [
 ];
 /** Heart operation (educational practice, mitral valve repair with a ring): open the heart, stitch, seat the ring, cut. */
 export const HEART_STEPS: Step[] = [
+  { tool: 'retractor', act: 'tank', text: 'Open the tank: press the green button on the tank base (or "Open the tank"). The fluid drains and the glass lowers.' },
   { tool: 'retractor', act: 'pick', text: 'Pick up the retractor (glowing ring on the tray).' },
   { tool: 'retractor', act: 'open', text: 'Bring the retractor to the floating heart and touch it to open it and see inside.' },
   { tool: 'needleHolder', act: 'pick', text: 'Pick up the needle holder.' },
@@ -51,9 +52,19 @@ interface SkillsState { mode: SkillMode; step: number; cut: number; stitches: nu
 export const useSkills = create<SkillsState>((set) => ({
   mode: 'pad', step: 0, cut: 0, stitches: 0, hint: null, held: null,
   set: (p) => set(p),
-  reset: (mode = 'pad') => { set({ mode, step: 0, cut: 0, stitches: 0, hint: null, held: null }); examHeart.open = 0; },
+  reset: (mode = 'pad') => { set({ mode, step: 0, cut: 0, stitches: 0, hint: null, held: null }); examHeart.open = 0; examHeart.tankOpen = false; },
 }));
 export const skillsDone = (s: { step: number; mode: SkillMode }) => s.step >= stepsFor(s.mode).length;
+/** The tank's open control (3D button on the base, or the panel button): drains the tank and lowers the glass. */
+export function openTank(hand: Hand = 'mouse'): boolean {
+  const k = useSkills.getState(); const st = stepsFor(k.mode)[k.step];
+  if (!st || st.act !== 'tank') return false;
+  examHeart.tankOpen = true;
+  useSuite.getState().log({ type: 'skills.step', payload: { step: 'heart: opened the tank', tool: 'tank control', hand } });
+  k.set({ step: k.step + 1, hint: null });
+  useSuite.getState().sayLine('heart.tank');
+  return true;
+}
 
 // layout on the Mayo tray (metres, world space)
 const PAD = { x: TRAY.x, y: TRAY.y + 0.03, z: TRAY.z, w: 0.2, h: 0.012, d: 0.12 };
@@ -67,7 +78,7 @@ const SLOT: Record<InstrumentId, [number, number, number]> = {
 };
 const ORDER: InstrumentId[] = ['scalpel', 'forceps', 'retractor', 'needleHolder', 'ring', 'scissors'];
 /** Shared with ExamHeart: the heart's root group (heart-local metres) and how far it is opened (0..1). */
-export const examHeart = { root: null as THREE.Group | null, open: 0, opening: false, geo: null as THREE.BufferGeometry | null, centers: null as THREE.Vector3[] | null, marks: [false, false, false], ring: false };
+export const examHeart = { root: null as THREE.Group | null, open: 0, opening: false, tankOpen: false, geo: null as THREE.BufferGeometry | null, centers: null as THREE.Vector3[] | null, marks: [false, false, false], ring: false };
 export { MITRAL_UNITS, HMARK_UNITS };
 // mitral valve (heart_data label, × 0.125 m per unit) and three stitch marks around it, in heart-local metres
 const MITRAL = new THREE.Vector3(0.0059, -0.0402, -0.2328).multiplyScalar(0.125);
@@ -124,7 +135,7 @@ export function Instruments({ active }: { active: boolean }) {
     cutSegs.current.fill(false); placed.current.clear(); hplaced.current.clear();
     segMeshes.current.forEach((m) => { m.visible = false; }); sutures.current.forEach((g) => { g.visible = false; g.userData.cut = false; });
     hsut.current.forEach((m) => { m.visible = false; m.userData.cut = false; }); if (hring.current) hring.current.visible = false;
-    examHeart.open = 0; examHeart.opening = false; examHeart.marks = [false, false, false]; examHeart.ring = false;
+    examHeart.open = 0; examHeart.opening = false; examHeart.marks = [false, false, false]; examHeart.ring = false; examHeart.tankOpen = false;
   };
 
   // a new session starts the task again
