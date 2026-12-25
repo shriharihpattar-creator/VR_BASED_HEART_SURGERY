@@ -55,6 +55,9 @@ async def desktop(b):
     check('scene_budget', st1['calls'] <= 150 and st1['triangles'] <= 750000, f"{st1['calls']} draw calls, {st1['triangles']} triangles")
     await pg.get_by_role('button', name='Skip preparation').first.click(); await pg.wait_for_timeout(600)
     await pg.get_by_role('button', name='Start the examination').first.click(); await pg.wait_for_timeout(2500)
+    for _ in range(4): await pg.get_by_role('button', name='Open the next layer').first.click(); await pg.wait_for_timeout(1200)
+    check('anatomy_layers_opened', await pg.evaluate('window.__suite.useAnatomy.getState().level') == 4)
+    await pg.wait_for_timeout(2500)
     c = await pg.evaluate('window.__suite.project(-0.615, 1.115, -0.922)')  # the heart in the patient's open chest
     await pg.mouse.click(c[0], c[1]); await pg.wait_for_timeout(600)
     await pg.mouse.move(c[0], c[1]); await pg.mouse.down()
@@ -91,13 +94,14 @@ async def xr(b):
     await pg.get_by_role('button', name='Enter the theatre').first.click(); await pg.wait_for_timeout(800)
     await pg.get_by_role('button', name='Skip preparation').first.click(); await pg.wait_for_timeout(500)
     await pg.get_by_role('button', name='Start the examination').first.click(); await pg.wait_for_timeout(2500)
+    await pg.evaluate('window.__suite.useAnatomy.getState().set(4)'); await pg.wait_for_timeout(1500)
     await pg.get_by_role('button', name='Enter VR').first.click()
     await wait_js(pg, '!!(window.__suite && window.__iwer && window.__iwer.controllers && window.__iwer.controllers.right)', 60000)
     await pg.wait_for_timeout(2500)
-    # the XR origin stands at the theatre spawn (-0.38, 0, -0.08): the heart (world -0.615, 1.115, -0.922) is at (-0.235, 1.115, -0.842) in the session's space
-    await pg.evaluate("(() => { const c = window.__iwer.controllers.right; c.position.set(-0.235, 1.115, -0.842); })()"); await pg.wait_for_timeout(600)
+    # the XR origin stands at the theatre spawn (-0.5, 0, 0.15): the heart (world -0.615, 1.115, -0.922) is at (-0.115, 1.115, -1.072) in the session's space
+    await pg.evaluate("(() => { const c = window.__iwer.controllers.right; c.position.set(-0.115, 1.115, -1.072); })()"); await pg.wait_for_timeout(600)
     await pg.evaluate("window.__iwer.controllers.right.updateButtonValue('squeeze', 1)"); await pg.wait_for_timeout(600)
-    await pg.evaluate("window.__iwer.controllers.right.position.set(-0.2, 1.35, -0.7)"); await pg.wait_for_timeout(800)
+    await pg.evaluate("window.__iwer.controllers.right.position.set(-0.08, 1.35, -0.9)"); await pg.wait_for_timeout(800)
     ev1 = await pg.evaluate('window.__suite.useSuite.getState().events.filter(e => e.type.startsWith("exam.")).map(e => e.type + ":" + (e.payload.hand || ""))')
     await pg.evaluate("window.__iwer.controllers.right.updateButtonValue('squeeze', 0)"); await pg.wait_for_timeout(800)
     ev2 = await pg.evaluate('window.__suite.useSuite.getState().events.filter(e => e.type.startsWith("exam.")).map(e => e.type + ":" + (e.payload.hand || ""))')
