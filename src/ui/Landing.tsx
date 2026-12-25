@@ -30,10 +30,10 @@ const CLEAN: Record<ViewKey, boolean> = { xray: false, slice: false, elec: false
 export const SECTION_HEART: Record<string, { side: 'center' | 'left' | 'right'; r: number; view: Partial<Record<ViewKey, boolean>> }> = {
   top: { side: 'center', r: 1.95, view: {} },
   about: { side: 'center', r: 1.55, view: {} },
-  experience: { side: 'right', r: 1.45, view: { labels: true } },            // anatomy: every part named
-  procedures: { side: 'left', r: 1.45, view: { xray: true } },              // the arteries and valves the procedures work on
-  instruments: { side: 'right', r: 1.45, view: { cut: true } },             // opened up, where the instruments go
-  how: { side: 'left', r: 1.45, view: { elec: true } },                     // the heart working: its electrical system
+  experience: { side: 'right', r: 1.75, view: { labels: true } },            // anatomy: every part named
+  procedures: { side: 'left', r: 1.75, view: { xray: true } },              // the arteries and valves the procedures work on
+  instruments: { side: 'right', r: 1.75, view: { cut: true } },             // opened up, where the instruments go
+  how: { side: 'left', r: 1.75, view: { elec: true } },                     // the heart working: its electrical system
   launch: { side: 'center', r: 1.7, view: {} },
 };
 
@@ -240,12 +240,14 @@ export function Landing() {
   useEffect(() => {
     const el = ref.current; if (!el) return;
     const apply = () => {
-      const { hero: h, preview: p } = seen.current;
+      const { preview: p } = seen.current;
       useApp.setState({ landingCovered: false });   // the heart stays behind the page all the way down
-      world.landingR = p && !h ? 1.2 : (SECTION_HEART[useApp.getState().landingSection]?.r ?? 1.95);
-      pv.visible = p;
+      // the preview counts only while it is the section in the middle of the screen (its edge may still show)
+      const sec = useApp.getState().landingSection, inPreview = p && sec === 'simulation';
+      world.landingR = inPreview ? 1.2 : (SECTION_HEART[sec]?.r ?? 1.95);
+      pv.visible = inPreview;
       if (useApp.getState().screen !== 'start') return;
-      useApp.setState({ view: p ? { ...CLEAN, ...STEPS[pv.step].view } : { ...CLEAN, ...(SECTION_HEART[useApp.getState().landingSection]?.view ?? {}) } });
+      useApp.setState({ view: inPreview ? { ...CLEAN, ...STEPS[pv.step].view } : { ...CLEAN, ...(SECTION_HEART[sec]?.view ?? {}) } });
     };
     const io = new IntersectionObserver((es) => {
       for (const e of es) { if (e.target === hero.current) seen.current.hero = e.isIntersecting; if (e.target === preview.current) seen.current.preview = e.isIntersecting; }
@@ -259,7 +261,9 @@ export function Landing() {
 
   const section = useApp((s) => s.landingSection);
   useEffect(() => {
-    if (useApp.getState().screen !== 'start' || section === 'simulation') return;
+    if (useApp.getState().screen !== 'start') return;
+    if (section === 'simulation') { pv.visible = true; world.landingR = 1.2; useApp.setState({ view: { ...CLEAN, ...STEPS[pv.step].view } }); return; }
+    pv.visible = false;
     const h = SECTION_HEART[section]; if (!h) return;
     world.landingR = h.r;
     useApp.setState({ view: { ...CLEAN, ...h.view } });
@@ -558,7 +562,7 @@ function Library({ onPractise, onCase }: { onPractise: (id: TreatmentId, surpris
   return (
     <section id="procedures" className="relative px-5 py-24 md:px-8 md:py-32">
       <div className="mx-auto max-w-[1240px] md:pl-[40%]">
-        <div className="grid gap-6 md:grid-cols-[1.1fr_1fr] md:items-end">
+        <div className="grid gap-6">
           <Reveal><p className="lp-eyebrow mb-4">Procedure library</p><H2><Count to={ALL.length} /> <Words text="procedures." /><br /><Words text="One beating heart." delay={0.15} /></H2></Reveal>
           <Reveal delay={0.08}><Lead>From a coronary stent to open-heart valve surgery. Each runs step by step with real instruments and live vital signs. Complication drills add an emergency that strikes even when you do everything right.</Lead></Reveal>
         </div>
