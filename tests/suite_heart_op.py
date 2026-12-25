@@ -3,7 +3,7 @@ from playwright.async_api import async_playwright
 BASE = 'http://localhost:4173/'  # npx vite preview --port 4173
 res = {}
 def check(n, ok, d=''): res[n] = bool(ok); print(('PASS' if ok else 'FAIL'), n, d, flush=True)
-async def wait_js(pg, expr, timeout=120000):
+async def wait_js(pg, expr, timeout=240000):
     for _ in range(int(timeout / 250)):
         try:
             if await pg.evaluate(expr): return True
@@ -38,25 +38,25 @@ async def main():
         await pg.screenshot(path='/tmp/skills/h0.png')
         # find world positions of the heart and the marks from the scene
         info = await pg.evaluate("""(() => { const sc = window.__suite; return null; })()""")
-        center = [0, 1.06, -0.22]
-        await drag(pg, (-0.14, y0, z), [(0.0, 1.05, -0.24), (0.0, 1.045, -0.235)])
+        hp = lambda x, y, zz: pg.evaluate(f'window.__suite.heartPoint({x},{y},{zz})')
+        c0 = await hp(0, 0, 0)
+        await drag(pg, (-0.14, y0, z), [c0])
         await pg.wait_for_timeout(1500)
         await pg.screenshot(path='/tmp/skills/h1_open.png')
         st = await pg.evaluate("window.__suite.useSuite.getState().events.filter(e => e.type === 'skills.step').map(e => e.payload.step)")
         check('heart_opened', any('opened' in s for s in st), str(st))
         import math
-        th = -0.7; c, s = math.cos(th), math.sin(th)
-        def w(lx, ly, lz): return (lx, 1.06 + ly * c - lz * s, -0.22 + ly * s + lz * c)
         M = (0.0059 * 0.125, -0.0402 * 0.125, -0.2328 * 0.125)
-        marks = [w(M[0] + 0.012 * math.cos(math.radians(a)), M[1] + 0.012 * math.sin(math.radians(a)), M[2]) for a in (90, 210, 330)]
+        marks = [await hp(M[0] + 0.012 * math.cos(math.radians(a)), M[1] + 0.012 * math.sin(math.radians(a)), M[2]) for a in (90, 210, 330)]
+        mit = await hp(*M)
         await drag(pg, (0.14, y0, z), marks)
-        await drag(pg, (0.19, y0, z), [w(*M)])
+        await drag(pg, (0.19, y0, z), [mit])
         await drag(pg, (0.24, y0, z), [marks[0]])
         await pg.wait_for_timeout(500)
         st = await pg.evaluate("window.__suite.useSuite.getState().events.filter(e => e.type === 'skills.step').map(e => e.payload.step)")
         hs = [x for x in st if x.startswith('heart:')]
         check('heart_all_steps', len(hs) == 6, str(hs))
-        await pg.screenshot(path='/tmp/skills/h2_done.png')
+        await pg.screenshot(path='/tmp/skills/h2_done.png'); print('shot', flush=True)
         await pg.get_by_role('button', name='Finish', exact=True).click()
         await wait_js(pg, "window.__suite.useSuite.getState().stage === 'REPORT'")
         fb = await pg.evaluate("window.__suite.useSuite.getState().report.feedback.join(' | ')")

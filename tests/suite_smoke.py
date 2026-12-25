@@ -55,7 +55,7 @@ async def desktop(b):
     check('scene_budget', st1['calls'] <= 150 and st1['triangles'] <= 750000, f"{st1['calls']} draw calls, {st1['triangles']} triangles")
     await pg.get_by_role('button', name='Continue').first.click(); await pg.wait_for_timeout(600)
     await pg.get_by_role('button', name='Start the examination').first.click(); await pg.wait_for_timeout(2500)
-    c = await pg.evaluate('window.__suite.project(0, 1.06, -0.22)')
+    c = await pg.evaluate('window.__suite.project(-0.03, 1.41, -0.95)')  # the heart floats above the stand
     await pg.mouse.click(c[0], c[1]); await pg.wait_for_timeout(600)
     await pg.mouse.move(c[0], c[1]); await pg.mouse.down()
     for i in range(20): await pg.mouse.move(c[0] + i * 10, c[1] + i * 3); await pg.wait_for_timeout(20)
@@ -94,10 +94,10 @@ async def xr(b):
     await pg.get_by_role('button', name='Enter VR').first.click()
     await wait_js(pg, '!!(window.__suite && window.__iwer && window.__iwer.controllers && window.__iwer.controllers.right)', 60000)
     await pg.wait_for_timeout(2500)
-    # the XR origin stands at z = 0.45: the heart (world 0, 1.06, -0.22) is at (0, 1.06, -0.67) in the session's space
-    await pg.evaluate("(() => { const c = window.__iwer.controllers.right; c.position.set(0, 1.06, -0.67); })()"); await pg.wait_for_timeout(600)
+    # the XR origin stands at z = 0.45: the heart (world -0.03, 1.41, -0.95) is at (-0.03, 1.41, -1.4) in the session's space
+    await pg.evaluate("(() => { const c = window.__iwer.controllers.right; c.position.set(-0.03, 1.41, -1.4); })()"); await pg.wait_for_timeout(600)
     await pg.evaluate("window.__iwer.controllers.right.updateButtonValue('squeeze', 1)"); await pg.wait_for_timeout(600)
-    await pg.evaluate("window.__iwer.controllers.right.position.set(0.05, 1.2, -0.6)"); await pg.wait_for_timeout(800)
+    await pg.evaluate("window.__iwer.controllers.right.position.set(0.02, 1.5, -1.25)"); await pg.wait_for_timeout(800)
     ev1 = await pg.evaluate('window.__suite.useSuite.getState().events.filter(e => e.type.startsWith("exam.")).map(e => e.type + ":" + (e.payload.hand || ""))')
     await pg.evaluate("window.__iwer.controllers.right.updateButtonValue('squeeze', 0)"); await pg.wait_for_timeout(800)
     ev2 = await pg.evaluate('window.__suite.useSuite.getState().events.filter(e => e.type.startsWith("exam.")).map(e => e.type + ":" + (e.payload.hand || ""))')

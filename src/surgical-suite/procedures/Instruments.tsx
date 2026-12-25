@@ -35,7 +35,7 @@ export const STEPS: Step[] = [
 /** Heart operation (educational practice, mitral valve repair with a ring): open the heart, stitch, seat the ring, cut. */
 export const HEART_STEPS: Step[] = [
   { tool: 'retractor', act: 'pick', text: 'Pick up the retractor (glowing ring on the tray).' },
-  { tool: 'retractor', act: 'open', text: 'Touch the heart with the retractor to open it and see inside.' },
+  { tool: 'retractor', act: 'open', text: 'Bring the retractor to the floating heart and touch it to open it and see inside.' },
   { tool: 'needleHolder', act: 'pick', text: 'Pick up the needle holder.' },
   { tool: 'needleHolder', act: 'hstitch', n: 0, text: 'Inside the heart: touch a blue mark around the mitral valve to place a stitch (1 of 3).' },
   { tool: 'needleHolder', act: 'hstitch', n: 1, text: 'Place the next stitch at a blue mark (2 of 3).' },
@@ -142,8 +142,8 @@ export function Instruments({ active }: { active: boolean }) {
     const fromP = camera.position.clone(), fromT = controls.target.clone();
     // heart operation: a little higher and further back, so the hologram above the table is in view too
     const heart = mode === 'heart';
-    const toP = heart ? new THREE.Vector3(TRAY.x + 0.02, 1.5, TRAY.z + 0.62) : new THREE.Vector3(TRAY.x + 0.02, 1.42, TRAY.z + 0.5);
-    const toT = heart ? new THREE.Vector3(TRAY.x, 1.12, TRAY.z - 0.3) : new THREE.Vector3(TRAY.x, TRAY.y, TRAY.z - 0.02);
+    const toP = heart ? new THREE.Vector3(TRAY.x + 0.02, 1.6, 0.5) : new THREE.Vector3(TRAY.x + 0.02, 1.42, TRAY.z + 0.5);
+    const toT = heart ? new THREE.Vector3(TRAY.x - 0.02, 1.15, -0.6) : new THREE.Vector3(TRAY.x, TRAY.y, TRAY.z - 0.02);
     let k = 0; let raf = 0;
     const tick = () => { k = Math.min(1, k + 0.025); const e = k * k * (3 - 2 * k); camera.position.lerpVectors(fromP, toP, e); controls.target.lerpVectors(fromT, toT, e); if (k < 1) raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick);
@@ -202,7 +202,10 @@ export function Instruments({ active }: { active: boolean }) {
       ? new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 0, 1).applyQuaternion(r.getWorldQuaternion(new THREE.Quaternion())), MITRAL.clone().applyMatrix4(heartFx.current.matrix))
       : new THREE.Plane(new THREE.Vector3(0, 1, 0), -(PAD_TOP + 0.001));
     if (!e.ray.intersectPlane(plane, hit)) return;
-    hit.x = THREE.MathUtils.clamp(hit.x, TRAY.x - 0.3, TRAY.x + 0.3); hit.z = THREE.MathUtils.clamp(hit.z, TRAY.z - 0.22, TRAY.z + 0.22);
+    // keep it near the work: the tray area for the pad, around the floating heart for the heart operation
+    const c = r && useSkills.getState().mode === 'heart' ? r.getWorldPosition(new THREE.Vector3()) : new THREE.Vector3(TRAY.x, TRAY.y, TRAY.z);
+    const lim = r && useSkills.getState().mode === 'heart' ? 0.5 : 0.3;
+    hit.x = THREE.MathUtils.clamp(hit.x, c.x - lim, c.x + lim); hit.z = THREE.MathUtils.clamp(hit.z, c.z - lim, c.z + lim);
     const away = new THREE.Vector3(hit.x - camera.position.x, 0, hit.z - camera.position.z).normalize();
     const dir = away.multiplyScalar(Math.cos(0.6)).add(new THREE.Vector3(0, -Math.sin(0.6), 0)).normalize();
     g.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
@@ -238,7 +241,7 @@ export function Instruments({ active }: { active: boolean }) {
     tools[h.id].group.localToWorld(tipW.copy(tools[h.id].tip));
     // feel the heartbeat: the controller pulses with each beat while the instrument is at the heart
     if (heartMode && root && (h.hand === 'left' || h.hand === 'right')) {
-      const near = tipW.distanceTo(root.getWorldPosition(new THREE.Vector3())) < 0.09;
+      const near = tipW.distanceTo(root.getWorldPosition(new THREE.Vector3())) < 0.25;
       const cv = physio.batches ? physio.sample('cv', physio.cursor) : 0;
       if (near && cv > 0.5 && !beat.current) pulse(h.hand, 0.35, 60);
       beat.current = cv > 0.5;
@@ -246,12 +249,12 @@ export function Instruments({ active }: { active: boolean }) {
     if (!st || st.tool !== h.id) { prevTip.current = null; return; }
     if (heartMode && root && heartFx.current) {
       const toWorld = (v: THREE.Vector3) => v.clone().applyMatrix4(heartFx.current!.matrix);
-      if (st.act === 'open' && tipW.distanceTo(root.getWorldPosition(new THREE.Vector3())) < 0.075) { examHeart.opening = true; advance('heart: opened the heart with the retractor', h.id, h.hand); }
+      if (st.act === 'open' && tipW.distanceTo(root.getWorldPosition(new THREE.Vector3())) < 0.2) { examHeart.opening = true; advance('heart: opened the heart with the retractor', h.id, h.hand); }
       else if (st.act === 'hstitch') {
-        const i = HMARKS.findIndex((m, j) => !hplaced.current.has(j) && tipW.distanceTo(toWorld(m)) < 0.013);
+        const i = HMARKS.findIndex((m, j) => !hplaced.current.has(j) && tipW.distanceTo(toWorld(m)) < 0.016);
         if (i >= 0) { hplaced.current.add(i); hsut.current[i].visible = true; examHeart.marks[i] = true; useSkills.getState().set({ stitches: hplaced.current.size }); advance(`heart: stitch ${hplaced.current.size} of 3 at the mitral valve`, h.id, h.hand); }
-      } else if (st.act === 'place' && tipW.distanceTo(toWorld(MITRAL)) < 0.03) { if (hring.current) hring.current.visible = true; examHeart.ring = true; advance('heart: seated the annuloplasty ring', h.id, h.hand); }
-      else if (st.act === 'hcut' && HMARKS.some((m) => tipW.distanceTo(toWorld(m)) < 0.02)) { hsut.current.forEach((m) => { m.userData.cut = true; }); advance('heart: cut the stitch ends', h.id, h.hand); }
+      } else if (st.act === 'place' && tipW.distanceTo(toWorld(MITRAL)) < 0.05) { if (hring.current) hring.current.visible = true; examHeart.ring = true; advance('heart: seated the annuloplasty ring', h.id, h.hand); }
+      else if (st.act === 'hcut' && HMARKS.some((m) => tipW.distanceTo(toWorld(m)) < 0.035)) { hsut.current.forEach((m) => { m.userData.cut = true; }); advance('heart: cut the stitch ends', h.id, h.hand); }
       return;
     }
     const onPad = Math.abs(tipW.y - PAD_TOP) < 0.025 && Math.abs(tipW.x - PAD.x) < PAD.w / 2 + 0.005 && Math.abs(tipW.z - PAD.z) < PAD.d / 2 + 0.005;

@@ -19,7 +19,7 @@ import type { Variant } from './environment/theatre';
 import { Monitor3D, lookAtMonitor } from './monitoring/Monitor3D';
 import { ExamHeart } from './anatomy/ExamHeart';
 import { HeartHologram } from './anatomy/HeartHologram';
-import { Instruments, useSkills, stepsFor, skillsDone, INSTRUMENT_NAME } from './procedures/Instruments';
+import { Instruments, useSkills, stepsFor, skillsDone, INSTRUMENT_NAME, examHeart } from './procedures/Instruments';
 import { ReportView } from './reporting/ReportView';
 import { physio, useSuite } from './app/store';
 import { SCENARIOS } from './scenarios';
@@ -215,7 +215,9 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
   useHints();
   useEffect(() => {
     if (useSuite.getState().stage !== 'ENTRY') useSuite.getState().resetAll();
-    const w = window as unknown as { __suite?: Record<string, unknown> }; w.__suite = Object.assign(w.__suite ?? {}, { useSuite, physio });
+    const w = window as unknown as { __suite?: Record<string, unknown> }; w.__suite = Object.assign(w.__suite ?? {}, { useSuite, physio,
+      // test hook: a point in the heart's local metres → world (null unless the heart operation is on)
+      heartPoint: (x: number, y: number, z: number) => { const r = examHeart.root; if (!r) return null; r.updateMatrixWorld(); return new THREE.Vector3(x, y, z).applyMatrix4(r.matrixWorld).toArray(); } });
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null; if (t && /input|textarea|select/i.test(t.tagName)) return;
       if (e.key.toLowerCase() === 'm') lookAtMonitor('keyboard');
@@ -244,7 +246,7 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
                 onColliders={(c) => { nav.colliders = [...c, ...TEAM_COLLIDERS]; }} onFloorDoubleClick={(p) => stepTo(p)} />
               <Team />
               <Monitor3D />
-              <group visible={stage !== 'SKILLS' || skillMode === 'heart'}><ExamHeart active={stage === 'ANATOMY_EXAM'} op={stage === 'SKILLS' && skillMode === 'heart'} /></group>
+              <ExamHeart active={stage === 'ANATOMY_EXAM'} op={stage === 'SKILLS' && skillMode === 'heart'} />
               <Instruments active={stage === 'SKILLS'} />
               <HeartHologram visible={stage !== 'ENTRY'} />
               <IfInSessionMode allow={['immersive-vr']}><XRStagePanel /></IfInSessionMode>
