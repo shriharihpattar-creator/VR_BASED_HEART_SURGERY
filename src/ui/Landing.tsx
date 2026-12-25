@@ -280,12 +280,6 @@ export function Landing() {
           <motion.div style={{ y: heroY, opacity: heroO, willChange: 'transform, opacity' }} className="relative mx-auto flex w-full max-w-[1240px] flex-col items-center px-5 pt-[5vh] text-center md:px-8">
             {/* leaving for the simulator: the words lift away while the heart glides to the middle */}
             <motion.div className="flex flex-col items-center" exit={reduce ? { opacity: 0 } : { y: -40, opacity: 0, filter: 'blur(6px)', transition: { duration: 0.45, ease: [0.4, 0, 1, 1] } }}>
-              <motion.p initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease: EASE }} className="mb-6 flex items-center gap-2.5 text-[13px] text-[#5d626b]">
-                <span className="flex -space-x-2" aria-hidden>
-                  {['explode', 'surgery', 'vr', 'toolcard'].map((n) => <img key={n} src={img(n)} alt="" width={24} height={24} className="h-6 w-6 rounded-full object-cover ring-2 ring-white" />)}
-                </span>
-                Built on <span className="font-semibold text-[#111111]">real anatomy</span> models
-              </motion.p>
               <h1 className="lp-hero max-w-[980px]" style={{ fontSize: 'clamp(44px, min(6.6vw, 9.4vh), 104px)' }}>
                 <Words now text="Step inside the" delay={0.1} /><br /><span className="text-[#ce1126]"><Words now text="human heart." delay={0.3} /></span>
               </h1>
