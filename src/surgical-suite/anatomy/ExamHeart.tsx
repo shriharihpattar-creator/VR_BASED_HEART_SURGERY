@@ -28,7 +28,7 @@ const QUEST = typeof navigator !== 'undefined' && /OculusBrowser|Quest/i.test(na
 /** Region colours (aAttr.x): 0–1 ventricles, 2–3 atria, 4–8 great vessels. */
 const REGION_COLORS = ['#8a2a22', '#8a2a22', '#9b3a2f', '#9b3a2f', '#a8463c', '#7d3a4a', '#a8463c', '#7d3a4a', '#a8463c'];
 
-function heartMaterial(centers: THREE.Vector3[]) {
+export function heartMaterial(centers: THREE.Vector3[]) {
   const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.38, clearcoat: 0.85, clearcoatRoughness: 0.16, sheen: 0.3, sheenColor: new THREE.Color('#ffb8a8') });
   const u = { uCv: { value: 0 }, uCa: { value: 0 }, uC: { value: centers }, uReg: { value: REGION_COLORS.map((c) => new THREE.Color(c)) }, uHi: { value: 0 } };
   mat.onBeforeCompile = (sh) => {
