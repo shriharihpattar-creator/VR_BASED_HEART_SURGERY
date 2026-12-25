@@ -9,7 +9,6 @@ export function Lab() {
   const { gl, scene } = useThree();
   const inside = useApp((s) => s.inside);
   const space = useApp((s) => s.space);
-  const landing = useApp((s) => s.screen === 'start');
 
   useEffect(() => {
     const pmrem = new THREE.PMREMGenerator(gl);
@@ -26,23 +25,10 @@ export function Lab() {
     g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
   }, []);
-  // the landing page: black and deep red with two great red discs, the heart in the dark middle between them
-  const landingBg = useMemo(() => {
-    const W = 1600, H = 900, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d')!;
-    g.fillStyle = '#0b0204'; g.fillRect(0, 0, W, H);
-    const disc = (x: number, y: number, r: number, stops: [number, string][]) => {
-      const gr = g.createRadialGradient(x - r * 0.25, y - r * 0.3, r * 0.05, x, y, r); for (const [o, col] of stops) gr.addColorStop(o, col);
-      g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-    };
-    disc(W * 0.1, H * 1.12, H * 0.78, [[0, '#ff2a3a'], [0.55, '#c8101f'], [1, '#5a050c']]);       // lower left, bright
-    disc(W * 0.92, H * -0.08, H * 0.7, [[0, '#9d0b18'], [0.6, '#5e0610'], [1, '#1a0205']]);      // upper right, deep
-    disc(W * 0.5, H * 0.46, H * 0.55, [[0, 'rgba(70,6,14,0.55)'], [1, 'rgba(11,2,4,0)']]);        // a low glow behind the heart
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-  }, []);
   useEffect(() => {
     scene.environmentIntensity = inside ? 0.25 : space === 'body' ? 0.5 : 0.4;
-    scene.background = inside ? new THREE.Color('#140608') : landing && space === 'body' ? landingBg : space === 'body' ? studio : new THREE.Color('#f5f5f7');
-  }, [inside, scene, space, studio, landing, landingBg]);
+    scene.background = inside ? new THREE.Color('#140608') : space === 'body' ? studio : new THREE.Color('#f5f5f7');
+  }, [inside, scene, space, studio]);
 
   const floorTex = useMemo(() => {
     const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d')!;
