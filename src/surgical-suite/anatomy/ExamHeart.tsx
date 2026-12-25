@@ -16,6 +16,7 @@ import { HEART_WORLD, PATIENT_Q } from './Patient';
 import { handOf, pulse } from '../../vr/haptics';
 import type { Hand } from '../types';
 import { examHeart } from '../procedures/Instruments';
+import { touchables } from '../../vr/gloves';
 
 const OP_PLANE = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0.12);
 
@@ -231,6 +232,9 @@ export function ExamHeart({ active, op = false }: { active: boolean; op?: boolea
     if (grabs.current.size === 0) g.position.lerp(tmpV.copy(target.current).setY(target.current.y + bob), 1 - Math.exp(-dt * 10)); // ease back into the chest / lifted pose
     // after release it turns back to its anatomical orientation in the chest
     if (returning.current && grabs.current.size === 0 && !held.current) { g.quaternion.slerp(PATIENT_Q, 1 - Math.exp(-dt * 6)); if (g.quaternion.angleTo(PATIENT_Q) < 0.01) returning.current = false; }
+    // the hands can touch the heart (a haptic tap on contact)
+    const tc = touchables.find((x) => x.name === 'heart') ?? (touchables.push({ name: 'heart', pos: new THREE.Vector3(), r: 0.075 }), touchables[touchables.length - 1]);
+    g.getWorldPosition(tc.pos);
     if (op) { g.updateMatrixWorld(); const c = THREE.MathUtils.lerp(0.12, -0.0125, examHeart.open); clip.copy(OP_PLANE).set(OP_PLANE.normal, c).applyMatrix4(g.matrixWorld); }
     // feel the heartbeat in the hand that holds the heart (controller vibration on each simulated beat)
     const hh = held.current?.hand; const cvNow = mat.u.uCv.value;

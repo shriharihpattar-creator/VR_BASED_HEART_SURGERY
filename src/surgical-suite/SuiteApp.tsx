@@ -20,6 +20,7 @@ import { Monitor3D, lookAtMonitor } from './monitoring/Monitor3D';
 import { ExamHeart } from './anatomy/ExamHeart';
 import { Instruments, useSkills, stepsFor, skillsDone, INSTRUMENT_NAME, examHeart } from './procedures/Instruments';
 import { Patient } from './anatomy/Patient';
+import { useFirstPerson, GownBody } from '../vr/gloves';
 import { ReportView } from './reporting/ReportView';
 import { physio, useSuite } from './app/store';
 import { SCENARIOS } from './scenarios';
@@ -214,7 +215,7 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
   useHints();
   useEffect(() => {
     if (useSuite.getState().stage !== 'ENTRY') useSuite.getState().resetAll();
-    const w = window as unknown as { __suite?: Record<string, unknown> }; w.__suite = Object.assign(w.__suite ?? {}, { useSuite, physio, useSkills,
+    const w = window as unknown as { __suite?: Record<string, unknown> }; w.__suite = Object.assign(w.__suite ?? {}, { useSuite, physio, useSkills, useFirstPerson,
       // test hook: a point in the heart's local metres → world (null unless the heart operation is on)
       heartPoint: (x: number, y: number, z: number) => { const r = examHeart.root; if (!r) return null; r.updateMatrixWorld(); return new THREE.Vector3(x, y, z).applyMatrix4(r.matrixWorld).toArray(); } });
     const onKey = (e: KeyboardEvent) => {
@@ -223,7 +224,8 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
       if (e.key.toLowerCase() === 'p') { const s = useSuite.getState(); if (s.paused) s.resume(); else if (!['ENTRY', 'REPORT'].includes(s.stage)) s.pause(); }
     };
     window.addEventListener('keydown', onKey);
-    return () => { window.removeEventListener('keydown', onKey); useSuite.getState().resetAll(); };
+    useFirstPerson.getState().set({ suite: true });
+    return () => { window.removeEventListener('keydown', onKey); useSuite.getState().resetAll(); useFirstPerson.getState().set({ suite: false, gloves: false, gown: false }); };
   }, []);
   const exit = () => { void xrStore.getState().session?.end(); onExit(); };
   return (
@@ -248,7 +250,7 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
               <ExamHeart active={stage === 'ANATOMY_EXAM'} op={stage === 'SKILLS' && skillMode === 'heart'} />
               <Instruments active={stage === 'SKILLS'} />
               <Patient chestOpen={stage === 'ANATOMY_EXAM' || (stage === 'SKILLS' && skillMode === 'heart' && skillStep >= 2)} />
-              <IfInSessionMode allow={['immersive-vr']}><XRStagePanel /></IfInSessionMode>
+              <IfInSessionMode allow={['immersive-vr']}><XRStagePanel /><GownBody /></IfInSessionMode>
             </XR>
           </Canvas>
         </SceneBoundary>

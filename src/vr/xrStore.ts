@@ -1,4 +1,5 @@
 import { createXRStore } from '@react-three/xr';
+import { SuiteController, SuiteHand } from './gloves';
 
 // Meta's WebXR emulator (IWER, Quest 3 profile) for testing on a laptop: injected on localhost or with ?emulate in the
 // address, and only when the browser cannot run a real immersive-vr session. On the Quest it is never used.
@@ -11,8 +12,9 @@ export const xrStore = createXRStore({
   baseAssetPath: typeof document !== 'undefined' ? new URL('xr-profiles/', document.baseURI).href : undefined,
   handTracking: true,
   // a slow trigger pull or pinch still counts as a click (the default limit is 300 ms)
-  controller: { teleportPointer: { clickThresholdMs: 1500 }, rayPointer: { clickThresholdMs: 1500 } },
-  hand: { teleportPointer: { clickThresholdMs: 1500 }, rayPointer: { clickThresholdMs: 1500 } },
+  // (both use the default controller/hand with these pointer settings; in the Surgical Suite they draw the learner's hands)
+  controller: SuiteController,
+  hand: SuiteHand,
   emulate: false,
 });
 
