@@ -320,6 +320,7 @@ export function SimScreen() {
   const stage = useStaged([40, 110, 180, 250]);
   return (
     <motion.div className="pointer-events-none absolute inset-0 z-10" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.3, ease: [0.4, 0, 1, 1] } }} transition={{ duration: 0.45, delay: 0.15, ease: [0, 0, 0.5, 1] }}>
+      <motion.div aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-[#0b0204]" initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ duration: 0.9, ease: [0.4, 0, 0.2, 1] }} />
       {/* the panels arrive one after another as the heart settles: left, top, right, then the controls */}
       {stage >= 4 && space === 'body' && !inProc && <><HeartHotspot /><Slide from="up" delay={0.25}><LayerPills /></Slide></>}
       {stage >= 1 && <Slide from="left" delay={0.38}>{inProc ? <ProcRail /> : space === 'body' ? <BodyRail /> : <Rail />}</Slide>}

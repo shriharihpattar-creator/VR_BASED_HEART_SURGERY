@@ -117,7 +117,7 @@ function ScrubWord({ p, i, n, w, still }: { p: MotionValue<number>; i: number; n
   const o = useTransform(p, [i / n, (i + 1) / n], [0.16, 1]);
   const y = useTransform(p, [i / n, (i + 1) / n], [6, 0]);
   const bold = w.startsWith('*'); const word = w.replace(/\*/g, '');
-  return <><motion.span className={`inline-block ${bold ? 'font-[650] text-[#ce1126]' : ''}`} style={still ? undefined : { opacity: o, y }}>{word}</motion.span>{' '}</>;
+  return <><motion.span className={`inline-block ${bold ? 'font-[700] text-[#ff3346]' : ''}`} style={still ? undefined : { opacity: o, y }}>{word}</motion.span>{' '}</>;
 }
 
 /** A number that is correct on the first paint (no count-up from 0). */
@@ -273,10 +273,10 @@ export function Landing() {
         {/* ---------------------------------------------------- hero, over the live heart */}
         <section id="top" ref={hero} className="relative flex min-h-[100svh] flex-col pt-14" aria-label="Introduction">
           {/* the 3D heart fades in from white as it lifts out */}
-          <motion.div aria-hidden className="pointer-events-none absolute inset-0 bg-white" initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ duration: reduce ? 0 : 0.5, ease: [0.4, 0, 0.2, 1] }} />
+          <motion.div aria-hidden className="pointer-events-none absolute inset-0 bg-[#0b0204]" initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ duration: reduce ? 0 : 0.5, ease: [0.4, 0, 0.2, 1] }} />
           <HeroStill />
           {/* a soft glow behind the heart (screen blend: it only lightens, so the heart's own colors stay true) */}
-          <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(34%_40%_at_50%_72%,rgba(255,255,255,0)_0%,rgba(255,255,255,0)_62%,rgba(255,255,255,0.6)_100%)]" />
+          
           <motion.div style={{ y: heroY, opacity: heroO, willChange: 'transform, opacity' }} className="relative mx-auto flex w-full max-w-[1240px] flex-col items-center px-5 pt-[5vh] text-center md:px-8">
             {/* leaving for the simulator: the words lift away while the heart glides to the middle */}
             <motion.div className="flex flex-col items-center" exit={reduce ? { opacity: 0 } : { y: -40, opacity: 0, filter: 'blur(6px)', transition: { duration: 0.45, ease: [0.4, 0, 1, 1] } }}>
@@ -287,14 +287,14 @@ export function Landing() {
                 Built on <span className="font-semibold text-[#111111]">real anatomy</span> models
               </motion.p>
               <h1 className="lp-hero max-w-[980px]" style={{ fontSize: 'clamp(44px, min(6.6vw, 9.4vh), 104px)' }}>
-                <Words now text="Step inside the" delay={0.1} /><br /><span className="text-[#ce1126]"><Words now text="human heart." delay={0.3} /></span>
+                <Words now text="Step inside the" delay={0.1} /><br /><span className="text-[#ff2d40]"><Words now text="human heart." delay={0.3} /></span>
               </h1>
               <motion.p initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.18, ease: EASE }}
                 className="mt-5 max-w-[440px] text-[17px] leading-[1.5] text-[#3c4047] md:text-[19px]">
                 Heart surgery training on a beating 3D heart, in your browser and in VR.
               </motion.p>
               <motion.p initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.28, ease: EASE }} className="mt-7 flex items-center gap-3 text-[14px] font-medium text-[#111111]">
-                <span aria-hidden className="relative h-9 w-[22px] rounded-full border-2 border-[#111111]"><span className="absolute left-1/2 top-1.5 h-2 w-[3px] -translate-x-1/2 animate-[nudge_1.6s_ease-in-out_infinite] rounded-full bg-[#ce1126]" /></span>
+                <span aria-hidden className="relative h-9 w-[22px] rounded-full border-2 border-white/80"><span className="absolute left-1/2 top-1.5 h-2 w-[3px] -translate-x-1/2 animate-[nudge_1.6s_ease-in-out_infinite] rounded-full bg-[#ce1126]" /></span>
                 Scroll to step inside
               </motion.p>
               <p className="mt-3 text-[12px] text-[#6b7079]">An educational simulation, not clinically validated and not medical advice.</p>
@@ -311,7 +311,7 @@ export function Landing() {
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.55, ease: EASE }}
             exit={reduce ? { opacity: 0 } : { y: 28, opacity: 0, transition: { duration: 0.4, ease: [0.4, 0, 1, 1] } }} className="relative w-full pb-3">
             <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 md:px-8">
-              <p className="text-[12.5px] text-[#5f636b]"><span className="font-semibold text-[#ce1126]">Lead II</span>, live from the simulated heart. {ALL.length} procedures, {TRAY.length} instruments, {Object.keys(CASES).length} patient cases.</p>
+              <p className="text-[12.5px] text-[#5f636b]"><span className="font-semibold text-[#ff3346]">Lead II</span>, live from the simulated heart. {ALL.length} procedures, {TRAY.length} instruments, {Object.keys(CASES).length} patient cases.</p>
               <LiveBadge hr={hr} />
             </div>
             <EcgStrip className="mt-1 !h-[72px]" />
@@ -432,8 +432,8 @@ function EnterBar() {
   return (
     <div className="mx-auto mt-10 flex max-w-[360px] flex-col items-center gap-3" data-testid="enter-bar" role="status" aria-live="polite">
       <p className="text-[14px] font-semibold text-[#111111]">{armed ? 'Stepping inside…' : 'Keep scrolling to enter the simulation'}</p>
-      <span className="relative h-[3px] w-full overflow-hidden rounded-full bg-[#f1d2d6]">
-        <span className="absolute inset-y-0 left-0 w-full origin-left rounded-full bg-[#ce1126]" style={{ transform: `scaleX(${armed ? 1 : 0})`, transition: armed ? `transform ${reduce ? 0.6 : 1.5}s linear` : 'transform .3s ease' }} />
+      <span className="relative h-[3px] w-full overflow-hidden rounded-full bg-white/15">
+        <span className="absolute inset-y-0 left-0 w-full origin-left rounded-full bg-[#ff2d40] shadow-[0_0_12px_rgba(255,45,64,.8)]" style={{ transform: `scaleX(${armed ? 1 : 0})`, transition: armed ? `transform ${reduce ? 0.6 : 1.5}s linear` : 'transform .3s ease' }} />
       </span>
     </div>
   );
@@ -590,7 +590,7 @@ function Library({ onPractise, onCase }: { onPractise: (id: TreatmentId, surpris
 function HowStep({ n, t, d, cta, onClick, delay }: { n: number; t: string; d: string; cta: string; onClick: () => void; delay: number }) {
   return (
     <Reveal delay={delay} className="relative text-center">
-      <span className="mx-auto flex h-[60px] w-[60px] items-center justify-center rounded-full border-2 border-[#ce1126] text-[22px] font-semibold text-[#ce1126]">{n}</span>
+      <span className="mx-auto flex h-[60px] w-[60px] items-center justify-center rounded-full border-2 border-[#ff3346] text-[22px] font-semibold text-[#ff3346]">{n}</span>
       <h3 className="mx-auto mt-6 max-w-[300px] text-[21px] font-semibold leading-tight tracking-[-0.01em]">{t}</h3>
       <p className="mx-auto mt-2 max-w-[320px] text-[15px] leading-relaxed text-[#5d626b]">{d}</p>
       <div className="mt-5"><More onClick={onClick}>{cta}</More></div>
@@ -660,7 +660,7 @@ function HeroStill() {
   return (
     <AnimatePresence>
       {show && (
-        <motion.div key="still" aria-hidden={state === 'wait'} className={`pointer-events-none absolute inset-0 z-0 ${state === 'still' ? 'bg-[#f5f5f7]' : ''}`} initial={{ opacity: 1 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35 }}>
+        <motion.div key="still" aria-hidden={state === 'wait'} className={`pointer-events-none absolute inset-0 z-0 ${state === 'still' ? 'bg-[#0b0204]' : ''}`} initial={{ opacity: 1 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35 }}>
           <img src={img('heart')} alt={state === 'still' ? 'A still picture of the heart' : ''} width={640} height={640} decoding="async" fetchPriority="high"
             className="absolute left-1/2 top-[56vh] w-[min(62vw,300px)] -translate-x-1/2 opacity-60 [filter:grayscale(.25)] md:top-[55vh] md:w-[min(26vw,30vh)]" />
           {/* inside the heart's frame: a quiet progress note after 400 ms, and a retry if the download failed */}
