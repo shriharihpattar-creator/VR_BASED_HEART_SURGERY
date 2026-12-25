@@ -26,6 +26,7 @@ async def main():
         await pg.wait_for_function('window.__sim && window.__sim.world.body && window.__iwer', timeout=240000)
         # the landing page shows a still picture (render loop paused) when frames are slow, as on this software renderer; the loop resumes in VR
         if not await pg.evaluate("window.__sim.useApp.getState().landingStill"): await frames(pg, 5)
+        await pg.keyboard.press('Enter'); await pg.wait_for_timeout(2500)  # the landing page has no buttons: Enter opens the simulator, whose top bar has Enter VR
         btn = pg.get_by_role('button', name='Enter VR').first
         await btn.click()
         await pg.wait_for_function('window.__sim.useApp.getState().xr === true', timeout=60000)
