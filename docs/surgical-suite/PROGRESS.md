@@ -167,3 +167,18 @@ None.
 - Surgical lights over the chest; surgeon across the table at the chest; scrub nurse by the instrument trolley; learner spawn beside the table.
 - Instruments: tip checked on every pointer move as well as each frame; smaller grab boxes; time-based camera moves; merged pad meshes (fewer draw calls); compact instruction panel.
 - Checks: 216 unit tests · lint · tsc · build · suite_smoke ALL PASS (23 checks, incl. XR emulator grab of the heart in the chest) · heart-operation E2E ALL PASS (pad + 6 heart steps). 🥽 not tried on a headset.
+
+## Realism upgrade — Phases 3–11 (26 Dec 2026, local branch `feature/realistic-or-audit`, not deployed)
+| Phase | Delivered | Status |
+|---|---|---|
+| 3 Room & equipment | Cloth drapes shaped from the patient's skin (generated height map `environment/drapeHeight.js` from Z-Anatomy, CC BY-SA 4.0), arm boards, suction unit and tubing, ECG/oximeter cables, IV line, open instrument set on the back table; re-baked | ✅ desktop screenshots |
+| 4 Characters | Scrubbed staff in sterile gowns (long sleeves) and gloves (bone-weight shading of the MakeHuman skin), nurse reaches to the tray, surgeon leans over the field | ✅ screenshots · no blinks (the CC0 characters have no eyelid shape keys) |
+| 5 First-person VR | The learner's hands (skin → sterile gloves) and gown sleeves at the real controller grip pose, finger curl from grip/trigger; tracked hands shaded the same; gown torso when looking down; touch detection with a haptic tap (vibration only) | 🧪 IWER emulator screenshot · 🥽 not on a headset |
+| 6 Preparation | Prep trolley: cap, mask, alcohol hand rub, sterile gown, gloves; order enforced; nurse lines; checklist; VR look updates; skip (logged); FSM path TEAM_BRIEFING → PREP_CAP_MASK → SCRUB → GOWN_GLOVE → SCENARIO_SELECT | ✅ `tests/suite_prep.py` |
+| 7 Anatomy | Chest muscles, ribs/sternum/costal cartilages, lungs/trachea/diaphragm (Z-Anatomy subsets) and an approximate pericardium inside the patient; peel level by level; click/point names structures (BVH raycast); heart grab at the last level | ✅ smoke test · 🩺 unreviewed |
+| 8 Guided procedure | Mitral valve repair practice from `mvRepair` (simplified): open chest, identify the mitral valve, choose/pick instruments, lift the back flap, three stitches with an entry→exit motion, seat the ring, cut, saline test; spoken cues; errors; surgeon demonstration after two errors | ✅ `tests/suite_heart_op.py` · 🩺 NOT medically reviewed |
+| 9 Dialogue, ECG, complications | Atrial fibrillation (simulated) from the engine after the ring is seated (worker `setCond`), monitor event banner, anaesthetist lines, acknowledgement by checking the monitor, resolution; audio controls (mute = subtitles only, volume) on desktop and in VR | ✅ heart-op test (AF on the monitor, acknowledged) |
+| 10 Report & replay | Procedure, formative training score, completed/missed tasks, correct/incorrect interactions, demonstrations, complications, mistake review with "Replay from here", data replay (stage, vitals, rhythm, events, ECG strip) | ✅ heart-op test |
+| 11 Optimise & test | Instruments merged per material (skills stage 156 → 132 draw calls; theatre 106), geometry disposal, full regression run | see FINAL_REPORT |
+
+Not done / limits: no photoreal characters or textures (MakeHuman CC0, procedural materials); no blinking; no pre-generated voice files (browser speech synthesis, English voices; quality depends on the device); no force feedback; Quest frame rate not measured; all clinical content unreviewed.

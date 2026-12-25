@@ -124,7 +124,7 @@ export function buildReport(o: { id: string; createdAt: string; seed: number; sc
 
   const feedback: string[] = [];
   if (aborted) feedback.push('The session was stopped before the end; this is a partial report.');
-  if (grabs === 0) feedback.push('The heart was not picked up. Next time, take it from the tray to examine it from every side.');
+  if (grabs === 0) feedback.push('The heart was not picked up. Next time, lift it out of the open chest to examine it from every side.');
   else feedback.push(`You held the heart ${grabs} time${grabs > 1 ? 's' : ''} for ${fmt(heldS)} and turned it through ${rotationDeg}° in total.`);
   if (grabs > 0 && rotationDeg < 180) feedback.push('Turn the heart further to see its back (posterior) surface as well as the front.');
   if (inspected.length) feedback.push(`Structures you identified: ${inspected.join(', ')}.`);

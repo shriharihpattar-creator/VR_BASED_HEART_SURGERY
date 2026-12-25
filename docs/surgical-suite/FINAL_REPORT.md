@@ -196,3 +196,17 @@ See PROGRESS.md "Decisions". Main limitations:
 | Quest over LAN HTTPS | See QUEST_TEST_PLAN.md |
 | Asset inventory | `python3 tools/asset_inventory.py > docs/surgical-suite/ASSET_INVENTORY.generated.md` |
 | Voice generation | Not available yet (`scripts/voice/README.md`) |
+
+## Realism upgrade, Phases 2–11: verification (26 Dec 2026, branch `feature/realistic-or-audit`)
+| Check | Result |
+|---|---|
+| `npm test` (vitest + secret scan) | 219/219 passed · secret scan clean (157 files) |
+| Lint (oxlint) / TypeScript | clean / clean |
+| Production build | exit 0 · SuiteApp chunk 197.74 kB (58.48 kB gzip, lazy) · main chunk 2,090.73 kB (621.50 kB gzip) · precache 75 entries / 22,053 KiB |
+| `tests/suite_smoke.py` (CSP preview) | ALL PASS, incl. anatomy layers, naming structures, lifting the heart, report, IndexedDB, XR emulator grab of the heart in the chest |
+| `tests/suite_prep.py` | ALL PASS: out-of-order item refused, cap → mask → hand rub → gown → gloves, VR look updated, report |
+| `tests/suite_heart_op.py` | ALL PASS: pad incision; open chest; wrong structure ×2 → surgeon demonstration; mitral valve identified; back flap; 3 stitches (entry → exit); ring; simulated AF on the monitor, acknowledged; cut; saline test; report sections; replay jumps to a mistake |
+| Main simulator regression (no-CSP preview) | landing ALL PASS · offline PASS · audit ALL PASS · guide sheets ALL PASS |
+| Draw calls (desktop, SwiftShader) | theatre 106 · instruments stage 132 (budget 150) |
+| 🥽 Quest 3 | not tested on a headset; frame rate unknown |
+| 🩺 Medical review | none: all procedure content is labelled unreviewed |

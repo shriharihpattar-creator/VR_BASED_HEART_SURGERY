@@ -97,15 +97,15 @@ Theatre geometry and materials (PBR maps, more detail) · lighting (light maps o
 |---|---|---|---|
 | 1 ✅ | This audit and the asset inventory | Done | — |
 | 2 ✅ | Operating table and supine patient (Z-Anatomy body, skin, drapes), life-size heart in the chest, lights, monitors and trolley around the table; tank, arms and lab benches removed | M | Body draw cost on Quest; the lying pose is a rigid rotation (no rig) |
-| 3 | Room and equipment upgrade: detailed table, anaesthesia workstation, suction, cabinets, cables, PBR materials, better bake and contact shadows | L | Free licensed models are scarce; Quest budget |
-| 4 | Characters: gowns, gloves, skin normal maps, blinks, task animations (nurse handing instruments, surgeon gesturing to the field) | L | Hand-made animation quality; better characters may need a purchase |
-| 5 | First-person VR: gloved tracked hands (controllers and hand tracking), gown visible when looking down, hand-object collision | M | 🥽 needs headset testing |
-| 6 | Preparation station: pick up cap, mask, gown and gloves and put them on; nurse guidance; checklist; appearance updates | M | — |
-| 7 | Anatomy exploration: skin → muscles → ribs/sternum → lungs → pericardium → heart, at life size, in the patient; touch and hold the heart at designated points; haptic heartbeat | M | Lifting the heart out of the chest is not anatomical: it will be an explicit "examination mode" |
-| 8 | Guided mitral valve repair in the patient, from `mvRepair`: explain → identify → choose instrument → pick up → move to target → perform → feedback, with real motions (stitch paths, ring seating) | L | 🩺 the sequence is unreviewed |
-| 9 | Dialogue (pre-generated English voices plus browser speech as fallback), ECG and complications from the engine (`surprises.ts`) | M | Voice generation tool and voice licence |
-| 10 | Report with completed/missed tasks, correct/incorrect interactions, complications, trends, mistake review, replay viewer, saved with the existing store | M | — |
-| 11 | Testing and optimisation: LODs, compressed textures, draw-call and memory budget, regression suites, emulator VR runs | M | 🥽 Quest FPS unknown until you run it |
+| 3 🟡 | Room and equipment upgrade: detailed table, anaesthesia workstation, suction, cabinets, cables, PBR materials, better bake and contact shadows | L | Free licensed models are scarce; Quest budget |
+| 4 🟡 | Characters: gowns, gloves, skin normal maps, blinks, task animations (nurse handing instruments, surgeon gesturing to the field) | L | Hand-made animation quality; better characters may need a purchase |
+| 5 ✅ | First-person VR: gloved tracked hands (controllers and hand tracking), gown visible when looking down, hand-object collision | M | 🥽 needs headset testing |
+| 6 ✅ | Preparation station: pick up cap, mask, gown and gloves and put them on; nurse guidance; checklist; appearance updates | M | — |
+| 7 ✅ | Anatomy exploration: skin → muscles → ribs/sternum → lungs → pericardium → heart, at life size, in the patient; touch and hold the heart at designated points; haptic heartbeat | M | Lifting the heart out of the chest is not anatomical: it will be an explicit "examination mode" |
+| 8 ✅ | Guided mitral valve repair in the patient, from `mvRepair`: explain → identify → choose instrument → pick up → move to target → perform → feedback, with real motions (stitch paths, ring seating) | L | 🩺 the sequence is unreviewed |
+| 9 🟡 | Dialogue (pre-generated English voices plus browser speech as fallback), ECG and complications from the engine (`surprises.ts`) | M | Voice generation tool and voice licence |
+| 10 ✅ | Report with completed/missed tasks, correct/incorrect interactions, complications, trends, mistake review, replay viewer, saved with the existing store | M | — |
+| 11 🟡 | Testing and optimisation: LODs, compressed textures, draw-call and memory budget, regression suites, emulator VR runs | M | 🥽 Quest FPS unknown until you run it |
 
 After every phase: TypeScript, unit tests, production build, console check, Suite E2E and the main-simulator regression suite. All work is committed locally on a branch, with no push, merge or deploy.
 
@@ -118,3 +118,5 @@ After every phase: TypeScript, unit tests, production build, console check, Suit
 
 ## Decisions (26 Dec 2026)
 Z-Anatomy patient · upgrade the MakeHuman team (CC0) · remove the tank, arms and lab benches · mitral valve repair first, labelled not medically reviewed.
+
+All phases implemented on 26 Dec 2026; 🟡 = partly (3: drapes/lines/suction added, table and anaesthesia workstation not rebuilt, no photographic PBR maps; 4: gowns, gloves and task movements, but no skin normal maps or blinks; 9: browser speech synthesis only, no pre-generated voice files; 11: draw calls cut and disposal added, no new LODs or compressed textures) (see PROGRESS.md for what each delivered and its limits). 🥽 Headset testing is still to do.

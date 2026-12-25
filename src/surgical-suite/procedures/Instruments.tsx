@@ -107,8 +107,25 @@ function scalpel() {
   return g;
 }
 
+/** Merge an instrument's parts into one mesh per material (fewer draw calls; the Suite does not animate the parts). */
+function mergeByMaterial(src: THREE.Group): THREE.Group {
+  src.updateMatrixWorld(true);
+  const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  src.traverse((o) => {
+    const m = o as THREE.Mesh; if (!m.isMesh || Array.isArray(m.material)) return;
+    let g = m.geometry.clone().applyMatrix4(m.matrixWorld);
+    g = g.index ? g.toNonIndexed() : g;
+    for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    (byMat.get(m.material) ?? byMat.set(m.material, []).get(m.material)!).push(g);
+  });
+  const out = new THREE.Group();
+  for (const [mat, list] of byMat) { const g = mergeGeometries(list); if (g) out.add(new THREE.Mesh(g, mat)); }
+  return out;
+}
+
 function buildInstrument(id: InstrumentId) {
-  const g = id === 'scalpel' ? scalpel() : makeToolModel(id).group;
+  const g = mergeByMaterial(id === 'scalpel' ? scalpel() : makeToolModel(id).group);
   g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.userData.instrument = id; } });
   const box = new THREE.Box3().setFromObject(g);
   const tip = new THREE.Vector3(box.max.x, (box.min.y + box.max.y) / 2, (box.min.z + box.max.z) / 2);
@@ -127,6 +144,8 @@ export function Instruments({ active }: { active: boolean }) {
   const log = useSuite((s) => s.log);
   const sessionId = useSuite((s) => s.sessionId);
   const tools = useMemo(() => Object.fromEntries(ORDER.map((id) => [id, buildInstrument(id)])) as Record<InstrumentId, ReturnType<typeof buildInstrument>>, []);
+  // free the instruments' geometry when the Suite closes
+  useEffect(() => () => { for (const t of Object.values(tools)) t.group.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.geometry.dispose(); }); }, [tools]);
   const cutSegs = useRef(new Array<boolean>(SEGS).fill(false));
   const segs = useRef<THREE.InstancedMesh>(null);
   const setSeg = (k: number, on: boolean) => {
