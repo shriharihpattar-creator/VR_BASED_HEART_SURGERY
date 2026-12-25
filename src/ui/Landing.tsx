@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { AnimatePresence, animate, motion, useInView, useIsPresent, useMotionValueEvent, useReducedMotion, useScroll, useTransform, type MotionValue } from 'framer-motion';
 import {
-  Activity, ArrowRight, ArrowUpRight, BookOpenCheck, Box, Check, Copy, Glasses, Hand, HeartPulse, Keyboard, Layers, LineChart,
-  MousePointerClick, Move3d, Scissors, Search, X, Zap,
+  Activity, BookOpenCheck, Box, Glasses, Hand, HeartPulse, Keyboard, Layers, LineChart,
+  MousePointerClick, Move3d, Scissors, X, Zap,
 } from 'lucide-react';
 import { useApp, type ViewKey } from '../app/store';
 import { bus } from '../app/bus';
@@ -10,7 +10,7 @@ import { world } from '../app/world';
 import { useVRSupport } from '../vr/useVRSupport';
 import { canonicalUrl } from './canonical';
 import { OPEN_SURGERY, PROCEDURES, TOOLS, TRAY } from '../procedures/defs';
-import { CASES, CONDITIONS, TREATMENT_FOR, type ConditionId, type TreatmentId } from '../engine/conditions';
+import { CASES, CONDITIONS, TREATMENT_FOR, type TreatmentId } from '../engine/conditions';
 import { SURPRISE_FOR } from '../procedures/surprises';
 import { engine } from '../engine/engine';
 import { EcgStrip } from './EcgStrip';
@@ -117,7 +117,7 @@ function ScrubWord({ p, i, n, w, still }: { p: MotionValue<number>; i: number; n
   const o = useTransform(p, [i / n, (i + 1) / n], [0.16, 1]);
   const y = useTransform(p, [i / n, (i + 1) / n], [6, 0]);
   const bold = w.startsWith('*'); const word = w.replace(/\*/g, '');
-  return <><motion.span className={`inline-block ${bold ? 'font-[650] text-[#111111]' : ''}`} style={still ? undefined : { opacity: o, y }}>{word}</motion.span>{' '}</>;
+  return <><motion.span className={`inline-block ${bold ? 'font-[650] text-[#ce1126]' : ''}`} style={still ? undefined : { opacity: o, y }}>{word}</motion.span>{' '}</>;
 }
 
 /** A number that is correct on the first paint (no count-up from 0). */
@@ -127,14 +127,7 @@ const H2 = ({ children, className = '' }: { children: ReactNode; className?: str
   <h2 className={`lp-display text-[40px] font-semibold leading-[1.02] md:text-[64px] ${className}`}>{children}</h2>;
 const Lead = ({ children, className = '' }: { children: ReactNode; className?: string }) =>
   <p className={`text-[18px] leading-[1.55] text-[#5d626b] md:text-[20px] ${className}`}>{children}</p>;
-function More({ children, onClick }: { children: ReactNode; onClick: () => void }) {
-  return (
-    <button onClick={onClick} className="group inline-flex items-center gap-1.5 text-[15px] font-semibold text-[#111111]">
-      <span className="border-b border-transparent transition-colors duration-300 group-hover:border-current">{children}</span>
-      <ArrowRight size={16} aria-hidden className="transition-transform duration-300 group-hover:translate-x-1" />
-    </button>
-  );
-}
+function More(_: { children: ReactNode; onClick: () => void }) { return null; }   // the landing page has no buttons: scrolling to the end enters the simulator
 
 /* ================================================================== top bar */
 
@@ -143,12 +136,11 @@ const NAV: [string, string][] = [['experience', 'Experience'], ['simulation', 'S
 /** The landing page's top bar (the simulator has its own). */
 export function LandingNav() {
   const section = useApp((s) => s.landingSection);
-  const vr = useVRSupport(); const go = launch();
   return (
     <header className="lp fixed inset-x-0 top-0 z-30 h-14 bg-white/[0.94]">
       <nav className="relative mx-auto flex h-14 max-w-[1240px] items-center gap-2 px-5 md:px-8" aria-label="Main">
         <button onClick={() => jumpTo('top')} aria-label="CARDIOVERSE home" className="mr-4 flex items-center gap-2.5">
-          <span className="lp-metal flex h-8 w-8 items-center justify-center rounded-[10px]"><HeartPulse size={16} className="text-[#111111]" aria-hidden /></span>
+          <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#ce1126]"><HeartPulse size={16} className="text-white" aria-hidden /></span>
           <span className="text-[15px] font-semibold tracking-[0.08em]">CARDIOVERSE</span>
         </button>
         <div className="absolute left-1/2 hidden -translate-x-1/2 items-center lg:flex">
@@ -156,18 +148,11 @@ export function LandingNav() {
             <button key={id} onClick={() => jumpTo(id)} aria-current={section === id ? 'true' : undefined}
               className={`relative h-14 px-3.5 text-[14px] transition-colors duration-300 ${section === id ? 'font-semibold text-[#111111]' : 'text-[#5d626b] hover:text-[#111111]'}`}>
               {l}
-              {section === id && <motion.span layoutId="lp-nav" className="absolute inset-x-3.5 bottom-3 h-px bg-[#111111]" transition={{ duration: 0.4, ease: EASE }} />}
+              {section === id && <motion.span layoutId="lp-nav" className="absolute inset-x-3.5 bottom-3 h-[2px] rounded-full bg-[#ce1126]" transition={{ duration: 0.4, ease: EASE }} />}
             </button>
           ))}
-          <button onClick={go.newCase} className="h-14 px-3.5 text-[14px] text-[#5d626b] transition-colors duration-300 hover:text-[#111111]">Training</button>
         </div>
         <div className="flex-1" />
-        <div className="flex items-center gap-2.5">
-          <button onClick={vr.enter} title={vr.reason} className="hidden h-9 items-center gap-1.5 rounded-full bg-[#f1f2f4] px-3.5 text-[13px] font-semibold leading-none text-[#111111] transition-colors duration-300 hover:bg-[#e6e8eb] sm:inline-flex">
-            <Glasses size={15} aria-hidden /> Enter VR
-          </button>
-          <button onClick={go.simulator} className="lp-btn !h-9 !min-h-9 !px-4 !text-[13px] leading-none">Enter the Simulation</button>
-        </div>
       </nav>
     </header>
   );
@@ -302,16 +287,16 @@ export function Landing() {
                 Built on <span className="font-semibold text-[#111111]">real anatomy</span> models
               </motion.p>
               <h1 className="lp-hero max-w-[980px]" style={{ fontSize: 'clamp(44px, min(6.6vw, 9.4vh), 104px)' }}>
-                <Words now text="Step inside the" delay={0.1} /><br /><Words now text="human heart." delay={0.3} />
+                <Words now text="Step inside the" delay={0.1} /><br /><span className="text-[#ce1126]"><Words now text="human heart." delay={0.3} /></span>
               </h1>
               <motion.p initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.18, ease: EASE }}
                 className="mt-5 max-w-[440px] text-[17px] leading-[1.5] text-[#3c4047] md:text-[19px]">
                 Heart surgery training on a beating 3D heart, in your browser and in VR.
               </motion.p>
-              <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.28, ease: EASE }} className="mt-7 flex flex-wrap items-center justify-center gap-3">
-                <button className="lp-btn group" onClick={go.simulator}>Enter the Simulation <ArrowRight size={16} aria-hidden className="transition-transform duration-300 group-hover:translate-x-0.5" /></button>
-                <button className="lp-btn-ghost" onClick={() => jumpTo('experience')}>Explore the Experience</button>
-              </motion.div>
+              <motion.p initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.28, ease: EASE }} className="mt-7 flex items-center gap-3 text-[14px] font-medium text-[#111111]">
+                <span aria-hidden className="relative h-9 w-[22px] rounded-full border-2 border-[#111111]"><span className="absolute left-1/2 top-1.5 h-2 w-[3px] -translate-x-1/2 animate-[nudge_1.6s_ease-in-out_infinite] rounded-full bg-[#ce1126]" /></span>
+                Scroll to step inside
+              </motion.p>
               <p className="mt-3 text-[12px] text-[#6b7079]">An educational simulation, not clinically validated and not medical advice.</p>
               {still && (
                 <p className="mt-2 max-w-[460px] text-[13px] text-[#3c4047]" role="status">
@@ -404,7 +389,6 @@ export function Landing() {
                       <div key={k} className="contents"><dt><span className="lp-metal inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 text-[12px] font-semibold">{k}</span></dt><dd className="text-[#3c4047]">{l}</dd></div>
                     ))}
                   </dl>
-                  <button className="mt-6 text-[14px] font-semibold text-[#111111] underline-offset-4 hover:underline" onClick={() => useApp.getState().setSheet('help')}>All shortcuts</button>
                 </Reveal>
               </div>
             </div>
@@ -414,29 +398,12 @@ export function Landing() {
           <section id="launch" className="relative flex min-h-[100svh] flex-col justify-end overflow-hidden px-5 pb-20 pt-10 md:px-8 md:pb-24">
             <div className="relative mx-auto max-w-[860px] text-center">
               <Reveal><H2><Words text="The future of cardiac learning" /> <Words text="is immersive." delay={0.25} /></H2></Reveal>
-              <Reveal delay={0.08}><Lead className="mx-auto mt-5 max-w-[560px]">Open the simulator now. It runs in your browser and in the Meta Quest 3.</Lead></Reveal>
-              <Reveal delay={0.14} className="mt-9 flex flex-wrap items-center justify-center gap-3">
-                <button className="lp-btn !min-h-[52px] !px-8 !text-[16px]" onClick={go.simulator}>Launch CARDIOVERSE <ArrowRight size={17} aria-hidden /></button>
-                <button className="lp-btn-ghost !min-h-[52px]" onClick={vr.enter}><Glasses size={17} aria-hidden /> Enter VR</button>
-              </Reveal>
-              <p className="mt-4 text-[12.5px] text-[#5f636b]">An educational simulation, not clinically validated and not medical advice.</p>
+              <Reveal delay={0.08}><Lead className="mx-auto mt-5 max-w-[560px]">Keep scrolling: the page ends inside the simulator. It runs in your browser and in the Meta Quest 3.</Lead></Reveal>
+<EnterBar />
+              <p className="mx-auto mt-6 max-w-[640px] text-[11.5px] leading-relaxed text-[#6b7079]">An educational simulation, not clinically validated and not medical advice. Body and heart models: Z-Anatomy by Gauthier Kervyn (CC BY-SA 4.0), built on BodyParts3D by DBCLS (CC BY 4.0); the adapted models are shared under CC BY-SA 4.0. <a className="underline underline-offset-2 hover:text-[#111111]" href="https://github.com/shriharihpattar-creator/VR_BASED_HEART_SURGERY" target="_blank" rel="noreferrer">Source on GitHub</a></p>
             </div>
           </section>
 
-          <footer className="border-t border-[#e4e6ea] bg-white px-5 py-10 text-[12px] leading-relaxed text-[#6b7079] md:px-8">
-            <div className="mx-auto flex max-w-[1240px] flex-col gap-5 md:flex-row md:items-start md:justify-between">
-              <div className="max-w-[660px] space-y-2">
-                <p className="flex items-center gap-2 text-[13px] font-semibold text-[#111111]"><HeartPulse size={15} aria-hidden /> CARDIOVERSE: VR-Based Surgical Complication Training System – Human Heart</p>
-                <p>Educational simulation. Not a clinically validated training system, and not medical advice.</p>
-                <p>Body and heart models: Z-Anatomy by Gauthier Kervyn (CC BY-SA 4.0), built on BodyParts3D by DBCLS (CC BY 4.0). The adapted models are shared under CC BY-SA 4.0.</p>
-              </div>
-              <div className="flex flex-wrap gap-x-5 gap-y-2 text-[13px]">
-                <button className="hover:text-[#111111]" onClick={() => useApp.getState().setSheet('help')}>Help</button>
-                <button className="hover:text-[#111111]" onClick={() => useApp.getState().setSheet('credits')}>Credits</button>
-                <a className="hover:text-[#111111]" href="https://github.com/shriharihpattar-creator/VR_BASED_HEART_SURGERY" target="_blank" rel="noreferrer">Source on GitHub</a>
-              </div>
-            </div>
-          </footer>
         </div>
       </Root.Provider>
       <Toast />
@@ -445,6 +412,32 @@ export function Landing() {
 }
 
 /* ================================================================== pieces */
+
+/** The end of the page: once the reader reaches the bottom, a red line fills and the simulator opens. Scrolling back up
+ *  cancels it. (Enter on the keyboard still opens it at any time.) */
+function EnterBar() {
+  const root = useContext(Root); const [armed, setArmed] = useState(false); const reduce = useReducedMotion();
+  useEffect(() => {
+    const el = root?.current; if (!el) return;
+    let t = 0;
+    const check = () => {
+      const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 4 && el.scrollTop > el.clientHeight;
+      setArmed(atEnd);
+      window.clearTimeout(t);
+      if (atEnd) t = window.setTimeout(() => { if (useApp.getState().screen === 'start') launch().simulator(); }, reduce ? 600 : 1500);
+    };
+    el.addEventListener('scroll', check, { passive: true }); check();
+    return () => { el.removeEventListener('scroll', check); window.clearTimeout(t); };
+  }, [root, reduce]);
+  return (
+    <div className="mx-auto mt-10 flex max-w-[360px] flex-col items-center gap-3" data-testid="enter-bar" role="status" aria-live="polite">
+      <p className="text-[14px] font-semibold text-[#111111]">{armed ? 'Stepping inside…' : 'Keep scrolling to enter the simulation'}</p>
+      <span className="relative h-[3px] w-full overflow-hidden rounded-full bg-[#f1d2d6]">
+        <span className="absolute inset-y-0 left-0 w-full origin-left rounded-full bg-[#ce1126]" style={{ transform: `scaleX(${armed ? 1 : 0})`, transition: armed ? `transform ${reduce ? 0.6 : 1.5}s linear` : 'transform .3s ease' }} />
+      </span>
+    </div>
+  );
+}
 
 /** Shared with the page: which preview view is chosen, and whether the preview is on screen. */
 const pv = { step: 0, visible: false };
@@ -458,7 +451,7 @@ const AUTO_MS = 5000;
 function Preview({ sref, openView }: { sref: RefObject<HTMLElement | null>; openView: () => void }) {
   const root = useContext(Root); const reduce = useReducedMotion();
   const [step, setStep] = useState(pv.step);
-  const [auto, setAuto] = useState(!reduce);
+  const [auto] = useState(!reduce);
   const inView = useInView(sref, { root: root ?? undefined, amount: 0.45 });
 
   const select = (i: number) => {
@@ -486,8 +479,7 @@ function Preview({ sref, openView }: { sref: RefObject<HTMLElement | null>; open
           <h2 className="mt-3 text-[26px] font-semibold leading-[1.08] tracking-[-0.03em] md:text-[36px]">The real simulator, running behind this page.</h2>
           <div className="mt-5 space-y-1" role="tablist" aria-label="Preview views">
             {STEPS.map((st, i) => (
-              <button key={st.key} role="tab" aria-selected={i === step} onClick={() => { setAuto(false); select(i); }}
-                className={`relative w-full overflow-hidden rounded-2xl px-3 py-2.5 text-left transition-colors duration-500 md:px-4 md:py-3 ${i === step ? 'bg-white shadow-[0_1px_2px_rgba(16,18,22,.06)]' : 'hover:bg-white/70'}`}>
+              <div key={st.key} aria-current={i === step ? 'true' : undefined} className="relative block w-full rounded-2xl px-4 py-3 text-left">
                 <span className="flex items-center gap-3">
                   <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] transition-all duration-500 ${i === step ? 'lp-metal' : 'bg-[#eef0f2]'}`}><st.icon size={15} aria-hidden /></span>
                   <span className={`text-[16px] font-semibold transition-colors duration-500 ${i === step ? 'text-[#111111]' : 'text-[#6b7079]'}`}>{st.t}</span>
@@ -502,13 +494,10 @@ function Preview({ sref, openView }: { sref: RefObject<HTMLElement | null>; open
                   <span aria-hidden key={step} className="absolute inset-x-4 bottom-1 h-[2px] origin-left rounded-full bg-[#111111]/70"
                     style={{ animation: `lp-progress ${AUTO_MS}ms linear forwards`, animationPlayState: inView ? 'running' : 'paused' }} />
                 )}
-              </button>
+              </div>
             ))}
           </div>
-          <div className="mt-5 flex flex-wrap items-center gap-3">
-            <button className="lp-btn !min-h-10 !px-5 !text-[14px]" onClick={openView}>Open this view <ArrowUpRight size={15} aria-hidden /></button>
-            <span className="text-[12px] text-[#6b7079]">{auto ? 'Changes every few seconds' : 'Pick a view'}</span>
-          </div>
+          <p className="mt-5 text-[12px] text-[#6b7079]">The heart changes view every few seconds.</p>
         </Reveal>
         <div className="relative hidden md:block">
           <div className="lp-glass absolute bottom-0 right-0 w-[290px] rounded-2xl p-4">
@@ -529,11 +518,11 @@ function Feature({ n, src, icon: I, t, d, cta, onClick, delay, className = '', w
   return (
     <Reveal delay={delay} className={className}>
       <article className="lp-bento group flex h-full flex-col overflow-hidden">
-        <button onClick={onClick} aria-label={`${t}: ${cta}`} className={`relative m-2 block overflow-hidden rounded-[18px] bg-[#f5f5f7] ${wide ? 'aspect-[16/10] md:flex-1 md:aspect-auto md:min-h-[300px]' : 'aspect-[16/10]'}`}>
+        <div className={`relative m-2 block overflow-hidden rounded-[18px] bg-[#f5f5f7] ${wide ? 'aspect-[16/10] md:flex-1 md:aspect-auto md:min-h-[300px]' : 'aspect-[16/10]'}`}>
           <Settle><img src={img(src)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-[1200ms] ease-[cubic-bezier(.22,1,.36,1)] group-hover:scale-[1.05]" /></Settle>
-        </button>
+        </div>
         <div className="flex flex-1 flex-col p-6 pt-4">
-          <p className="flex items-center gap-2 text-[20px] font-semibold tracking-[-0.01em]"><I size={18} className="text-[#5d626b]" aria-hidden /> {t}</p>
+          <p className="flex items-center gap-2 text-[20px] font-semibold tracking-[-0.01em]"><I size={18} className="text-[#ce1126]" aria-hidden /> {t}</p>
           <p className="mt-2 text-[15px] leading-relaxed text-[#5d626b]">{d}</p>
           <div className="mt-auto pt-6"><More onClick={onClick}>{cta}</More></div>
         </div>
@@ -553,7 +542,7 @@ function Settle({ children }: { children: ReactNode }) {
 
 /** All 14 procedures: search, group tabs, a drills-only switch; each card is a link (#practice/<id> or #drill/<id>). */
 function Library({ onPractise, onCase }: { onPractise: (id: TreatmentId, surprise?: boolean) => void; onCase: () => void }) {
-  const [g, setG] = useState('all'); const [q, setQ] = useState(''); const [drills, setDrills] = useState(false);
+  const g = 'all', q = '', drills = false;
   const ql = q.trim().toLowerCase();
   const match = (id: TreatmentId) => (!drills || !!SURPRISE_FOR[id]) && (!ql || [PROCEDURES[id].name, PROCEDURES[id].summary, CONDITIONS[TREATMENT_FOR[id]].name, SURPRISE_FOR[id]?.name ?? '']
     .join(' ').toLowerCase().includes(ql));
@@ -566,35 +555,6 @@ function Library({ onPractise, onCase }: { onPractise: (id: TreatmentId, surpris
           <Reveal><p className="lp-eyebrow mb-4">Procedure library</p><H2><Count to={ALL.length} /> <Words text="procedures." /><br /><Words text="One beating heart." delay={0.15} /></H2></Reveal>
           <Reveal delay={0.08}><Lead>From a coronary stent to open-heart valve surgery. Each runs step by step with real instruments and live vital signs. Complication drills add an emergency that strikes even when you do everything right.</Lead></Reveal>
         </div>
-        <div className="mt-10 flex flex-wrap items-center gap-3">
-          <label className="relative flex h-11 min-w-[260px] flex-1 items-center sm:max-w-[360px]">
-            <Search size={16} aria-hidden className="pointer-events-none absolute left-4 text-[#5f636b]" />
-            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search procedures, conditions…" aria-label="Search procedures"
-              className="h-11 w-full rounded-full border border-[#dfe2e6] bg-white pl-10 pr-4 text-[14px] text-[#111111] placeholder:text-[#6b7079] focus:border-[#111111] focus:outline-none" />
-          </label>
-          <button role="switch" aria-checked={drills} onClick={() => setDrills(!drills)} className="flex h-11 items-center gap-2.5 whitespace-nowrap rounded-full border border-[#dfe2e6] bg-white px-4 text-[14px] font-medium text-[#3c4047]">
-            <span aria-hidden className={`relative h-[18px] w-[30px] rounded-full transition-colors duration-300 ${drills ? 'bg-[#111111]' : 'bg-[#d5d8dd]'}`}>
-              <span className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white shadow transition-[left] duration-300 ${drills ? 'left-[14px]' : 'left-[2px]'}`} />
-            </span>
-            Complication drills only
-          </button>
-          <div className="flex-1" />
-          <span className="whitespace-nowrap"><More onClick={onCase}>Or start a patient case</More></span>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <div role="tablist" aria-label="Procedure groups" className="flex flex-wrap gap-2">
-            {GROUPS.map((x) => {
-              const n = x.ids.filter(match).length;
-              return (
-                <button key={x.id} role="tab" aria-selected={g === x.id} onClick={() => setG(x.id)}
-                  className={`relative h-10 rounded-full px-4 text-[14px] font-medium transition-colors duration-300 ${g === x.id ? 'text-white' : 'bg-white text-[#3c4047] hover:bg-[#eceef1]'}`}>
-                  {g === x.id && <motion.span layoutId="lp-tab" className="absolute inset-0 rounded-full bg-[#111111]" transition={{ duration: 0.4, ease: EASE }} />}
-                  <span className="relative">{x.t} <span className={g === x.id ? 'text-white/70' : 'text-[#6b7079]'}>{n}</span></span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
         <p className="mt-4 text-[13px] text-[#5f636b]" aria-live="polite" data-testid="library-count">Showing {list.length} of {ALL.length} {ALL.length === 1 ? 'procedure' : 'procedures'}{drills ? ' with a complication drill' : ''}{ql ? ` matching “${q.trim()}”` : ''}</p>
         <motion.div layout className="mt-5 grid gap-4 sm:grid-cols-2" initial="hide" whileInView="show" viewport={{ root: root ?? undefined, once: true, amount: 0.1 }}
           transition={{ staggerChildren: 0.05 }}>
@@ -602,36 +562,26 @@ function Library({ onPractise, onCase }: { onPractise: (id: TreatmentId, surpris
             {list.map((id) => {
               const p = PROCEDURES[id]; const drill = drills ? SURPRISE_FOR[id] : undefined;
               const tools = new Set(p.steps.map((s) => s.tool).filter(Boolean)).size;
-              const href = `#${drill ? 'drill' : 'practice'}/${id}`;
               return (
-                <motion.a layout key={(drill ? 'd-' : '') + id} href={href}
-                  onClick={(e) => { e.preventDefault(); try { history.replaceState(null, '', href); } catch { /* ignore */ } onPractise(id, !!drill); }}
+                <motion.div layout key={(drill ? 'd-' : '') + id}
                   variants={{ hide: { opacity: 0, y: 24 }, show: { opacity: 1, y: 0 } }} exit={{ opacity: 0, scale: 0.97 }}
                   transition={{ duration: 0.6, ease: EASE }} aria-label={drill ? `Drill: ${p.name}, ${drill.name.toLowerCase()}` : `Practice ${p.name}`}
-                  className="lp-bento group flex flex-col p-6 text-left">
+                  className="lp-bento flex flex-col p-6 text-left">
                   <span className="flex items-center justify-between gap-3">
                     {drill
                       ? <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fff1f0] px-2.5 py-1 text-[11px] font-semibold text-[#b0141a]"><span className="h-1.5 w-1.5 rounded-full bg-[#d70015]" aria-hidden />Emergency drill</span>
-                      : <span className="rounded-full bg-[#f1f2f4] px-2.5 py-1 text-[11px] font-semibold text-[#4a4f57]">{CONDITIONS[TREATMENT_FOR[id]].name}</span>}
-                    <span className="lp-metal flex h-8 w-8 items-center justify-center rounded-full opacity-0 transition-all duration-500 group-hover:opacity-100"><ArrowUpRight size={15} aria-hidden /></span>
+                      : <span className="rounded-full bg-[#fdeef0] px-2.5 py-1 text-[11px] font-semibold text-[#b20f22]">{CONDITIONS[TREATMENT_FOR[id]].name}</span>}
                   </span>
                   <span className="mt-4 text-[19px] font-semibold tracking-[-0.01em] text-[#111111]">{p.name}</span>
                   <span className="mt-1.5 line-clamp-2 text-[14px] leading-snug text-[#5d626b]">{drill ? `${drill.name}. Recognize it from the monitor, then rescue the patient.` : p.summary}</span>
                   <span className="mt-5 flex items-center gap-4 border-t border-[#eef0f2] pt-4 text-[12px] font-medium text-[#5f636b]">
                     <span>{p.steps.length} {p.steps.length === 1 ? 'step' : 'steps'}</span><span>{tools} {tools === 1 ? 'instrument' : 'instruments'}</span>
-                    <span className="ml-auto text-[#111111]">{drill ? 'Start drill' : 'Practice'}</span>
                   </span>
-                </motion.a>
+                </motion.div>
               );
             })}
           </AnimatePresence>
         </motion.div>
-        {!list.length && (
-          <div className="mt-6 rounded-[20px] border border-dashed border-[#d5d8dd] p-8 text-center text-[15px] text-[#3c4047]">
-            No procedure matches{ql ? ` “${q.trim()}”` : ''}{drills ? ' with a complication drill' : ''}.
-            <button className="ml-2 font-semibold text-[#111111] underline-offset-4 hover:underline" onClick={() => { setQ(''); setDrills(false); setG('all'); }}>Show all</button>
-          </div>
-        )}
       </div>
     </section>
   );
@@ -640,7 +590,7 @@ function Library({ onPractise, onCase }: { onPractise: (id: TreatmentId, surpris
 function HowStep({ n, t, d, cta, onClick, delay }: { n: number; t: string; d: string; cta: string; onClick: () => void; delay: number }) {
   return (
     <Reveal delay={delay} className="relative text-center">
-      <span className="lp-metal mx-auto flex h-[68px] w-[68px] items-center justify-center rounded-full text-[22px] font-semibold">{n}</span>
+      <span className="mx-auto flex h-[60px] w-[60px] items-center justify-center rounded-full border-2 border-[#ce1126] text-[22px] font-semibold text-[#ce1126]">{n}</span>
       <h3 className="mx-auto mt-6 max-w-[300px] text-[21px] font-semibold leading-tight tracking-[-0.01em]">{t}</h3>
       <p className="mx-auto mt-2 max-w-[320px] text-[15px] leading-relaxed text-[#5d626b]">{d}</p>
       <div className="mt-5"><More onClick={onClick}>{cta}</More></div>
@@ -648,7 +598,6 @@ function HowStep({ n, t, d, cta, onClick, delay }: { n: number; t: string; d: st
   );
 }
 
-const RHYTHMS: [ConditionId, string][] = [['normal', 'Sinus'], ['af', 'AFib'], ['vf', 'VFib'], ['chb', 'Block']];
 
 /** Live heart rate with a pulse on every real beat (QRS from the engine), and rhythm previews on the live heart. */
 function LiveBadge({ hr }: { hr: number }) {
@@ -671,12 +620,6 @@ function LiveBadge({ hr }: { hr: number }) {
         <span ref={icon} className="inline-flex"><HeartPulse size={17} className="text-[#ce1126]" aria-hidden /></span>
         <span data-testid="live-rate">{hr > 0 ? `${hr} bpm` : 'No organized beat'}, {lc(CONDITIONS[cond].rhythm)}</span>
       </p>
-      <div className="flex gap-1 rounded-full bg-[#f1f2f4] p-1" role="group" aria-label="Preview a rhythm on the live heart">
-        {RHYTHMS.map(([c, t]) => (
-          <button key={c} aria-pressed={cond === c} onClick={() => useApp.getState().setCond(c)}
-            className={`h-7 rounded-full px-3 text-[12px] font-semibold transition-colors duration-200 ${cond === c ? (c === 'vf' ? 'bg-[#d70015] text-white' : 'bg-[#111111] text-white') : 'text-[#3c4047] hover:bg-white'}`}>{t}</button>
-        ))}
-      </div>
     </div>
   );
 }
@@ -801,23 +744,9 @@ function Marquee({ items }: { items: string[] }) {
 
 function CopyLink() {
   const url = canonicalUrl();
-  const [done, setDone] = useState(false);
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(url); } catch {
-      const r = document.createRange(); const el = document.getElementById('vr-url'); if (el) { r.selectNodeContents(el); const s = getSelection(); s?.removeAllRanges(); s?.addRange(r); }
-    }
-    setDone(true); window.setTimeout(() => setDone(false), 1800);
-  };
   return (
-    <div className="mt-2 flex items-center gap-2 rounded-2xl border border-[#e4e6ea] bg-[#f7f8f9] p-1.5 pl-4">
-      <code id="vr-url" className="min-w-0 flex-1 truncate text-[13px] text-[#3c4047]">{url.replace(/^https?:\/\//, '')}</code>
-      <button onClick={copy} className="lp-btn !min-h-9 !px-3.5 !text-[13px]" aria-live="polite">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.span key={done ? 'y' : 'n'} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }} className="inline-flex items-center gap-1.5">
-            {done ? <><Check size={14} aria-hidden /> Copied</> : <><Copy size={14} aria-hidden /> Copy</>}
-          </motion.span>
-        </AnimatePresence>
-      </button>
+    <div className="mt-2 rounded-2xl border border-[#e4e6ea] bg-[#f7f8f9] px-4 py-2.5">
+      <code id="vr-url" className="block truncate text-[13px] text-[#3c4047]">{url.replace(/^https?:\/\//, '')}</code>
     </div>
   );
 }
