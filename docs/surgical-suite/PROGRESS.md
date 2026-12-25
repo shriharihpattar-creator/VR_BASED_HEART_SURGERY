@@ -8,7 +8,9 @@ Branch `feature/surgical-suite` (local; never pushed). Resume from the first unc
 |---|---|
 | P0 Audit & plan | ✅ BASELINE, ASSET_INVENTORY (+ generated table), PLAN (reuse matrix, risks, Mermaid, state and event model, test plan), SECURITY draft |
 | P1 Vertical slice | ✅ Gates green (typecheck, lint, 210 unit tests + secret scan, build, E2E smoke ALL PASS with CSP). Regression run on the Suite build: see below |
-| P2–P10 | ⏳ not started |
+| P2 Theatre realism | ✅ Detailed procedural theatre in metres; per-vertex baked lighting; procedural PBR materials; room-cube reflections; one shadow light; desktop walking and VR teleport; scrub area and corridor; tone mapping decided. Gates green, budget met (106 draw calls, 385k triangles in the theatre view, software renderer) |
+| P3 Characters & dialogue | 🟡 Partial: three rigged CC0 MakeHuman characters in scrubs, caps and fitted masks, with procedural idle, look-at and speaking motion. Not done: walk cycles, the tier-1 voice files, blinks |
+| P4–P10 | ⏳ not started |
 
 ## P1 checklist
 
@@ -39,13 +41,71 @@ Run 25 Dec 2026, 19:13–19:20, all on the Suite build:
 
 `tests/suite_smoke.py` was run with the CSP on and passed all 19 checks (ALL PASS).
 
-## Next (Phase 2)
+## Phase 2 (done) and Phase 3 (partial)
 
-- Theatre realism: props by matrix row, CC0 PBR textures, baked lightmaps and AO.
-- AgX vs PBR Neutral comparison.
-- Teleport.
-- Dev HUD and benchmark route.
-- Draw-call and triangle stats per stage.
+### Theatre (`environment/theatre.js`)
+
+The theatre is pure geometry, shared with the bake. It has two variants from the realism matrix (`procedures/realismMatrix.ts`):
+
+- **cardiac:** includes the heart-lung machine and perfusionist stool;
+- **hybrid:** includes the C-arm, the imaging boom display and lead aprons.
+
+Every room contains:
+
+- the table with its sections, pads, rails, drape and anaesthesia screen;
+- twin LED light heads on spring arms;
+- the laminar canopy and troffers;
+- the anaesthesia workstation (bellows, vaporisers, cylinders, circuit) and its boom;
+- the primary and slave monitors (live);
+- the back table, Mayo stand, kick bucket, ESU cart, IV pole with pumps and bags, defibrillator cart and glass cabinets;
+- the clock and signs;
+- a hermetic sliding door with a vision panel;
+- a scrub room (sink with sensor goosenecks, mirror, cap and mask dispensers, hand-rub) and a corridor.
+
+### Lighting and materials
+
+- **Bake:** `tools/bake_suite.mjs` gives per-vertex AO plus area light from the canopy and panels, with ray-traced shadows (three-mesh-bvh, about 18 s per variant). A unit test fails if the bake is stale.
+- **Materials:** `environment/materials.ts` generates seeded procedural textures: speckled vinyl, HPL, ceiling tiles, brushed steel (anisotropy), drape weave, perforated diffuser and the LED field.
+- **Reflections:** a PMREM cube of the room, rendered once after load.
+- **Shadows:** one shadow-casting light (the surgical light), off on Quest.
+
+### Tone mapping
+
+**Khronos PBR Neutral** chosen over AgX:
+
+- side-by-side screenshots: AgX visibly desaturates the heart tissue and the drapes;
+- Neutral keeps albedo colours (`?tm=agx` to compare).
+
+### Navigation
+
+- **Desktop:** WASD (Shift faster), double-click the floor to step there, collisions against walls, equipment and people.
+- **VR:** teleport onto the floors, snap turn (angle and seated height from the comfort settings).
+- **Enter the theatre:**
+  - desktop: a guided walk through the door, or a cut with reduced motion;
+  - VR: an instant move.
+
+### People
+
+Three CC0 MakeHuman characters (see ASSET_INVENTORY.md for the pipeline and hashes).
+
+- **Arms:** relaxed, and scrubbed staff hold their hands in front.
+- **Idle:** breathing and weight shift.
+- **Look-at:** the head turns towards the learner (clamped, damped).
+- **While speaking:** a nod and a hand gesture; the mask moves on word boundaries; a name tag shows.
+- **Loading:** the people GLBs are cached on first use, not precached.
+
+### Still open
+
+- **Characters:**
+  - walk cycles and waypoints;
+  - two-bone IK pointing and hand-over;
+  - blinks (no eyelid shape keys yet);
+  - LODs and texture atlases (11 materials each);
+  - KTX2.
+- **Measurement:**
+  - dev HUD overlay (stats are exposed as `window.__suite.stats()` and checked by the E2E test);
+  - benchmark route writing JSON;
+  - Quest measurements.
 
 ## Decisions
 
@@ -66,6 +126,11 @@ Run 25 Dec 2026, 19:13–19:20, all on the Suite build:
 6. **Security headers:** implemented for the preview server (CSP with the hash of the inline boot script);
    the dev server sends no CSP because of the React Refresh preamble. `CV_NO_CSP=1` exists only for the older
    Playwright tests.
+
+7. **People:** MakeHuman/MPFB (CC0, rigged), chosen by the user over AI-generated statues or Sketchfab. The
+   theatre machines are modelled in code (the user's choice), so they carry no licence issue.
+8. **Characters load on demand:** the 13 MB of characters are runtime-cached, not precached, so the first visit
+   to the app is not heavier.
 
 ## Blockers
 

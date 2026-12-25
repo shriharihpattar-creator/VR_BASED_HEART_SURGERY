@@ -1,0 +1,177 @@
+// The theatre team: three MakeHuman/MPFB characters (CC0), dressed in scrubs, surgical caps and fitted masks, rigged
+// (53-joint game-engine skeleton). Built in Blender (docs/surgical-suite/ASSET_INVENTORY.md has the pipeline and hashes).
+// Procedural layers on top of the rest pose, all per frame and outside React state:
+//   relaxed arms (scrubbed staff hold their hands in front, between waist and shoulder), breathing, weight shift,
+//   head look-at with clamped, damped rotation (speaker → learner), and while speaking: nods, a hand gesture and the
+//   mask moving with the jaw (word boundaries from the voice drive it). Never motionless while speaking.
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { useSuite } from '../app/store';
+import type { Speaker } from '../types';
+import { SPEAKER_NAME } from '../dialogue/lines';
+
+export interface Member { role: Speaker; file: string; pos: [number, number, number]; yaw: number; scrubbed: boolean }
+export const TEAM: Member[] = [
+  { role: 'SURGEON', file: 'surgeon.glb', pos: [-0.3, 0, -1.62], yaw: 0.25, scrubbed: true },            // across the table
+  { role: 'SCRUB_NURSE', file: 'scrubnurse.glb', pos: [1.0, 0, -1.2], yaw: -0.55, scrubbed: true },        // by the back table
+  { role: 'ANAESTHETIST', file: 'anaesthetist.glb', pos: [-1.2, 0, -0.25], yaw: 1.2, scrubbed: false },    // at the head end
+];
+export const TEAM_COLLIDERS: [number, number, number, number][] = TEAM.map(({ pos: [x, , z] }) => [x - 0.28, z - 0.28, x + 0.28, z + 0.28]);
+
+const loader = new GLTFLoader();
+const tmpV = new THREE.Vector3(), tmpW = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), tmpQ2 = new THREE.Quaternion();
+
+/** Rotate a bone so that its child points along `dir` (world space), blending by `k`. */
+function aim(bone: THREE.Bone, child: THREE.Object3D, dir: THREE.Vector3, k = 1) {
+  bone.updateWorldMatrix(true, false); child.updateWorldMatrix(true, false);
+  const a = bone.getWorldPosition(tmpV), b = child.getWorldPosition(tmpW);
+  const cur = b.sub(a).normalize();
+  const delta = tmpQ.setFromUnitVectors(cur, dir.clone().normalize());
+  const parentQ = bone.parent ? bone.parent.getWorldQuaternion(tmpQ2) : new THREE.Quaternion();
+  const worldQ = bone.getWorldQuaternion(new THREE.Quaternion());
+  const target = delta.multiply(worldQ);                     // new world rotation
+  const local = parentQ.clone().invert().multiply(target);   // back to the parent's space
+  bone.quaternion.slerp(local, k);
+}
+
+interface Rig { root: THREE.Group; bones: Record<string, THREE.Bone>; rest: Map<THREE.Bone, THREE.Quaternion>; mask: THREE.Object3D | null; head0: THREE.Quaternion }
+
+function setup(scene: THREE.Group, m: Member): Rig {
+  const bones: Record<string, THREE.Bone> = {}; let mask: THREE.Object3D | null = null;
+  scene.traverse((o) => {
+    if ((o as THREE.Bone).isBone) bones[o.name] = o as THREE.Bone;
+    if (o.name.toLowerCase().includes('mask') && (o as THREE.Mesh).isMesh) mask = o;
+    const mesh = o as THREE.SkinnedMesh;
+    if (mesh.isMesh) {
+      mesh.castShadow = true; mesh.frustumCulled = false;
+      const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.MeshPhysicalMaterial[];
+      for (const mat of mats) {
+        const n = mat.name;
+        if (/eyebrow|eyelash/i.test(n)) { mat.alphaTest = 0.4; mat.transparent = false; mat.depthWrite = true; continue; }
+        mat.transparent = false; mat.depthWrite = true; mat.alphaTest = 0; mat.envMapIntensity = 0.45;
+        if (/body|ears|lips|fingernails/i.test(n)) {        // skin: soft, no plastic clearcoat, a little sheen for the translucent look
+          mat.roughness = 0.55; mat.clearcoat = 0; if ('sheen' in mat) { mat.sheen = 0.25; mat.sheenRoughness = 0.6; mat.sheenColor = new THREE.Color('#ffb59a'); }
+          mat.envMapIntensity = 0.35;
+        } else if (/high-poly/i.test(n)) { mat.roughness = 0.12; mat.clearcoat = 1; }   // eyes: wet
+        else if (/scrubs|cap|mask/i.test(n)) { mat.roughness = 0.9; mat.metalness = 0; mat.clearcoat = 0; if ('sheen' in mat) { mat.sheen = 0.5; mat.sheenRoughness = 0.8; } }
+        else if (/shoes/i.test(n)) { mat.roughness = 0.6; mat.clearcoat = 0.2; }
+        mat.needsUpdate = true;
+      }
+    }
+  });
+  // relaxed pose from the A-pose: upper arms down and slightly forward; scrubbed staff hold their hands in front
+  for (const s of ['l', 'r'] as const) {
+    const up = bones[`upperarm_${s}`], lo = bones[`lowerarm_${s}`], hand = bones[`hand_${s}`];
+    if (!up || !lo || !hand) continue;
+    const side = s === 'l' ? 1 : -1;
+    scene.updateMatrixWorld(true);
+    aim(up, lo, new THREE.Vector3(0.12 * side, -1, m.scrubbed ? 0.28 : 0.08));
+    scene.updateMatrixWorld(true);
+    aim(lo, hand, m.scrubbed ? new THREE.Vector3(-0.55 * side, 0.25, 1) : new THREE.Vector3(0.02 * side, -1, 0.25));
+  }
+  const rest = new Map<THREE.Bone, THREE.Quaternion>();
+  for (const b of Object.values(bones)) rest.set(b, b.quaternion.clone());
+  return { root: scene, bones, rest, mask, head0: bones.head?.quaternion.clone() ?? new THREE.Quaternion() };
+}
+
+function Person({ m, rig, seed }: { m: Member; rig: Rig; seed: number }) {
+  const { camera } = useThree();
+  const speaking = useRef(0);
+  const lastWord = useRef(0);
+  const look = useRef(new THREE.Quaternion());
+  useEffect(() => useSuite.subscribe((s, p) => {
+    if (s.subtitle?.speaker === m.role && s.speaking !== p.speaking) lastWord.current = performance.now();
+  }), [m.role]);
+  useFrame((st, dt) => {
+    const t = st.clock.elapsedTime + seed * 3.1;
+    const sub = useSuite.getState().subtitle;
+    const isSpeaking = sub?.speaker === m.role;
+    speaking.current = THREE.MathUtils.damp(speaking.current, isSpeaking ? 1 : 0, 4, dt);
+    const B = rig.bones;
+    for (const [b, q] of rig.rest) b.quaternion.copy(q);   // start from the rest pose each frame
+    // breathing and weight shift
+    const br = Math.sin(t * 1.6) * 0.012, sway = Math.sin(t * 0.37) * 0.02;
+    if (B.spine_03) B.spine_03.rotateX(br);
+    if (B.spine_01) B.spine_01.rotateZ(sway * 0.5);
+    if (B.pelvis) B.pelvis.rotateZ(-sway * 0.35);
+    // speaking: small nods and a hand gesture
+    const s = speaking.current;
+    const g = (Math.sin(t * 2.2) * 0.5 + 0.5) * s;
+    if (g > 0.01 && B.lowerarm_r && B.hand_r) {
+      rig.root.updateMatrixWorld(true);
+      // lift the right forearm a little and bring it forward (world space, so the rig's bone axes don't matter)
+      const up = new THREE.Vector3(0, 0.5, 0.6).applyAxisAngle(new THREE.Vector3(0, 1, 0), m.yaw);
+      const cur = B.hand_r.getWorldPosition(new THREE.Vector3()).sub(B.lowerarm_r.getWorldPosition(new THREE.Vector3())).normalize();
+      aim(B.lowerarm_r, B.hand_r, cur.add(up.multiplyScalar(0.6 * g)));
+    }
+    // head look-at: towards the learner (camera), clamped to ±60° yaw and ±25° pitch, damped
+    const head = B.head;
+    if (head) {
+      head.updateWorldMatrix(true, false);
+      const hp = head.getWorldPosition(new THREE.Vector3());
+      const target = camera.getWorldPosition(new THREE.Vector3());
+      const toT = target.sub(hp);
+      const yawWorld = Math.atan2(toT.x, toT.z) - m.yaw;
+      const yaw = THREE.MathUtils.clamp(Math.atan2(Math.sin(yawWorld), Math.cos(yawWorld)), -1.05, 1.05);
+      const pitch = THREE.MathUtils.clamp(-Math.atan2(toT.y, Math.hypot(toT.x, toT.z)), -0.45, 0.45) + Math.sin(t * 5.3) * 0.05 * s;
+      const Y = new THREE.Vector3(0, 1, 0);
+      const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(Y, m.yaw + yaw * 0.7);
+      const want = new THREE.Quaternion().setFromAxisAngle(right, pitch * 0.8).multiply(new THREE.Quaternion().setFromAxisAngle(Y, yaw * 0.7));
+      look.current.slerp(want, 1 - Math.exp(-dt * 3));
+      const parentQ = head.parent!.getWorldQuaternion(new THREE.Quaternion());
+      const worldNow = head.getWorldQuaternion(new THREE.Quaternion());
+      const worldWant = look.current.clone().multiply(worldNow);
+      head.quaternion.copy(parentQ.invert().multiply(worldWant));
+    }
+    // the mask moves with the jaw for a moment after each spoken word
+    if (rig.mask) {
+      const open = Math.max(0, 1 - (performance.now() - lastWord.current) / 180) * s;
+      rig.mask.scale.set(1, 1 + open * 0.06, 1 + open * 0.03);
+    }
+  });
+  return (
+    <group position={m.pos} rotation-y={m.yaw} name={`team-${m.role.toLowerCase()}`}>
+      <primitive object={rig.root} />
+      <NameTag role={m.role} />
+    </group>
+  );
+}
+
+/** A small name tag over the person who is speaking. */
+function NameTag({ role }: { role: Speaker }) {
+  const tex = useMemo(() => {
+    const c = document.createElement('canvas'); c.width = 384; c.height = 80; const g = c.getContext('2d')!;
+    g.fillStyle = 'rgba(17,17,17,0.82)'; g.beginPath(); g.roundRect(0, 0, 384, 80, 40); g.fill();
+    g.fillStyle = '#fff'; g.font = '600 38px Inter Variable, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(SPEAKER_NAME[role], 192, 42);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  }, [role]);
+  const ref = useRef<THREE.Sprite>(null);
+  useFrame((_, dt) => {
+    const on = useSuite.getState().subtitle?.speaker === role;
+    const m = ref.current?.material; if (!m) return;
+    m.opacity = THREE.MathUtils.damp(m.opacity, on ? 1 : 0, 6, dt); ref.current!.visible = m.opacity > 0.02;
+  });
+  useEffect(() => () => tex.dispose(), [tex]);
+  return <sprite ref={ref} position={[0, 2.0, 0]} scale={[0.34, 0.07, 1]}><spriteMaterial map={tex} transparent opacity={0} depthTest={false} /></sprite>;
+}
+
+export function Team() {
+  const [rigs, setRigs] = useState<(Rig | null)[]>(TEAM.map(() => null));
+  useEffect(() => {
+    let alive = true;
+    TEAM.forEach((m, i) => {
+      loader.load(`${import.meta.env.BASE_URL}models/suite/people/${m.file}`, (g) => {
+        if (!alive) return;
+        const rig = setup(g.scene, m);
+        setRigs((r) => { const n = [...r]; n[i] = rig; return n; });
+      }, undefined, () => { /* missing file: that person is simply not shown */ });
+    });
+    return () => { alive = false; };
+  }, []);
+  useEffect(() => () => {
+    for (const r of rigs) r?.root.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh) { me.geometry.dispose(); const ms = Array.isArray(me.material) ? me.material : [me.material]; for (const x of ms) { for (const v of Object.values(x)) if ((v as THREE.Texture)?.isTexture) (v as THREE.Texture).dispose(); x.dispose(); } } });
+  }, [rigs]);
+  return <group name="team">{TEAM.map((m, i) => rigs[i] && <Person key={m.role} m={m} rig={rigs[i]!} seed={i} />)}</group>;
+}

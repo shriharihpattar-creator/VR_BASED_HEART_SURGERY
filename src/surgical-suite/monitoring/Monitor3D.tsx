@@ -8,6 +8,7 @@ import { physio, useSuite } from '../app/store';
 
 // across the table from the learner, slightly to the right, at eye level (as on a boom in many theatres)
 export const MONITOR_POS = new THREE.Vector3(0.42, 1.42, -1.38);
+export const PRIMARY_POS = new THREE.Vector3(-1.05, 1.78, -1.32);
 const LOOK_COOLDOWN = 10;
 
 export function lookAtMonitor(via: 'hover' | 'gaze' | 'keyboard') {
@@ -43,14 +44,22 @@ export function Monitor3D() {
     }
   });
   return (
-    <group position={MONITOR_POS} rotation-y={rotY}>
-      {/* boom arm to the ceiling */}
-      <mesh position={[0, 0.85, -0.08]}><cylinderGeometry args={[0.025, 0.025, 1.3, 10]} /><meshStandardMaterial color="#e9ecef" roughness={0.5} /></mesh>
-      <mesh position={[0, 0, -0.03]}><boxGeometry args={[0.66, 0.43, 0.05]} /><meshStandardMaterial ref={bezel} color="#2a2e33" roughness={0.45} emissive="#2f8cff" emissiveIntensity={0} /></mesh>
-      <mesh name="patient-monitor" onPointerOver={() => lookAtMonitor('hover')}>
-        <planeGeometry args={[0.6, 0.375]} />
-        <meshBasicMaterial map={tex} toneMapped={false} />
-      </mesh>
-    </group>
+    <>
+      {/* slave display across the table (housing and arm are part of the theatre) */}
+      <group position={MONITOR_POS} rotation-y={rotY}>
+        <mesh position={[0, 0, -0.03]}><boxGeometry args={[0.62, 0.395, 0.004]} /><meshStandardMaterial ref={bezel} color="#111316" roughness={0.4} emissive="#2f8cff" emissiveIntensity={0} /></mesh>
+        <mesh name="patient-monitor" onPointerOver={() => lookAtMonitor('hover')}>
+          <planeGeometry args={[0.6, 0.375]} />
+          <meshBasicMaterial map={tex} toneMapped={false} />
+        </mesh>
+      </group>
+      {/* primary monitor on the anaesthesia boom (same picture) */}
+      <group position={PRIMARY_POS} rotation-y={Math.PI / 3}>
+        <mesh position={[0, 0, 0.0235]} onPointerOver={() => lookAtMonitor('hover')}>
+          <planeGeometry args={[0.46, 0.29]} />
+          <meshBasicMaterial map={tex} toneMapped={false} />
+        </mesh>
+      </group>
+    </>
   );
 }

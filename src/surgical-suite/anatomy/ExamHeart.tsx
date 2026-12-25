@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { loadHeart } from '../../heart/HeartSim';
 import type { HeartData } from '../../heart/types';
 import { physio, useSuite } from '../app/store';
-import { TRAY } from '../environment/Room';
+import { TRAY } from '../environment/theatre';
 import { handOf, pulse } from '../../vr/haptics';
 import type { Hand } from '../types';
 

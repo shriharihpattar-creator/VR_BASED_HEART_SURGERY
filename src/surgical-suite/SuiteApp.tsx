@@ -1,23 +1,36 @@
 // CARDIOVERSE Surgical Suite (Phase 1 vertical slice): the theatre shell, the patient monitor driven by the physiology
 // worker, the examination heart, the team's voice with subtitles, and a report built from what was recorded.
 // Lazy-loaded; while it is open the main simulator canvas is unmounted (one WebGL context on the Quest).
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
-import { XR, XROrigin, IfInSessionMode, useXRControllerLocomotion } from '@react-three/xr';
+import { XR, IfInSessionMode } from '@react-three/xr';
 import * as THREE from 'three';
 import { ArrowLeft, Glasses, Pause, Play, Square } from 'lucide-react';
 import { xrStore } from '../vr/xrStore';
 import { useVRSupport } from '../vr/useVRSupport';
 import { SceneBoundary, ContextGuard } from '../ui/Recover';
 import { Panel3D, Button3D } from '../vr/ui3d';
-import { Room, TheatreLights, TRAY } from './environment/Room';
+import { Theatre } from './environment/Theatre';
+import { Team, TEAM_COLLIDERS } from './characters/Team';
+import { DesktopNav, XRNav, nav, walkIn, stepTo } from './environment/Navigation';
+import { rowFor } from './procedures/realismMatrix';
+import type { Variant } from './environment/theatre';
 import { Monitor3D, lookAtMonitor } from './monitoring/Monitor3D';
 import { ExamHeart } from './anatomy/ExamHeart';
 import { ReportView } from './reporting/ReportView';
 import { physio, useSuite } from './app/store';
 import { SCENARIOS } from './scenarios';
 import { LABEL, type Stage } from './types';
+
+const QUEST = typeof navigator !== 'undefined' && /OculusBrowser|Quest/i.test(navigator.userAgent);
+const params = () => (typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams());
+/** Environment from the realism matrix; ?variant=hybrid|cardiac overrides it (for previews and the benchmark). */
+function variantFor(kind: ReturnType<typeof rowFor>['kind']): Variant {
+  const v = params().get('variant'); return v === 'hybrid' || v === 'cardiac' ? v : rowFor(kind).environment;
+}
+/** Khronos PBR Neutral by default (keeps tissue and steel close to their true colour); ?tm=agx to compare. */
+function toneMapping() { return params().get('tm') === 'agx' ? THREE.AgXToneMapping : THREE.NeutralToneMapping; }
 
 const STAGE_NAME: Partial<Record<Stage, string>> = {
   ENTRY: 'Cardiac theatre', TEAM_BRIEFING: 'Team briefing', SCENARIO_SELECT: 'Choose a scenario', ANATOMY_EXAM: 'Anatomy examination',
@@ -26,19 +39,16 @@ const STAGE_NAME: Partial<Record<Stage, string>> = {
 
 /** Test hook: window.__suite.project(x, y, z) → CSS pixel position of a world point (used by the E2E tests). */
 function ProbeHook() {
-  const { camera, gl } = useThree();
+  const { camera, gl, scene } = useThree();
   useEffect(() => {
     const w = window as unknown as { __suite?: Record<string, unknown> };
     w.__suite = w.__suite ?? {};
+    // scene cost of the last frame and what is loaded (dev HUD, benchmark and E2E tests read this)
+    w.__suite.stats = () => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles, geometries: gl.info.memory.geometries, textures: gl.info.memory.textures,
+      team: (scene.getObjectByName('team')?.children.length ?? 0), eye: camera.position.toArray().map((x) => Math.round(x * 100) / 100) });
     w.__suite.project = (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(camera); const r = gl.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; };
-  }, [camera, gl]);
+  }, [camera, gl, scene]);
   return null;
-}
-
-function XRRig() {
-  const origin = useRef<THREE.Group>(null);
-  useXRControllerLocomotion(origin, false, { type: 'snap', degrees: 30, deadZone: 0.6 }, 'left');
-  return <XROrigin ref={origin} position={[0, 0, 0.45]} />;
 }
 
 /** In VR: the current stage, its main action and the latest subtitle on panels beside the tray. */
@@ -46,7 +56,7 @@ function XRStagePanel() {
   const s = useSuite();
   const action = stageAction(s.stage);
   return (
-    <group position={[-0.62, 1.3, -0.15]} rotation-y={0.6}>
+    <group position={s.stage === 'ENTRY' ? [-1.9, 1.35, 4.55] : [-0.62, 1.3, -0.15]} rotation-y={s.stage === 'ENTRY' ? -0.35 : 0.6}>
       <Panel3D w={0.5} h={0.3} eyebrow="Educational simulation" title={STAGE_NAME[s.stage] ?? s.stage} body={stageText(s.stage)}>
         {action && <Button3D label={action.label} primary w={0.24} position={[0, -0.11, 0.004]} onPress={action.run} name="xr-stage-action" />}
       </Panel3D>
@@ -57,7 +67,7 @@ function XRStagePanel() {
 
 function stageText(st: Stage): string {
   switch (st) {
-    case 'ENTRY': return 'You are joining a supervised training simulation in a cardiac theatre. The team speaks; subtitles are always on.';
+    case 'ENTRY': return 'You are in the scrub area outside Theatre 1. Walk in to join a supervised training simulation; the team speaks, and subtitles are always on.';
     case 'TEAM_BRIEFING': return 'Listen to the team. The anaesthetist will ask you to check the monitor.';
     case 'SCENARIO_SELECT': return 'Today: an anatomy examination of the heart on a sterile tray, with a simulated patient on the monitor.';
     case 'ANATOMY_EXAM': return 'Pick up the heart, turn it, and name the chambers and great vessels. It beats with the patient on the monitor.';
@@ -68,7 +78,7 @@ function stageText(st: Stage): string {
 function stageAction(st: Stage): { label: string; run: () => void } | null {
   const s = useSuite.getState();
   switch (st) {
-    case 'ENTRY': return { label: 'Enter the theatre', run: () => useSuite.getState().enter() };
+    case 'ENTRY': return { label: 'Enter the theatre', run: () => { walkIn(); useSuite.getState().enter(); } };
     case 'TEAM_BRIEFING': return { label: 'Continue', run: () => useSuite.getState().go('SCENARIO_SELECT') };
     case 'SCENARIO_SELECT': return { label: 'Start the examination', run: () => { s.chooseScenario(SCENARIOS[0]); useSuite.getState().go('ANATOMY_EXAM'); } };
     case 'ANATOMY_EXAM': return { label: 'Finish the examination', run: () => useSuite.getState().finish() };
@@ -165,6 +175,9 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
   const [gen, setGen] = useState(0); const restart = useCallback(() => setGen((g) => g + 1), []);
   const stage = useSuite((s) => s.stage);
   const trayGlow = useSuite((s) => s.highlight === 'tray');
+  const sessionId = useSuite((s) => s.sessionId);
+  const kind = useSuite((s) => s.scenario?.kind ?? 'exam');
+  const variant = variantFor(kind);
   useHints();
   useEffect(() => {
     if (useSuite.getState().stage !== 'ENTRY') useSuite.getState().resetAll();
@@ -182,18 +195,20 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
     <div className="fixed inset-0 bg-[#dfe4e8]">
       <div className="absolute inset-0" role="region" aria-label="3D operating theatre">
         <SceneBoundary onRestart={restart}>
-          <Canvas key={gen} camera={{ position: [0.02, 1.62, 0.55], fov: 60, near: 0.01, far: 30 }} dpr={[1, 2]}
+          <Canvas key={gen} shadows={QUEST ? false : 'percentage'} camera={{ position: [-2.7, 1.62, 5.4], fov: 60, near: 0.01, far: 40 }} dpr={QUEST ? 1 : [1, 2]}
             gl={{ antialias: true, powerPreference: 'high-performance' }}
-            onCreated={({ gl }) => { gl.toneMapping = THREE.NeutralToneMapping; gl.toneMappingExposure = 1.0; }}>
+            onCreated={({ gl }) => { gl.toneMapping = toneMapping(); gl.toneMappingExposure = 1.0; }}>
             <XR store={xrStore}>
               <ContextGuard onRestart={restart} />
               <IfInSessionMode deny={['immersive-vr', 'immersive-ar']}>
-                <OrbitControls makeDefault target={[TRAY.x + 0.12, 1.08, -0.6]} enableDamping minDistance={0.25} maxDistance={2.6} maxPolarAngle={Math.PI * 0.62} />
+                <OrbitControls makeDefault enableDamping minDistance={0.2} maxDistance={3} maxPolarAngle={Math.PI * 0.68} />
+                <DesktopNav key={sessionId} start="scrub" />
               </IfInSessionMode>
-              <XRRig />
+              <XRNav key={`xr-${sessionId}`} start="scrub" />
               <ProbeHook />
-              <TheatreLights />
-              <Room trayGlow={trayGlow} />
+              <Theatre variant={variant} doorOpen={nav.doorOpen} trayGlow={trayGlow}
+                onColliders={(c) => { nav.colliders = [...c, ...TEAM_COLLIDERS]; }} onFloorDoubleClick={(p) => stepTo(p)} />
+              <Team />
               <Monitor3D />
               <ExamHeart active={stage === 'ANATOMY_EXAM'} />
               <IfInSessionMode allow={['immersive-vr']}><XRStagePanel /></IfInSessionMode>

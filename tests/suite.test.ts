@@ -267,3 +267,47 @@ describe('security headers (dev and preview servers)', () => {
     expect(BASE_HEADERS['Permissions-Policy']).toContain('xr-spatial-tracking=(self)');
   });
 });
+
+describe('theatre (Phase 2)', () => {
+  it('the committed lighting bake matches the geometry of every variant (run node tools/bake_suite.mjs after changing the scene)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { buildSuite, mergeSuite, vertexCounts, VARIANTS } = await import('../src/surgical-suite/environment/theatre.js');
+    for (const v of VARIANTS) {
+      const counts = vertexCounts(mergeSuite(buildSuite(v).parts));
+      const m = JSON.parse(readFileSync(`public/models/suite/bake-${v}.json`, 'utf8')) as { keys: string[]; counts: number[] };
+      expect(m.keys.map((k, i) => [k, m.counts[i]])).toEqual(Object.entries(counts));
+    }
+  });
+  it('stays within the draw-call and triangle budget for the static scene', async () => {
+    const { buildSuite, mergeSuite, VARIANTS } = await import('../src/surgical-suite/environment/theatre.js');
+    for (const v of VARIANTS) {
+      const merged = mergeSuite(buildSuite(v).parts);
+      const tris = Object.values(merged).reduce((a, g) => a + (g.index ? g.index.count : g.getAttribute('position').count) / 3, 0);
+      expect(Object.keys(merged).length).toBeLessThanOrEqual(30);
+      expect(tris).toBeLessThan(150000);
+    }
+  });
+  it('walking: rooms and the open doorway are walkable; walls, closed door and equipment are not', async () => {
+    const { walkable, slide } = await import('../src/surgical-suite/environment/nav');
+    const { buildSuite } = await import('../src/surgical-suite/environment/theatre.js');
+    const col = buildSuite('cardiac').colliders as [number, number, number, number][];
+    expect(walkable(0, 0.45, col, false)).toBe(true);           // learner's place
+    expect(walkable(-2.7, 5.4, col, false)).toBe(true);         // scrub-area spawn
+    expect(walkable(-1.6, 3.5, col, false)).toBe(false);        // closed door
+    expect(walkable(-1.6, 3.5, col, true)).toBe(true);          // open door
+    expect(walkable(0, -0.9, col, true)).toBe(false);           // operating table
+    expect(walkable(5, 0, col, true)).toBe(false);              // outside the building
+    expect(slide(0, 0.3, 0, -0.15, col, true)).toEqual([0, 0.3]);   // a step into the Mayo stand: no move
+    expect(slide(0, 0.3, 0.1, -0.15, col, true)).toEqual([0.1, 0.3]); // sliding along it
+  });
+  it('realism matrix: catheter procedures never open the chest; heart handling only in exam or SAVR exposure; nothing ships reviewed', async () => {
+    const { REALISM } = await import('../src/surgical-suite/procedures/realismMatrix');
+    for (const r of REALISM) {
+      if (r.kind === 'pci' || r.kind === 'teer' || r.kind === 'tavr') { expect(r.openChest).toBe(false); expect(r.heartHandling).toBe('none'); expect(r.environment).toBe('hybrid'); }
+      if (r.kind === 'savr') expect(r.environment).toBe('cardiac');
+      expect(r.medicalReviewStatus).toBe('unreviewed');
+      expect(r.sources.every((x) => /^https:\/\//.test(x.url))).toBe(true);
+    }
+    expect(REALISM.filter((r) => r.available).map((r) => r.kind)).toEqual(['exam']);
+  });
+});
