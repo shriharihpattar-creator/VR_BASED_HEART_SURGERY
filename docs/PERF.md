@@ -11,13 +11,14 @@ Budget used for the Quest: under 100 draw calls; about 250k triangles in the bod
 
 | View | High: calls / triangles / points | Light (Quest): calls / triangles / points | Within budget on Light? |
 | --- | --- | --- | --- |
-| Body | 86 / 929,646 / 18,025 | 86 / 298,577 / 3,000 | calls yes; triangles about 20% over |
-| Heart | 80 / 174,806 / 0 | 80 / 174,806 / 0 | calls yes; triangles about 17% over |
-| Inside the left ventricle | 31 / 164,318 / 2,100 | 31 / 164,318 / 2,100 | calls yes; triangles about 10% over |
-| Procedure (mitral clip, X-ray on) | 97 / 325,492 / 2,100 | 99 / 217,214 / 2,100 | calls just under; triangles about 45% over |
+| Body | 90 / 1,280,128 / 18,025 | 90 / 366,927 / 3,000 | calls yes; triangles about 47% over |
+| Heart | 79 / 173,638 / 0 | 79 / 173,638 / 0 | calls yes; triangles about 16% over |
+| Inside the left ventricle | 34 / 165,550 / 3,010 | 34 / 165,550 / 3,010 | calls yes; triangles about 10% over |
+| Procedure (mitral clip, X-ray on) | 98 / 324,364 / 3,010 | 98 / 216,046 / 3,010 | calls just under; triangles about 44% over |
 
-These match the measurements taken before this round of work (same views, 2026-12-24 morning) to within 2 draw
-calls, so Phases 1-3 added no scene cost. The VR comfort vignette adds one draw call only while it is showing.
+Re-measured 25 Dec 2026 (`tests/perf_stats.py`, software renderer). The body view grew from 298,577 triangles at
+Light (24 Dec) after the more muscular body, the face detail and the finger muscles; the other views are within a few
+draw calls and about 1% of the earlier figures.
 
 ## Change made: X-ray and ICE image read-back no longer stalls the frame
 

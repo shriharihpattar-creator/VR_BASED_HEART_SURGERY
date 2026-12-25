@@ -363,7 +363,7 @@ export function Landing() {
                   <ol className="mt-5 space-y-5">
                     <Num n={1} t="Open the Meta Quest Browser." />
                     <Num n={2} t="Go to this address:"><CopyLink /></Num>
-                    <Num n={3} t="Press Enter VR at the top of the page." />
+                    <Num n={3} t="Scroll to the end of this page (or press Enter), then press Enter VR at the top." />
                   </ol>
                   <p className="mt-6 text-[12px] leading-snug text-[#6b7079]">Tested in Meta's WebXR emulator; checks on a real Quest are still to be done.</p>
                 </Reveal>

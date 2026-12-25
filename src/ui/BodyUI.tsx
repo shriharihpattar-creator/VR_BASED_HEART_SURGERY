@@ -8,6 +8,15 @@ import { engine } from '../engine/engine';
 import type { LayerKey } from '../body/BodyScene';
 import { GLASS } from './style';
 
+/** The heart hotspot sits on top of the heart: pass the mouse wheel through to the 3D view, so scrolling onto the heart
+ *  still zooms and lifts it out of the body (the button would otherwise swallow the wheel). */
+function forwardWheel(e: React.WheelEvent) {
+  const canvas = document.querySelector<HTMLCanvasElement>('[aria-label="3D heart view"] canvas') ?? document.querySelector('canvas');
+  if (!canvas) return;
+  const n = e.nativeEvent;
+  canvas.dispatchEvent(new WheelEvent('wheel', { deltaX: n.deltaX, deltaY: n.deltaY, deltaZ: n.deltaZ, deltaMode: n.deltaMode, clientX: n.clientX, clientY: n.clientY, screenX: n.screenX, screenY: n.screenY, ctrlKey: n.ctrlKey, shiftKey: n.shiftKey, altKey: n.altKey, metaKey: n.metaKey, bubbles: true, cancelable: true }));
+}
+
 type Preset = { id: string; label: string; on: LayerKey[]; see?: boolean };
 const ALL: LayerKey[] = ['skin', 'muscles', 'skeleton', 'organs', 'brain', 'arteries', 'veins', 'flow', 'heart'];
 const PRESETS: Preset[] = [
@@ -64,7 +73,7 @@ export function HeartHotspot() {
   }, [shown]);
   return (
     <div ref={dot} className={`pointer-events-none absolute left-0 top-0 z-10 transition-opacity duration-300 ${shown ? 'opacity-100' : 'opacity-0'}`} aria-hidden={!shown}>
-      <button onClick={() => setSpace('heart')} aria-label="Open the heart" tabIndex={shown ? 0 : -1}
+      <button onClick={() => setSpace('heart')} onWheel={forwardWheel} aria-label="Open the heart" tabIndex={shown ? 0 : -1}
         className="pointer-events-auto absolute -left-[18px] -top-[18px] grid h-9 w-9 place-items-center rounded-full bg-white/90 shadow-[0_4px_14px_rgba(200,20,30,.35)] ring-2 ring-[#e0303a]">
         <span aria-hidden className="absolute inset-0 animate-ping rounded-full bg-[#e0303a]/25 [animation-duration:1.6s]" />
         <HeartPulse size={17} className="relative text-[#d0242a]" aria-hidden />
