@@ -1,4 +1,5 @@
-import { Glasses, HeartPulse, Settings } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { BookOpen, ChartLine, CircleQuestionMark, Ellipsis, Glasses, Heart, HeartPulse, ListChecks, Settings, Stethoscope, type LucideIcon } from 'lucide-react';
 import { useApp } from '../app/store';
 import { useVRSupport } from '../vr/useVRSupport';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -16,6 +17,11 @@ export function GlobalBar() {
   );
 }
 
+const EASE = [0.4, 0, 0.2, 1] as const;
+const SHELL = 'border border-[#e6e8eb] bg-white/[0.96] shadow-[0_10px_30px_-14px_rgba(16,18,22,0.28),inset_0_1px_0_#fff]';
+
+/** The simulator's top bar: a floating pill with the three main places (the current one shows its name), a ⋯ menu
+ *  for the rest, and a separate round button for VR. */
 function SimBar() {
   const { screen, go, mode, exitCase, setSheet, sheet } = useApp();
   const vr = useVRSupport();
@@ -29,29 +35,81 @@ function SimBar() {
     s.setSpace('body');
     go('start');
   };
-  const link = (label: string, active: boolean, onClick: () => void) => (
-    <button onClick={onClick} aria-current={active ? 'page' : undefined} className={`relative hidden h-12 px-3 text-[13.5px] transition-colors duration-300 sm:block ${active ? 'font-semibold text-[#111111]' : 'text-[#5d626b] hover:text-[#111111]'}`}>{label}{active && <span aria-hidden className="absolute inset-x-3 bottom-2.5 h-px bg-[#111111]" />}</button>
-  );
+  const quiz = sheet === 'quiz';
+  const items: { label: string; icon: LucideIcon; active: boolean; act: () => void }[] = [
+    { label: 'Heart', icon: Heart, active: screen === 'sim' && mode === 'explore' && !quiz, act: () => { if (mode === 'case') exitCase(); setSheet(null); go('sim'); } },
+    { label: 'Training', icon: Stethoscope, active: screen === 'sim' && mode === 'case' && !quiz, act: () => { go('sim'); setSheet('newcase'); } },
+    { label: 'Quiz', icon: ListChecks, active: quiz, act: () => { useApp.setState({ quiz: null }); setSheet('quiz'); } },
+  ];
+  const presenting = vr.state === 'presenting';
   return (
-    <header className="fixed inset-x-0 top-0 z-30 h-12 border-b border-[#e9ebee] bg-white/95">
-      <nav className="flex h-12 items-center gap-1 px-4" aria-label="Main">
-        <button onClick={goHome} aria-label="CARDIOVERSE home" className="mr-5 flex items-center gap-2.5">
-          <span className="lp-metal flex h-7 w-7 items-center justify-center rounded-[9px]"><HeartPulse size={14} className="text-[#111111]" aria-hidden /></span>
-          <span className="hidden text-[14px] font-semibold tracking-[0.08em] text-[#111111] min-[420px]:inline">CARDIOVERSE</span>
+    <header className="pointer-events-none fixed inset-x-0 top-0 z-30 h-14">
+      <nav className="flex h-14 items-center gap-3 px-4" aria-label="Main">
+        <button onClick={goHome} aria-label="CARDIOVERSE home" className="pointer-events-auto mr-1 flex items-center gap-2.5">
+          <span className="lp-metal flex h-8 w-8 items-center justify-center rounded-[10px]"><HeartPulse size={15} className="text-[#111111]" aria-hidden /></span>
+          <span className="hidden text-[14px] font-semibold tracking-[0.08em] text-[#111111] lg:inline">CARDIOVERSE</span>
         </button>
-        {link('Heart', screen === 'sim' && mode === 'explore', () => { if (mode === 'case') exitCase(); go('sim'); })}
-        {link('Training', screen === 'sim' && mode === 'case', () => { go('sim'); setSheet('newcase'); })}
-        {link('Quiz', sheet === 'quiz', () => { useApp.setState({ quiz: null }); setSheet('quiz'); })}
-        {link('Progress', sheet === 'progress', () => setSheet('progress'))}
-        {link('Help', false, () => setSheet('help'))}
-        {link('Credits', false, () => setSheet('credits'))}
+        <div className={`pointer-events-auto flex h-11 items-center gap-0.5 rounded-full p-1 ${SHELL}`}>
+          {items.map(({ label, icon: Icon, active, act }) => (
+            <button key={label} onClick={act} aria-label={label} title={label} aria-current={active ? 'page' : undefined}
+              className={`relative flex h-9 items-center rounded-full outline-offset-2 transition-colors duration-300 ${active ? 'px-3.5 text-[#111111]' : 'w-10 justify-center text-[#6b7079] hover:text-[#111111]'}`}>
+              {active && <motion.span layoutId="sim-nav" aria-hidden className="absolute inset-0 rounded-full bg-[#eef0f2]" transition={{ duration: 0.35, ease: EASE }} />}
+              <Icon size={18} strokeWidth={active ? 2.2 : 1.8} fill={active ? 'currentColor' : 'none'} className="relative" aria-hidden />
+              {active && <span className="relative ml-2 hidden text-[13.5px] font-semibold min-[420px]:inline">{label}</span>}
+            </button>
+          ))}
+          <MoreMenu />
+        </div>
         <div className="flex-1" />
-        <button className="mr-2 flex h-8 w-8 items-center justify-center rounded-[9px] text-[#5d626b] transition-colors hover:bg-[#f1f2f4] hover:text-[#111111]" aria-label="Settings" onClick={() => setSheet('settings')}><Settings size={17} /></button>
-        <button className="pill pill-primary !min-h-8 !px-4 !text-[13px]" onClick={vr.enter} disabled={vr.state === 'checking'}
-          title={vr.reason}>
-          <Glasses size={16} aria-hidden /> <span className="max-sm:sr-only">{vr.state === 'presenting' ? 'Exit VR' : 'Enter VR'}</span>
+        <button onClick={vr.enter} disabled={vr.state === 'checking'} title={vr.reason} aria-label={presenting ? 'Exit VR' : 'Enter VR'}
+          className={`pointer-events-auto flex h-11 items-center justify-center rounded-full bg-[#111111] text-white shadow-[0_10px_26px_-12px_rgba(16,18,22,0.55),inset_0_1px_0_rgba(255,255,255,0.14)] transition-colors duration-300 hover:bg-[#2a2d33] disabled:opacity-60 max-md:w-11 md:gap-2 md:px-4`}>
+          <Glasses size={18} aria-hidden />
+          <span className="hidden text-[13px] font-semibold md:inline">{presenting ? 'Exit VR' : 'Enter VR'}</span>
         </button>
       </nav>
     </header>
+  );
+}
+
+/** ⋯: the less frequent places (progress, help, credits, settings) in a small menu. */
+function MoreMenu() {
+  const { sheet, setSheet } = useApp();
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  const entries: { label: string; icon: LucideIcon; key: 'progress' | 'help' | 'credits' | 'settings' }[] = [
+    { label: 'Progress', icon: ChartLine, key: 'progress' },
+    { label: 'Help', icon: CircleQuestionMark, key: 'help' },
+    { label: 'Credits', icon: BookOpen, key: 'credits' },
+    { label: 'Settings', icon: Settings, key: 'settings' },
+  ];
+  const active = entries.some((e) => e.key === sheet);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); root.current?.querySelector('button')?.focus(); } };
+    document.addEventListener('pointerdown', away); document.addEventListener('keydown', esc, true);
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc, true); };
+  }, [open]);
+  return (
+    <div ref={root} className="relative">
+      <button onClick={() => setOpen((o) => !o)} aria-label="More" title="More" aria-haspopup="menu" aria-expanded={open}
+        className={`flex h-9 w-10 items-center justify-center rounded-full transition-colors duration-300 ${open || active ? 'bg-[#eef0f2] text-[#111111]' : 'text-[#6b7079] hover:text-[#111111]'}`}>
+        <Ellipsis size={18} aria-hidden />
+      </button>
+      <AnimatePresence>
+        {open && (
+          <motion.div role="menu" aria-label="More" initial={{ opacity: 0, y: -6, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -4, scale: 0.98 }}
+            transition={{ duration: 0.18, ease: EASE }} style={{ transformOrigin: 'top left' }}
+            className={`absolute left-0 top-12 w-48 rounded-[18px] p-1.5 ${SHELL}`}>
+            {entries.map(({ label, icon: Icon, key }) => (
+              <button key={key} role="menuitem" onClick={() => { setOpen(false); setSheet(key); }}
+                className={`flex w-full items-center gap-3 rounded-[12px] px-3 py-2 text-left text-[13.5px] transition-colors ${sheet === key ? 'bg-[#eef0f2] font-semibold text-[#111111]' : 'text-[#3d4148] hover:bg-[#f4f5f7] hover:text-[#111111]'}`}>
+                <Icon size={16} aria-hidden /> {label}
+              </button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
 }

@@ -135,7 +135,7 @@ const NAV: [string, string][] = [['experience', 'Experience'], ['simulation', 'S
 
 /** The landing page's top bar (the simulator has its own). */
 export function LandingNav() {
-  const section = useApp((s) => s.landingSection);
+  // minimal: the wordmark only (scrolling moves through the page; the end of the page enters the simulator)
   return (
     <header className="lp fixed inset-x-0 top-0 z-30 h-14 bg-white/[0.94]">
       <nav className="relative mx-auto flex h-14 max-w-[1240px] items-center gap-2 px-5 md:px-8" aria-label="Main">
@@ -143,15 +143,6 @@ export function LandingNav() {
           <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#ce1126]"><HeartPulse size={16} className="text-white" aria-hidden /></span>
           <span className="text-[15px] font-semibold tracking-[0.08em]">CARDIOVERSE</span>
         </button>
-        <div className="absolute left-1/2 hidden -translate-x-1/2 items-center lg:flex">
-          {NAV.map(([id, l]) => (
-            <button key={id} onClick={() => jumpTo(id)} aria-current={section === id ? 'true' : undefined}
-              className={`relative h-14 px-3.5 text-[14px] transition-colors duration-300 ${section === id ? 'font-semibold text-[#111111]' : 'text-[#5d626b] hover:text-[#111111]'}`}>
-              {l}
-              {section === id && <motion.span layoutId="lp-nav" className="absolute inset-x-3.5 bottom-3 h-[2px] rounded-full bg-[#ce1126]" transition={{ duration: 0.4, ease: EASE }} />}
-            </button>
-          ))}
-        </div>
         <div className="flex-1" />
       </nav>
     </header>

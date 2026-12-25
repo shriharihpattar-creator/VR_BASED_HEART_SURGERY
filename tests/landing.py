@@ -33,10 +33,12 @@ async def main():
         await to('simulation'); res['preview_view'] = await ev(f"{ST}.landingSection === 'simulation' && ({ST}.view.labels || {ST}.view.xray || {ST}.view.explode || {ST}.view.elec || {ST}.view.flow)")
         await to('procedures'); res['procedures_xray'] = await ev(f"{ST}.landingSection === 'procedures' && {ST}.view.xray")
         await to('how'); res['how_electrical'] = await ev(f"{ST}.landingSection === 'how' && {ST}.view.elec")
-        # top bar jumps to a section
-        await ev("document.getElementById('landing').scrollTo(0, 0)"); await pg.wait_for_timeout(1200)
-        await pg.get_by_role('navigation', name='Main').get_by_role('button', name='Procedures', exact=True).click(); await pg.wait_for_timeout(2500)
-        res['nav_jump'] = abs(await ev("document.getElementById('procedures').getBoundingClientRect().top") - 56) < 40
+        # minimal top bar: the wordmark only (it scrolls back to the top)
+        await ev("document.getElementById('landing').scrollTo(0, 2400)"); await pg.wait_for_timeout(1200)
+        nav = pg.get_by_role('navigation', name='Main')
+        only_logo = await nav.get_by_role('button').count() == 1
+        await nav.get_by_role('button', name='CARDIOVERSE home').click(); await pg.wait_for_timeout(2500)
+        res['nav_minimal'] = only_logo and await ev("document.getElementById('landing').scrollTop") < 40
         # scrolling to the end enters the simulator; scrolling back up first cancels
         await ev("(() => { const el = document.getElementById('landing'); el.scrollTo(0, el.scrollHeight); })()"); await pg.wait_for_timeout(500)
         res['armed_text'] = await pg.get_by_test_id('enter-bar').inner_text()
