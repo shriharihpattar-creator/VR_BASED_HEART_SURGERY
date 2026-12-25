@@ -90,10 +90,10 @@ async def main():
         res['open_this_view_keeps_xray'] = await ev(f"{ST}.screen === 'sim' && {ST}.space === 'heart' && {ST}.view.xray")
         res['home_after_open_view'] = await home()
 
-        # leaving from the bottom, where the 3D view had stopped drawing
+        # leaving from the bottom: the heart comes along behind the page all the way down, so the 3D view keeps drawing there
         await ev("(() => { const el = document.getElementById('landing'); el.scrollTo(0, el.scrollHeight); })()"); await pg.wait_for_timeout(1500)
         f0 = await ev('window.__sim.world.frames'); await pg.wait_for_timeout(800)
-        paused = await ev('window.__sim.world.frames') == f0 and await ev(f"{ST}.landingCovered")
+        paused = await ev('window.__sim.world.frames') > f0 and not await ev(f"{ST}.landingCovered")
         await btn('Launch CARDIOVERSE', exact=False).click(); await pg.wait_for_timeout(2800)
         f1 = await ev('window.__sim.world.frames'); await pg.wait_for_timeout(1500)
         res['launch_from_bottom_resumes_3d'] = paused and await ev('window.__sim.world.frames') - f1 >= 2 and await ev(f"{ST}.screen === 'sim' && {ST}.space === 'heart'")
