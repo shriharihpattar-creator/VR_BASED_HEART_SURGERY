@@ -43,18 +43,18 @@ Pending at the time of the P1 commit; results are appended below when the run fi
 2. **Physiology:** reuse `src/engine` in a worker instead of writing a new model. It is already state-driven
    (BASELINE.md).
 3. **Voice tier:** tier 1 model weights (Kokoro or Piper) cannot be downloaded here (only package registries
-   and GitHub are reachable), so tier 2 (Web Speech) is active. The tier 1 script is documented for running
-   on the user's machine.
+   and GitHub are reachable), so tier 2 (Web Speech) is active. Tier 1 is planned for Phase 3
+   (`scripts/voice/README.md`); no generation script exists yet.
 4. **Lint:** the repo has none. ESLint's TypeScript parser (typescript-eslint) requires TypeScript < 6.1, and
    the repo uses TypeScript 7 (native), so **oxlint 1.99.0** (MIT, dev, pinned) lints `src/surgical-suite/**`
    and the Suite tests.
    - `react/immutability` is off, because react-three-fiber mutates three.js objects in frame loops by design.
    - The existing code is not linted, so it is not reformatted.
+5. **No characters in P1** (📦 NEEDS ASSETS). Voice lines are attributed to roles in subtitles. No placeholder
+   is presented as a person.
 6. **Security headers:** implemented for the preview server (CSP with the hash of the inline boot script);
    the dev server sends no CSP because of the React Refresh preamble. `CV_NO_CSP=1` exists only for the older
    Playwright tests.
-5. **No characters in P1** (📦 NEEDS ASSETS). Voice lines are attributed to roles in subtitles. No placeholder
-   is presented as a person.
 
 ## Blockers
 
