@@ -135,3 +135,11 @@ Three CC0 MakeHuman characters (see ASSET_INVENTORY.md for the pipeline and hash
 ## Blockers
 
 None.
+
+
+## Surgical instruments task (2026-12-25)
+- New stage `SKILLS`, reachable from the scenario choice ("Surgical instruments") or after the examination ("Next: instruments").
+- On the Mayo tray: scalpel, forceps, needle holder, scissors (real size) and a synthetic practice pad. Ten guided steps: pick the scalpel, incise along the dotted line, forceps on the edge, three stitches with the needle holder, cut the ends with the scissors.
+- Desktop: press and drag an instrument; its tip follows the pointer on the pad. XR: grip, hand grab or trigger ray to hold; touch the pad with the tip. Controller vibration on pick, cutting and each step (vibration only, no force feedback).
+- Events `skills.pick` (with `correct`) and `skills.step`; the report adds actions done (of 6) and wrong-instrument picks, from the log only.
+- Status: ✅ desktop E2E (all 6 actions, wrong pick logged, report) · 🧪 XR emulator grip of the scalpel · 🥽 not tried on a Quest headset · 🩺 educational skills practice on a synthetic pad, unreviewed.

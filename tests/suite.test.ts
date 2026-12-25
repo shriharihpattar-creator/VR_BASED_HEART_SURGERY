@@ -311,3 +311,33 @@ describe('theatre (Phase 2)', () => {
     expect(REALISM.filter((r) => r.available).map((r) => r.kind)).toEqual(['exam']);
   });
 });
+
+describe('surgical instruments task', () => {
+  it('is reachable from the scenario choice and after the examination, and ends in a report', async () => {
+    const { canTransition } = await import('../src/surgical-suite/app/stageMachine');
+    const { AVAILABLE_KINDS } = await import('../src/surgical-suite/scenarios');
+    const c = { scenarioKind: 'exam' as const, availableKinds: AVAILABLE_KINDS, prepComplete: false, readinessPassed: false, timeOutDone: false, signOutDone: false };
+    expect(canTransition('SCENARIO_SELECT', 'SKILLS', c).ok).toBe(true);
+    expect(canTransition('ANATOMY_EXAM', 'SKILLS', c).ok).toBe(true);
+    expect(canTransition('SKILLS', 'COMPLETE', c).ok).toBe(true);
+    expect(canTransition('SKILLS', 'ABORTED', c).ok).toBe(true);
+    expect(canTransition('SCENARIO_SELECT', 'SKILLS', { ...c, scenarioKind: null }).ok).toBe(false);
+  });
+  it('report counts instrument actions and wrong picks from the log only', async () => {
+    const { buildReport, SKILL_ACTIONS } = await import('../src/surgical-suite/reporting/report');
+    const { EXAM } = await import('../src/surgical-suite/scenarios');
+    const { validateReport } = await import('../src/surgical-suite/persistence/validate');
+    const events = [
+      { t: 1, type: 'stage', payload: { from: 'SCENARIO_SELECT', to: 'SKILLS' } },
+      { t: 2, type: 'skills.pick', payload: { tool: 'forceps', hand: 'mouse', correct: false } },
+      { t: 3, type: 'skills.pick', payload: { tool: 'scalpel', hand: 'mouse', correct: true } },
+      { t: 4, type: 'skills.step', payload: { step: 'incision along the line', tool: 'scalpel', hand: 'mouse' } },
+    ] as never[];
+    const r = buildReport({ id: 'abc', createdAt: new Date().toISOString(), seed: 1, scenario: EXAM, events, recording: { v: 1, numerics: [], strips: [], markers: [] } as never, endedAt: 5 });
+    expect(r.feedback.some((f) => f.includes(`1 of ${SKILL_ACTIONS} instrument actions`))).toBe(true);
+    expect(r.feedback.some((f) => f.includes('did not need 1 time'))).toBe(true);
+    expect(r.timeline.some((x) => x.text.includes('Done: incision'))).toBe(true);
+    const v = validateReport(JSON.parse(JSON.stringify(r)));
+    expect(v.ok || (v as { reason: string }).reason !== 'bad event').toBe(true);
+  });
+});

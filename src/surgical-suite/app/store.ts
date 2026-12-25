@@ -101,6 +101,7 @@ export const useSuite = create<SuiteState>((set, get) => ({
     const say = get().sayLine;
     if (to === 'TEAM_BRIEFING') { say('brief.welcome'); say('brief.monitor'); }
     if (to === 'ANATOMY_EXAM') say('exam.intro');
+    if (to === 'SKILLS') say('skills.intro');
     if (to === 'COMPLETE') say('exam.done');
     return true;
   },
@@ -140,7 +141,7 @@ export const useSuite = create<SuiteState>((set, get) => ({
   /** End the session: close the recording, build the report from it and the event log, save it, show it. */
   finish: () => {
     const s = get();
-    if (s.stage === 'ANATOMY_EXAM') get().go('COMPLETE');
+    if (s.stage === 'ANATOMY_EXAM' || s.stage === 'SKILLS') get().go('COMPLETE');
     const rec = physio.recorder.finish();
     const rep = buildReport({ id: s.sessionId, createdAt: s.createdAt, seed: s.seed, scenario: s.scenario ?? EXAM, events: get().events, recording: rec, endedAt: physio.t });
     physio.stop();

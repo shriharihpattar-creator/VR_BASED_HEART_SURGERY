@@ -18,6 +18,7 @@ import { rowFor } from './procedures/realismMatrix';
 import type { Variant } from './environment/theatre';
 import { Monitor3D, lookAtMonitor } from './monitoring/Monitor3D';
 import { ExamHeart } from './anatomy/ExamHeart';
+import { Instruments, useSkills, STEPS, skillsDone } from './procedures/Instruments';
 import { ReportView } from './reporting/ReportView';
 import { physio, useSuite } from './app/store';
 import { SCENARIOS } from './scenarios';
@@ -33,7 +34,7 @@ function variantFor(kind: ReturnType<typeof rowFor>['kind']): Variant {
 function toneMapping() { return params().get('tm') === 'agx' ? THREE.AgXToneMapping : THREE.NeutralToneMapping; }
 
 const STAGE_NAME: Partial<Record<Stage, string>> = {
-  ENTRY: 'Cardiac theatre', TEAM_BRIEFING: 'Team briefing', SCENARIO_SELECT: 'Choose a scenario', ANATOMY_EXAM: 'Anatomy examination',
+  ENTRY: 'Cardiac theatre', TEAM_BRIEFING: 'Team briefing', SCENARIO_SELECT: 'Choose a scenario', ANATOMY_EXAM: 'Anatomy examination', SKILLS: 'Surgical instruments',
   COMPLETE: 'Complete', ABORTED: 'Stopped', REPORT: 'Report',
 };
 
@@ -54,11 +55,14 @@ function ProbeHook() {
 /** In VR: the current stage, its main action and the latest subtitle on panels beside the tray. */
 function XRStagePanel() {
   const s = useSuite();
+  useSkills((k) => k.step);
   const action = stageAction(s.stage);
+  const alt = stageAlt(s.stage);
   return (
     <group position={s.stage === 'ENTRY' ? [-1.9, 1.35, 4.55] : [-0.62, 1.3, -0.15]} rotation-y={s.stage === 'ENTRY' ? -0.35 : 0.6}>
       <Panel3D w={0.5} h={0.3} eyebrow="Educational simulation" title={STAGE_NAME[s.stage] ?? s.stage} body={stageText(s.stage)}>
-        {action && <Button3D label={action.label} primary w={0.24} position={[0, -0.11, 0.004]} onPress={action.run} name="xr-stage-action" />}
+        {action && <Button3D label={action.label} primary w={alt ? 0.22 : 0.24} position={[alt ? -0.12 : 0, -0.11, 0.004]} onPress={action.run} name="xr-stage-action" />}
+        {alt && <Button3D label={alt.label} w={0.22} position={[0.12, -0.11, 0.004]} onPress={alt.run} name="xr-stage-alt" />}
       </Panel3D>
       {s.subtitle && <group position={[0.62, 0.55, -0.35]} rotation-y={-0.6}><Panel3D w={0.7} h={0.12} eyebrow={s.subtitle.name} body={s.subtitle.text} /></group>}
     </group>
@@ -71,8 +75,16 @@ function stageText(st: Stage): string {
     case 'TEAM_BRIEFING': return 'Listen to the team. The anaesthetist will ask you to check the monitor.';
     case 'SCENARIO_SELECT': return 'Today: an anatomy examination of the heart on a sterile tray, with a simulated patient on the monitor.';
     case 'ANATOMY_EXAM': return 'Pick up the heart, turn it, and name the chambers and great vessels. It beats with the patient on the monitor.';
+    case 'SKILLS': { const k = useSkills.getState(); return skillsDone(k) ? 'All steps done on the practice pad. Finish to see your report.' : `Step ${k.step + 1} of ${STEPS.length}: ${STEPS[k.step].text}`; }
     default: return '';
   }
+}
+
+/** The second choice on a stage: the instruments task (from the scenario choice, or after the examination). */
+function stageAlt(st: Stage): { label: string; run: () => void } | null {
+  if (st === 'SCENARIO_SELECT') return { label: 'Surgical instruments', run: () => { useSuite.getState().chooseScenario(SCENARIOS[0]); useSuite.getState().go('SKILLS'); } };
+  if (st === 'ANATOMY_EXAM') return { label: 'Next: instruments', run: () => useSuite.getState().go('SKILLS') };
+  return null;
 }
 
 function stageAction(st: Stage): { label: string; run: () => void } | null {
@@ -82,6 +94,7 @@ function stageAction(st: Stage): { label: string; run: () => void } | null {
     case 'TEAM_BRIEFING': return { label: 'Continue', run: () => useSuite.getState().go('SCENARIO_SELECT') };
     case 'SCENARIO_SELECT': return { label: 'Start the examination', run: () => { s.chooseScenario(SCENARIOS[0]); useSuite.getState().go('ANATOMY_EXAM'); } };
     case 'ANATOMY_EXAM': return { label: 'Finish the examination', run: () => useSuite.getState().finish() };
+    case 'SKILLS': return { label: 'Finish', run: () => useSuite.getState().finish() };
     default: return null;
   }
 }
@@ -106,6 +119,8 @@ function Overlay({ onExit }: { onExit: () => void }) {
   const s = useSuite();
   const vr = useVRSupport();
   const action = stageAction(s.stage);
+  const alt = stageAlt(s.stage);
+  const k = useSkills();
   const sc = SCENARIOS[0];
   const exam = s.stage === 'ANATOMY_EXAM';
   const held = s.events.filter((e) => e.type === 'exam.grab').length;
@@ -149,8 +164,22 @@ function Overlay({ onExit }: { onExit: () => void }) {
               <p className="mt-2 text-[13px]" aria-live="polite">Picked up {held}× · {named} structure{named === 1 ? '' : 's'} named</p>
             </>
           )}
+          {s.stage === 'SKILLS' && (
+            <>
+              <ul className="mt-2 space-y-0.5 text-[13px] text-[#5d626b]">
+                <li><b className="text-[#111]">Press and drag</b> an instrument: its tip follows the pointer on the pad. Let go to put it back.</li>
+                <li>In VR: <b className="text-[#111]">grip</b> (or point and pull the trigger) to hold it, touch the pad with the tip.</li>
+              </ul>
+              <ol className="mt-2 grid grid-cols-5 gap-1" aria-label="Steps">
+                {STEPS.map((st, i) => <li key={st.text} title={st.text} className={`h-1.5 rounded-full ${i < k.step ? 'bg-[#111]' : i === k.step ? 'bg-[#ce1126]' : 'bg-[#e6e8eb]'}`} />)}
+              </ol>
+              <p className="mt-2 text-[13px]" aria-live="polite">Incision {Math.round(k.cut / 20 * 100)}% · stitches {k.stitches} of 3{k.held ? ` · holding the ${k.held === 'needleHolder' ? 'needle holder' : k.held}` : ''}</p>
+              {k.hint && <p className="mt-1 text-[13px] text-[#b3261e]" role="alert">{k.hint}</p>}
+            </>
+          )}
           {s.lastBlocked && <p className="mt-2 text-[13px] text-[#b3261e]" role="alert">{s.lastBlocked}</p>}
           {action && <button className="pill pill-primary mt-4 w-full justify-center" onClick={action.run} disabled={s.paused}>{action.label}</button>}
+          {alt && <button className="pill mt-2 w-full justify-center border border-[#e6e8eb] !bg-white" onClick={alt.run} disabled={s.paused}>{alt.label}</button>}
         </section>
       )}
 
@@ -210,7 +239,8 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
                 onColliders={(c) => { nav.colliders = [...c, ...TEAM_COLLIDERS]; }} onFloorDoubleClick={(p) => stepTo(p)} />
               <Team />
               <Monitor3D />
-              <ExamHeart active={stage === 'ANATOMY_EXAM'} />
+              <group visible={stage !== 'SKILLS'}><ExamHeart active={stage === 'ANATOMY_EXAM'} /></group>
+              <Instruments active={stage === 'SKILLS'} />
               <IfInSessionMode allow={['immersive-vr']}><XRStagePanel /></IfInSessionMode>
             </XR>
           </Canvas>

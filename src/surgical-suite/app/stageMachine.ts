@@ -29,6 +29,7 @@ export const TRANSITIONS: Partial<Record<Stage, Partial<Record<Stage, Guard>>>> 
   SCENARIO_SELECT: {
     ANATOMY_EXAM: all(hasScenario, kindAvailable, isExam),
     PREP_CAP_MASK: all(hasScenario, kindAvailable, isProcedure),
+    SKILLS: all(hasScenario, kindAvailable, isExam),
   },
   PREP_CAP_MASK: { SCRUB: ok },
   SCRUB: { GOWN_GLOVE: ok },
@@ -36,7 +37,8 @@ export const TRANSITIONS: Partial<Record<Stage, Partial<Record<Stage, Guard>>>> 
   READINESS_AND_SIGN_IN: { TIME_OUT: (c) => (c.readinessPassed ? null : 'Every readiness check must pass.') },
   TIME_OUT: { PROCEDURE: (c) => (c.timeOutDone ? null : 'Complete the Time Out with the team first.') },
   PROCEDURE: { ANATOMY_EXAM: ok, COMPLETE: ok },
-  ANATOMY_EXAM: { PROCEDURE: (c) => (c.scenarioKind !== 'exam' ? null : 'There is no procedure in the anatomy examination.'), COMPLETE: ok },
+  SKILLS: { COMPLETE: ok },
+  ANATOMY_EXAM: { PROCEDURE: (c) => (c.scenarioKind !== 'exam' ? null : 'There is no procedure in the anatomy examination.'), COMPLETE: ok, SKILLS: all(hasScenario, isExam) },
   COMPLETE: { SIGN_OUT: (c) => (c.scenarioKind !== 'exam' ? null : 'Sign Out is for procedures.'), REPORT: (c) => (c.scenarioKind === 'exam' ? null : 'Do the Sign Out first.') },
   ABORTED: { REPORT: ok },
   SIGN_OUT: { REPORT: (c) => (c.signOutDone ? null : 'Complete the Sign Out first.') },
@@ -45,7 +47,7 @@ export const TRANSITIONS: Partial<Record<Stage, Partial<Record<Stage, Guard>>>> 
 };
 
 /** Stages from which the learner can abort (the session then ends with a partial report). */
-export const ACTIVE: readonly Stage[] = ['TEAM_BRIEFING', 'SCENARIO_SELECT', 'PREP_CAP_MASK', 'SCRUB', 'GOWN_GLOVE', 'READINESS_AND_SIGN_IN', 'TIME_OUT', 'PROCEDURE', 'ANATOMY_EXAM'];
+export const ACTIVE: readonly Stage[] = ['TEAM_BRIEFING', 'SCENARIO_SELECT', 'PREP_CAP_MASK', 'SCRUB', 'GOWN_GLOVE', 'READINESS_AND_SIGN_IN', 'TIME_OUT', 'PROCEDURE', 'ANATOMY_EXAM', 'SKILLS'];
 
 export type TransitionResult = { ok: true; to: Stage } | { ok: false; reason: string };
 

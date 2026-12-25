@@ -33,6 +33,8 @@ function summary(xs: Numerics[], k: keyof Omit<Numerics, 'rhythm' | 't'>): Vital
   return { min: r1(Math.min(...v)), max: r1(Math.max(...v)), mean: r1(v.reduce((a, b) => a + b, 0) / v.length), last: r1(v[v.length - 1]) };
 }
 
+/** Instrument actions in the surgical-skills task (incision, hold the edge, three stitches, cut). */
+export const SKILL_ACTIONS = 6;
 const fmt = (s: number) => `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
 
 export function buildReport(o: { id: string; createdAt: string; seed: number; scenario: Scenario; events: SuiteEvent[]; recording: Recording; endedAt: number }): SuiteReport {
@@ -71,6 +73,13 @@ export function buildReport(o: { id: string; createdAt: string; seed: number; sc
   feedback.push(monitorChecks > 0 ? `You checked the patient monitor ${monitorChecks} time${monitorChecks > 1 ? 's' : ''}.` : 'You did not check the patient monitor. Glance at it regularly, as the anaesthetist asked.');
   if (drops > 0) feedback.push(`The heart was released below table height ${drops} time${drops > 1 ? 's' : ''}; it was returned to the tray.`);
 
+  const skillSteps = ev.filter((e) => e.type === 'skills.step').length;
+  const wrongPicks = ev.filter((e) => e.type === 'skills.pick' && !e.payload.correct).length;
+  if (stages.includes('SKILLS')) {
+    feedback.push(`Surgical skills on the practice pad: ${skillSteps} of ${SKILL_ACTIONS} instrument actions done${skillSteps >= SKILL_ACTIONS ? ' (all of them)' : ''}.`);
+    feedback.push(wrongPicks ? `You picked up an instrument the step did not need ${wrongPicks} time${wrongPicks > 1 ? 's' : ''}. Check the step before reaching for the tray.` : 'You always picked up the instrument the step asked for.');
+  }
+
   const timeline = ev.flatMap((e, k) => {
     const item = (text: string) => [{ t: e.t, text, k }];
     switch (e.type) {
@@ -79,6 +88,8 @@ export function buildReport(o: { id: string; createdAt: string; seed: number; sc
       case 'exam.release': return item(e.payload.dropped ? 'Released the heart below table height' : 'Put the heart back on the tray');
       case 'exam.inspect': return item(`Identified: ${e.payload.part}`);
       case 'monitor.look': return item('Checked the monitor');
+      case 'skills.pick': return item(`Picked up the ${e.payload.tool}${e.payload.correct ? '' : ' (not the one the step needed)'}`);
+      case 'skills.step': return item(`Done: ${e.payload.step} (${e.payload.tool})`);
       case 'session.abort': return item('Session stopped');
       case 'session.pause': return item('Paused');
       case 'session.resume': return item('Resumed');

@@ -5,7 +5,7 @@
 export type Stage =
   | 'ENTRY' | 'TEAM_BRIEFING' | 'SCENARIO_SELECT'
   | 'PREP_CAP_MASK' | 'SCRUB' | 'GOWN_GLOVE' | 'READINESS_AND_SIGN_IN' | 'TIME_OUT'
-  | 'PROCEDURE' | 'ANATOMY_EXAM'
+  | 'PROCEDURE' | 'ANATOMY_EXAM' | 'SKILLS'
   | 'COMPLETE' | 'ABORTED' | 'SIGN_OUT' | 'REPORT' | 'REPLAY';
 
 export type ScenarioKind = 'exam' | 'pci' | 'teer' | 'savr' | 'tavr';
@@ -44,6 +44,8 @@ export type SuiteEvent =
   | { t: number; type: 'exam.release'; payload: { hand: Hand; heldS: number; returnedToTray: boolean; dropped: boolean } }
   | { t: number; type: 'exam.rotate'; payload: { deg: number; hand: Hand } }
   | { t: number; type: 'exam.inspect'; payload: { part: string } }
+  | { t: number; type: 'skills.pick'; payload: { tool: string; hand: Hand; correct: boolean } }
+  | { t: number; type: 'skills.step'; payload: { step: string; tool: string; hand: Hand } }
   | { t: number; type: 'monitor.look'; payload: { via: 'hover' | 'gaze' | 'keyboard' } }
   | { t: number; type: 'physio.marker'; payload: { label: string } };
 
