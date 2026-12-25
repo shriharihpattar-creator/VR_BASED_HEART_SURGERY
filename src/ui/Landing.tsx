@@ -280,28 +280,23 @@ export function Landing() {
           <motion.div style={{ y: heroY, opacity: heroO, willChange: 'transform, opacity' }} className="relative mx-auto flex w-full max-w-[1240px] flex-col items-center px-5 pt-[5vh] text-center md:px-8">
             {/* leaving for the simulator: the words lift away while the heart glides to the middle */}
             <motion.div className="flex flex-col items-center" exit={reduce ? { opacity: 0 } : { y: -40, opacity: 0, filter: 'blur(6px)', transition: { duration: 0.45, ease: [0.4, 0, 1, 1] } }}>
-              <motion.p initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease: EASE }} className="mb-4 flex items-center gap-2.5 text-[13px] text-[#5d626b]">
+              <motion.p initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease: EASE }} className="mb-6 flex items-center gap-2.5 text-[13px] text-[#5d626b]">
                 <span className="flex -space-x-2" aria-hidden>
                   {['explode', 'surgery', 'vr', 'toolcard'].map((n) => <img key={n} src={img(n)} alt="" width={24} height={24} className="h-6 w-6 rounded-full object-cover ring-2 ring-white" />)}
                 </span>
                 Built on <span className="font-semibold text-[#111111]">real anatomy</span> models
               </motion.p>
-              {/* the opening card: frosted glass, black into heart red, white type (after the reference) */}
-              <motion.div initial={{ opacity: 0, y: 18, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 1, delay: 0.05, ease: EASE }}
-                className="lp-redglass relative w-full max-w-[760px] overflow-hidden rounded-[30px] px-7 pb-6 pt-5 text-left text-white md:px-11 md:pb-7 md:pt-6">
-                <div className="flex items-start justify-between text-[13px] leading-tight">
-                  <p><span className="font-semibold">CARDIOVERSE</span><br /><span className="text-white/75">heart surgery simulator</span></p>
-                  <p className="italic text-white/80">Let's step inside</p>
-                </div>
-                <h1 className="lp-hero mt-6 !text-white" style={{ fontSize: 'clamp(40px, min(5.6vw, 8vh), 88px)' }}>
-                  <Words now text="Step inside the" delay={0.1} /><br /><Words now text="human heart." delay={0.3} />
-                </h1>
-                <p className="mt-4 max-w-[460px] text-[16px] leading-[1.5] text-white/80 md:text-[18px]">Heart surgery training on a beating 3D heart, in your browser and in VR.</p>
-                <p className="mt-6 flex items-center gap-3 text-[13.5px] font-medium text-white">
-                  <span aria-hidden className="relative h-8 w-[20px] rounded-full border-2 border-white/85"><span className="absolute left-1/2 top-1.5 h-[7px] w-[3px] -translate-x-1/2 animate-[nudge_1.6s_ease-in-out_infinite] rounded-full bg-white" /></span>
-                  Scroll to step inside
-                </p>
-              </motion.div>
+              <h1 className="lp-hero max-w-[980px]" style={{ fontSize: 'clamp(44px, min(6.6vw, 9.4vh), 104px)' }}>
+                <Words now text="Step inside the" delay={0.1} /><br /><span className="text-[#ce1126]"><Words now text="human heart." delay={0.3} /></span>
+              </h1>
+              <motion.p initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.18, ease: EASE }}
+                className="mt-5 max-w-[440px] text-[17px] leading-[1.5] text-[#3c4047] md:text-[19px]">
+                Heart surgery training on a beating 3D heart, in your browser and in VR.
+              </motion.p>
+              <motion.p initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.28, ease: EASE }} className="mt-7 flex items-center gap-3 text-[14px] font-medium text-[#111111]">
+                <span aria-hidden className="relative h-9 w-[22px] rounded-full border-2 border-[#111111]"><span className="absolute left-1/2 top-1.5 h-2 w-[3px] -translate-x-1/2 animate-[nudge_1.6s_ease-in-out_infinite] rounded-full bg-[#ce1126]" /></span>
+                Scroll to step inside
+              </motion.p>
               <p className="mt-3 text-[12px] text-[#6b7079]">An educational simulation, not clinically validated and not medical advice.</p>
               {still && (
                 <p className="mt-2 max-w-[460px] text-[13px] text-[#3c4047]" role="status">
