@@ -67,7 +67,7 @@ const SLOT: Record<InstrumentId, [number, number, number]> = {
 };
 const ORDER: InstrumentId[] = ['scalpel', 'forceps', 'retractor', 'needleHolder', 'ring', 'scissors'];
 /** Shared with ExamHeart: the heart's root group (heart-local metres) and how far it is opened (0..1). */
-export const examHeart = { root: null as THREE.Group | null, open: 0, opening: false };
+export const examHeart = { root: null as THREE.Group | null, open: 0, opening: false, geo: null as THREE.BufferGeometry | null, centers: null as THREE.Vector3[] | null };
 // mitral valve (heart_data label, × 0.125 m per unit) and three stitch marks around it, in heart-local metres
 const MITRAL = new THREE.Vector3(0.0059, -0.0402, -0.2328).multiplyScalar(0.125);
 const HMARKS = [90, 210, 330].map((a) => MITRAL.clone().add(new THREE.Vector3(Math.cos(a * Math.PI / 180), Math.sin(a * Math.PI / 180), 0).multiplyScalar(0.012)));

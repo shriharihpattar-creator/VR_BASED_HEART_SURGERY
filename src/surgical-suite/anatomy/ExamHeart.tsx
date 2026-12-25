@@ -29,7 +29,7 @@ const QUEST = typeof navigator !== 'undefined' && /OculusBrowser|Quest/i.test(na
 const REGION_COLORS = ['#8a2a22', '#8a2a22', '#9b3a2f', '#9b3a2f', '#a8463c', '#7d3a4a', '#a8463c', '#7d3a4a', '#a8463c'];
 
 function heartMaterial(centers: THREE.Vector3[]) {
-  const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.36, clearcoat: 0.6, clearcoatRoughness: 0.24, sheen: 0.25, sheenColor: new THREE.Color('#ffb0a0') });
+  const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.38, clearcoat: 0.85, clearcoatRoughness: 0.16, sheen: 0.3, sheenColor: new THREE.Color('#ffb8a8') });
   const u = { uCv: { value: 0 }, uCa: { value: 0 }, uC: { value: centers }, uReg: { value: REGION_COLORS.map((c) => new THREE.Color(c)) }, uHi: { value: 0 } };
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
@@ -86,7 +86,7 @@ export function ExamHeart({ active, op = false }: { active: boolean; op?: boolea
       const sum = Array.from({ length: 9 }, () => new THREE.Vector3()), n = new Array(9).fill(0);
       for (let i = 0; i < P.count; i++) { const r = A.getX(i); if (r < 9) { sum[r].x += P.getX(i); sum[r].y += P.getY(i); sum[r].z += P.getZ(i); n[r]++; } }
       const centers = sum.map((v, i) => (n[i] ? v.multiplyScalar(1 / n[i]) : v));
-      if (alive) setData({ geo: g, D, centers }); else g.dispose();
+      if (alive) { setData({ geo: g, D, centers }); examHeart.geo = g; examHeart.centers = centers; } else g.dispose();
     }).catch((e: unknown) => { if (alive) setError(String(e)); });
     return () => { alive = false; };
   }, []);
@@ -103,6 +103,7 @@ export function ExamHeart({ active, op = false }: { active: boolean; op?: boolea
     else if (root.current) root.current.rotation.set(0.2, -0.6, 0);
   }, [op, mat, gl, clip]);
   const beatOn = useRef(false);
+  const tmpV = useMemo(() => new THREE.Vector3(), []);
   useEffect(() => () => { mat?.mat.dispose(); data?.geo.dispose(); }, [mat, data]);
 
   // interaction state (refs: nothing here goes through React state per frame)
@@ -222,7 +223,9 @@ export function ExamHeart({ active, op = false }: { active: boolean; op?: boolea
     mat.u.uCv.value = physio.batches ? physio.sample('cv', cur) : 0;
     mat.u.uCa.value = physio.batches ? physio.sample('ca', cur) : 0;
     mat.u.uHi.value = highlight && active && !held.current ? 0.6 + 0.4 * Math.sin(performance.now() / 160) : 0;
-    if (grabs.current.size === 0) g.position.lerp(target.current, 1 - Math.exp(-dt * 10)); // ease to the tray / lifted pose
+    // floats above its holder with a slow bob (no gravity); held or lifted, it follows the hand or the drag
+    const bob = held.current ? 0 : Math.sin(performance.now() / 900) * 0.004;
+    if (grabs.current.size === 0) g.position.lerp(tmpV.copy(target.current).setY(target.current.y + bob), 1 - Math.exp(-dt * 10)); // ease to the tray / lifted pose
     if (op) { g.updateMatrixWorld(); const c = THREE.MathUtils.lerp(0.12, -0.0125, examHeart.open); clip.copy(OP_PLANE).set(OP_PLANE.normal, c).applyMatrix4(g.matrixWorld); }
     // feel the heartbeat in the hand that holds the heart (controller vibration on each simulated beat)
     const hh = held.current?.hand; const cvNow = mat.u.uCv.value;
@@ -239,6 +242,7 @@ export function ExamHeart({ active, op = false }: { active: boolean; op?: boolea
             onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} />
         )}
       </group>
+      <HeartHolder />
       {label && <PartLabel text={label.text} at={label.at} onDone={() => setLabel(null)} />}
     </group>
   );
@@ -254,4 +258,18 @@ function PartLabel({ text, at, onDone }: { text: string; at: THREE.Vector3; onDo
   }, [text]);
   useEffect(() => { const id = setTimeout(onDone, 3000); return () => { clearTimeout(id); tex.dispose(); }; }, [tex, onDone]);
   return <sprite position={[at.x, at.y + 0.07, at.z]} scale={[0.16, 0.03, 1]}><spriteMaterial map={tex} depthTest={false} transparent /></sprite>;
+}
+
+/** The holder: a glowing ring on the tray with a faint light column; the heart floats above it, held without gravity. */
+function HeartHolder() {
+  const glow = useRef<THREE.MeshBasicMaterial>(null);
+  const beam = useRef<THREE.MeshBasicMaterial>(null);
+  useFrame(() => { const k = 0.5 + 0.5 * Math.sin(performance.now() / 700); if (glow.current) glow.current.opacity = 0.55 + 0.3 * k; if (beam.current) beam.current.opacity = 0.07 + 0.05 * k; });
+  return (
+    <group position={[TRAY.x, TRAY.y + 0.026, TRAY.z]}>
+      <mesh rotation-x={-Math.PI / 2}><torusGeometry args={[0.072, 0.004, 10, 64]} /><meshStandardMaterial color="#d7dde3" metalness={0.9} roughness={0.25} /></mesh>
+      <mesh rotation-x={-Math.PI / 2} position-y={0.003}><ringGeometry args={[0.055, 0.07, 64]} /><meshBasicMaterial ref={glow} color="#59b8ff" transparent opacity={0.7} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} /></mesh>
+      <mesh position-y={0.05}><cylinderGeometry args={[0.06, 0.068, 0.1, 48, 1, true]} /><meshBasicMaterial ref={beam} color="#8fd0ff" transparent opacity={0.1} depthWrite={false} side={THREE.DoubleSide} blending={THREE.AdditiveBlending} toneMapped={false} /></mesh>
+    </group>
+  );
 }

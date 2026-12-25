@@ -149,3 +149,8 @@ None.
 - Feel: controller vibrates on each simulated heartbeat while holding the heart or with an instrument at it (vibration only, no force feedback).
 - Fast strokes on the pad now cut every segment between frames.
 - ✅ desktop E2E (pad fast stroke, all 6 heart steps, report) · 🥽 not tried on a Quest headset.
+
+## Heart hologram and floating holder (2026-12-25)
+- Holographic heart above the operating table (user's reference image): shared heart geometry, faceted see-through shader with rim glow, beats with the simulated patient; orbit rings, a halo, four circular gauges, particles; projector ring on the table. Visual only.
+- Examination heart floats above a glowing holder on the tray with a slow bob; wetter surface (more clearcoat). A procedural skin texture was tried and not shipped (it looked blocky).
+- ✅ desktop screenshot check, no console errors · 🥽 Quest cost not measured.

@@ -18,6 +18,7 @@ import { rowFor } from './procedures/realismMatrix';
 import type { Variant } from './environment/theatre';
 import { Monitor3D, lookAtMonitor } from './monitoring/Monitor3D';
 import { ExamHeart } from './anatomy/ExamHeart';
+import { HeartHologram } from './anatomy/HeartHologram';
 import { Instruments, useSkills, stepsFor, skillsDone, INSTRUMENT_NAME } from './procedures/Instruments';
 import { ReportView } from './reporting/ReportView';
 import { physio, useSuite } from './app/store';
@@ -245,6 +246,7 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
               <Monitor3D />
               <group visible={stage !== 'SKILLS' || skillMode === 'heart'}><ExamHeart active={stage === 'ANATOMY_EXAM'} op={stage === 'SKILLS' && skillMode === 'heart'} /></group>
               <Instruments active={stage === 'SKILLS'} />
+              <HeartHologram visible={stage !== 'ENTRY'} />
               <IfInSessionMode allow={['immersive-vr']}><XRStagePanel /></IfInSessionMode>
             </XR>
           </Canvas>
