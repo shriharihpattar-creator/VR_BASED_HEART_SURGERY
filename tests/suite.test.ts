@@ -355,3 +355,30 @@ describe('scenario events (Phase 9)', () => {
     expect(isToWorker({ type: 'setCond', cond: 'zombie' })).toBe(false);
   });
 });
+
+describe('training report (Phase 10)', () => {
+  it('lists completed and missed tasks, correct and incorrect interactions, complications and mistakes from the log', async () => {
+    const { summariseTasks } = await import('../src/surgical-suite/reporting/report');
+    const ev = [
+      { t: 1, type: 'prep.skip', payload: {} },
+      { t: 2, type: 'stage', payload: { from: 'SCENARIO_SELECT', to: 'SKILLS' } },
+      { t: 3, type: 'skills.pick', payload: { tool: 'retractor', hand: 'mouse', correct: true } },
+      { t: 4, type: 'skills.step', payload: { step: 'heart: opened the chest, the pericardium and the left atrium (retractor)', tool: 'retractor', hand: 'mouse' } },
+      { t: 5, type: 'skills.error', payload: { step: 'identify the mitral valve', kind: 'chose the left atrium' } },
+      { t: 6, type: 'skills.demo', payload: { step: 'identify the mitral valve' } },
+      { t: 7, type: 'skills.step', payload: { step: 'heart: identified the mitral valve', tool: 'retractor', hand: 'mouse' } },
+      { t: 8, type: 'complication', payload: { id: 'af', phase: 'start', label: 'Atrial fibrillation (simulated)' } },
+      { t: 15, type: 'complication', payload: { id: 'af', phase: 'ack', label: 'Monitor checked' } },
+    ] as never[];
+    const k = summariseTasks(ev);
+    expect(k.procedure).toMatch(/Mitral valve repair practice/);
+    expect(k.completed.map((c) => c.name)).toEqual(['Open the chest', 'Identify the mitral valve']);
+    expect(k.missed).toContain('Saline test');
+    expect(k.incorrect).toBe(1);
+    expect(k.demonstrations).toBe(1);
+    expect(k.complications).toEqual([{ label: 'Atrial fibrillation (simulated)', t: 8, acknowledgedAfterS: 7 }]);
+    expect(k.mistakes[0].text).toMatch(/chose the left atrium/);
+    expect(k.assessment.score).toBeGreaterThanOrEqual(0);
+    expect(k.assessment.note).toMatch(/not a measure of clinical competence/);
+  });
+});

@@ -24,6 +24,63 @@ export interface SuiteReport {
   timeline: { t: number; text: string; k: number }[];
   recording: Recording;
   events: SuiteEvent[];
+  /** training tasks and assessment (added in schema v1; absent in reports saved before it) */
+  tasks?: TaskSummary;
+}
+
+export interface TaskSummary {
+  procedure: string;
+  completed: { name: string; t: number }[];
+  missed: string[];
+  correct: number;
+  incorrect: number;
+  demonstrations: number;
+  complications: { label: string; t: number; acknowledgedAfterS: number | null }[];
+  mistakes: { t: number; text: string }[];
+  assessment: { score: number; band: string; note: string };
+}
+
+/** The task lists the learner could do in this session (names match the logged steps). */
+const HEART_TASKS: [string, RegExp][] = [
+  ['Open the chest', /opened the chest/], ['Identify the mitral valve', /identified the mitral valve/], ['Lift the back flap', /lifted the back flap/],
+  ['Stitch 1', /stitch 1 of 3/], ['Stitch 2', /stitch 2 of 3/], ['Stitch 3', /stitch 3 of 3/], ['Seat the ring', /seated the annuloplasty ring/],
+  ['Cut the stitch ends', /cut the stitch ends/], ['Saline test', /saline test/],
+];
+const PAD_TASKS: [string, RegExp][] = [['Incision', /^incision/], ['Hold the edge', /^held the edge/], ['Pad stitch 1', /^stitch 1 of 3$/], ['Pad stitch 2', /^stitch 2 of 3$/], ['Pad stitch 3', /^stitch 3 of 3$/], ['Cut the pad stitches', /^cut the suture ends/]];
+const PREP_TASKS: [string, string][] = [['Cap', 'cap'], ['Mask', 'mask'], ['Hand rub', 'rub'], ['Gown', 'gown'], ['Gloves', 'gloves']];
+
+/** Completed and missed tasks, correct and incorrect interactions, and a formative score, from the event log only. */
+export function summariseTasks(ev: SuiteEvent[]): TaskSummary {
+  const steps = ev.flatMap((e) => (e.type === 'skills.step' ? [{ s: e.payload.step, t: e.t }] : []));
+  const heart = steps.some((x) => x.s.startsWith('heart:')), pad = steps.some((x) => !x.s.startsWith('heart:'));
+  const prepUsed = ev.some((e) => e.type === 'prep.don'), prepSkipped = ev.some((e) => e.type === 'prep.skip');
+  const completed: { name: string; t: number }[] = []; const missed: string[] = [];
+  const doList = (list: [string, RegExp][], pool: { s: string; t: number }[]) => { for (const [name, re] of list) { const hit = pool.find((x) => re.test(x.s)); if (hit) completed.push({ name, t: hit.t }); else missed.push(name); } };
+  if (prepUsed || !prepSkipped) for (const [name, item] of PREP_TASKS) { const hit = ev.find((e) => e.type === 'prep.don' && e.payload.inOrder && e.payload.item === item); if (hit) completed.push({ name, t: hit.t }); else if (prepUsed) missed.push(name); }
+  if (heart || ev.some((e) => e.type === 'stage' && e.payload.to === 'SKILLS')) {
+    if (heart || !pad) doList(HEART_TASKS, steps.filter((x) => x.s.startsWith('heart:')).map((x) => ({ s: x.s.slice(7), t: x.t })));
+    if (pad) doList(PAD_TASKS, steps.filter((x) => !x.s.startsWith('heart:')));
+  }
+  const wrongPicks = ev.filter((e) => e.type === 'skills.pick' && !e.payload.correct);
+  const rightPicks = ev.filter((e) => e.type === 'skills.pick' && e.payload.correct).length;
+  const errors = ev.filter((e): e is Extract<SuiteEvent, { type: 'skills.error' }> => e.type === 'skills.error');
+  const prepWrong = ev.filter((e): e is Extract<SuiteEvent, { type: 'prep.don' }> => e.type === 'prep.don' && !e.payload.inOrder);
+  const demos = ev.filter((e) => e.type === 'skills.demo').length;
+  const comp = ev.filter((e): e is Extract<SuiteEvent, { type: 'complication' }> => e.type === 'complication');
+  const complications = comp.filter((e) => e.payload.phase === 'start').map((s) => { const a = comp.find((e) => e.payload.phase === 'ack' && e.t >= s.t); return { label: s.payload.label, t: s.t, acknowledgedAfterS: a ? Math.round(a.t - s.t) : null }; });
+  const mistakes = [
+    ...wrongPicks.map((e) => ({ t: e.t, text: `Picked up the ${e.type === 'skills.pick' ? e.payload.tool : ''}, which the step did not need: check the step and the glowing ring on the tray.` })),
+    ...errors.map((e) => ({ t: e.t, text: `${e.payload.step}: ${e.payload.kind}.` })),
+    ...prepWrong.map((e) => ({ t: e.t, text: `Took the ${e.payload.item} out of order: cap, mask, hand rub, gown, then gloves.` })),
+    ...complications.filter((c) => c.acknowledgedAfterS === null).map((c) => ({ t: c.t, text: `${c.label}: the monitor was not checked in time.` })),
+  ].sort((a, b) => a.t - b.t);
+  const total = completed.length + missed.length;
+  const incorrect = wrongPicks.length + errors.length + prepWrong.length;
+  const score = total ? Math.max(0, Math.min(100, Math.round((100 * completed.length) / total - 3 * incorrect - 5 * demos - (complications.some((c) => c.acknowledgedAfterS === null) ? 10 : 0)))) : 0;
+  const band = !total ? 'No training tasks were attempted' : score >= 85 ? 'Steps followed well: repeat to build speed and accuracy' : score >= 60 ? 'Developing: repeat the steps you missed or found hard' : 'Early: repeat the session with the guidance on';
+  const procedure = heart ? 'Mitral valve repair practice (educational, not medically reviewed)' : pad ? 'Instrument practice on a synthetic pad' : 'Anatomy examination of the chest and heart';
+  return { procedure, completed, missed, correct: steps.length + rightPicks + (ev.filter((e) => e.type === 'prep.don' && e.payload.inOrder).length), incorrect, demonstrations: demos, complications, mistakes,
+    assessment: { score, band, note: 'A formative training score from this session’s steps and mistakes. It is not a measure of clinical competence.' } };
 }
 
 function summary(xs: Numerics[], k: keyof Omit<Numerics, 'rhythm' | 't'>): VitalSummary {
@@ -125,7 +182,7 @@ export function buildReport(o: { id: string; createdAt: string; seed: number; sc
       patient: `${o.scenario.patient.label}, ${o.scenario.patient.age} ${o.scenario.patient.sex}`, medicalReviewStatus: o.scenario.medicalReviewStatus },
     seed: o.seed, completion: aborted ? 'aborted' : 'complete', stages,
     interactions: { grabs, heldS, rotationDeg, inspected, monitorChecks, drops, returnedToTray },
-    dialogue, vitals, finalOutcome, feedback, timeline, recording: o.recording, events: ev,
+    dialogue, vitals, finalOutcome, feedback, timeline, recording: o.recording, events: ev, tasks: summariseTasks(ev),
   };
 }
 

@@ -36,6 +36,8 @@ export function validateReport(raw: unknown): Validation {
   const sc = raw.scenario; if (!isObj(sc) || !isStr(sc.id, 64) || !isStr(sc.title) || !isNum(sc.version)) return { ok: false, reason: 'bad scenario' };
   const ev = raw.events; if (!Array.isArray(ev) || ev.length > MAX_EVENTS) return { ok: false, reason: 'bad events' };
   for (const e of ev) if (!isObj(e) || !isNum(e.t) || !isStr(e.type, 40) || !EVENT_TYPES.has(e.type) || !isObj(e.payload)) return { ok: false, reason: 'bad event' };
+  const tk = raw.tasks as Record<string, unknown> | undefined;
+  if (tk !== undefined && !(isObj(tk) && Array.isArray(tk.completed) && Array.isArray(tk.missed) && Array.isArray(tk.mistakes) && Array.isArray(tk.complications) && isObj(tk.assessment) && isNum((tk.assessment as Record<string, unknown>).score))) return { ok: false, reason: 'bad tasks' };
   const rec = raw.recording; if (!isObj(rec) || rec.v !== 1 || !Array.isArray(rec.numerics) || rec.numerics.length > MAX_NUMERICS || !Array.isArray(rec.strips) || rec.strips.length > MAX_STRIPS || !Array.isArray(rec.markers)) return { ok: false, reason: 'bad recording' };
   for (const n of rec.numerics) if (!isObj(n) || !isNum(n.t) || !isNumOrNull(n.hr) || !isNumOrNull(n.sbp) || !isNumOrNull(n.dbp) || !isNum(n.map) || !isNumOrNull(n.spo2) || !isNum(n.etco2) || !isNum(n.temp) || !isStr(n.rhythm, 120)) return { ok: false, reason: 'bad numerics' };
   for (const s of rec.strips) if (!isObj(s) || !isStr(s.label, 120) || !isNum(s.t0) || !isNum(s.fs) || !(s.codes instanceof Int16Array) || s.codes.length > MAX_STRIP_SAMPLES || s.n !== s.codes.length) return { ok: false, reason: 'bad strip' };
