@@ -5,6 +5,7 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useApp } from './store';
 import { world } from './world';
 import { BODY_CAM, BODY_TGT, landingLift } from './Director';
+import { SECTION_HEART } from '../ui/Landing';
 
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
@@ -58,7 +59,12 @@ export function CameraFraming() {
     let tx: number, ty: number;
     const e = smooth(0, 1, landingLift(world.landingS));
     if (w < 900) { tx = 0; ty = st.screen === 'start' ? 0.2 * h * e : 0; } // phones: the heart above the words
-    else if (st.screen === 'start') { tx = st.landingSection === 'simulation' ? -0.21 * w : 0; ty = st.landingSection === 'simulation' ? 0.02 * h : st.landingSection === 'top' ? -0.255 * h : 0; }   // hero: under the words; further down: in the middle, behind the page; preview: right of its card
+    else if (st.screen === 'start') {
+      // the heart is the page's main object: under the words in the first two screens, then beside each section
+      const sec = st.landingSection, side = sec === 'simulation' ? 'right' : SECTION_HEART[sec]?.side ?? 'center';
+      tx = side === 'right' ? -0.23 * w : side === 'left' ? 0.23 * w : 0;
+      ty = sec === 'top' ? -0.255 * h : sec === 'about' ? -0.16 * h : sec === 'launch' ? 0.17 * h : 0.02 * h;
+    }
     else { tx = 40; ty = st.proc && st.cs?.stage === 'proc' ? 0.06 * h : 0; }
     if (!cur.on) { cur.x = tx; cur.y = ty; }
     const k = 1 - Math.exp(-Math.min(dtRaw, 0.1) * 5);

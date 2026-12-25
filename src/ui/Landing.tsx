@@ -25,6 +25,17 @@ const img = (n: string) => `${import.meta.env.BASE_URL}landing/${n}.webp`;
 const Root = createContext<RefObject<HTMLDivElement | null> | null>(null);
 const LIFT_MS = 1600; // the Director takes 1.5 s to move the heart
 const CLEAN: Record<ViewKey, boolean> = { xray: false, slice: false, elec: false, flow: true, labels: false, cut: false, explode: false };
+/** Where the heart stands and what it shows in each part of the page: in the middle for the first two screens, then
+ *  beside each section, showing the part that section is about. (The preview section sets its own views.) */
+export const SECTION_HEART: Record<string, { side: 'center' | 'left' | 'right'; r: number; view: Partial<Record<ViewKey, boolean>> }> = {
+  top: { side: 'center', r: 1.95, view: {} },
+  about: { side: 'center', r: 1.55, view: {} },
+  experience: { side: 'right', r: 1.45, view: { labels: true } },            // anatomy: every part named
+  procedures: { side: 'left', r: 1.45, view: { xray: true } },              // the arteries and valves the procedures work on
+  instruments: { side: 'right', r: 1.45, view: { cut: true } },             // opened up, where the instruments go
+  how: { side: 'left', r: 1.45, view: { elec: true } },                     // the heart working: its electrical system
+  launch: { side: 'center', r: 1.7, view: {} },
+};
 
 /** Scrolls the landing page to a section, below the top bar. */
 export function jumpTo(id: string) {
@@ -231,10 +242,10 @@ export function Landing() {
     const apply = () => {
       const { hero: h, preview: p } = seen.current;
       useApp.setState({ landingCovered: false });   // the heart stays behind the page all the way down
-      world.landingR = p && !h ? 1.2 : 1.95;
+      world.landingR = p && !h ? 1.2 : (SECTION_HEART[useApp.getState().landingSection]?.r ?? 1.95);
       pv.visible = p;
       if (useApp.getState().screen !== 'start') return;
-      useApp.setState({ view: p ? { ...CLEAN, ...STEPS[pv.step].view } : { ...CLEAN } });
+      useApp.setState({ view: p ? { ...CLEAN, ...STEPS[pv.step].view } : { ...CLEAN, ...(SECTION_HEART[useApp.getState().landingSection]?.view ?? {}) } });
     };
     const io = new IntersectionObserver((es) => {
       for (const e of es) { if (e.target === hero.current) seen.current.hero = e.isIntersecting; if (e.target === preview.current) seen.current.preview = e.isIntersecting; }
@@ -242,10 +253,17 @@ export function Landing() {
     }, { root: el, threshold: 0 });
     if (hero.current) io.observe(hero.current); if (preview.current) io.observe(preview.current);
     const sec = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) useApp.setState({ landingSection: e.target.id }); }, { root: el, rootMargin: '-45% 0px -50% 0px' });
-    ['top', ...NAV.map(([id]) => id)].forEach((id) => { const s = el.querySelector(`#${id}`); if (s) sec.observe(s); });
+    ['top', 'about', 'instruments', 'launch', ...NAV.map(([id]) => id)].forEach((id) => { const s = el.querySelector(`#${id}`); if (s) sec.observe(s); });
     return () => { io.disconnect(); sec.disconnect(); };
   }, []);
 
+  const section = useApp((s) => s.landingSection);
+  useEffect(() => {
+    if (useApp.getState().screen !== 'start' || section === 'simulation') return;
+    const h = SECTION_HEART[section]; if (!h) return;
+    world.landingR = h.r;
+    useApp.setState({ view: { ...CLEAN, ...h.view } });
+  }, [section]);
   const { scrollYProgress: hp } = useScroll({ container: ref, target: hero, offset: ['start start', 'end start'] });
   const heroY = useTransform(hp, [0, 1], [0, -160]);
   const heroO = useTransform(hp, [0, 0.6], [1, 0]);
@@ -313,17 +331,17 @@ export function Landing() {
 
         <div className="relative">
           {/* ---------------------------------------------------- statement */}
-          <section className="relative px-5 pb-6 pt-24 md:px-8 md:pt-32">
+          <section id="about" className="relative min-h-[100svh] px-5 pb-6 pt-24 md:px-8 md:pt-28">
             <Scrub className="mx-auto max-w-[1000px] text-center" text="Meet CARDIOVERSE, a training ground built for the *heart*. Turn it, *slice* it, step *inside* it, then treat it with the *instruments* a cardiac team uses, on a *live* *patient* whose vital signs answer every move." />
           </section>
           {/* ---------------------------------------------------- experience */}
           <section id="experience" className="relative px-5 py-20 md:px-8 md:py-24">
             <div className="mx-auto max-w-[1240px]">
-              <Reveal className="mx-auto max-w-[760px] text-center">
+              <Reveal className="max-w-[640px] md:w-[58%]">
                 <H2><Words text="More than observation." /></H2>
-                <Lead className="mx-auto mt-5 max-w-[560px]">Textbooks show the heart from one side. Here it beats in front of you.</Lead>
+                <Lead className="mt-5 max-w-[560px]">Textbooks show the heart from one side. Here it beats beside you, every part named.</Lead>
               </Reveal>
-              <div className="mt-14 grid gap-4 md:grid-cols-6" data-testid="bento">
+              <div className="mt-14 grid gap-4 md:w-[58%] md:grid-cols-6" data-testid="bento">
                 <Feature className="md:col-span-4 md:row-span-2" wide n="01" src="explode" icon={Layers} t="Explore Anatomy" d="Examine the heart's chambers, valves, arteries and veins on a real anatomical model. Click any part to learn what it does." cta="Explore the anatomy" onClick={go.anatomy} delay={0} />
                 <Feature className="md:col-span-2" n="02" src="surgery" icon={Scissors} t="Surgical Interaction" d="Pick up virtual instruments and follow procedural steps on a live patient: catheters, valves, clips, stitches and shocks." cta="Try a guided procedure" onClick={() => go.practise('tavr')} delay={0.07} />
                 <Feature className="md:col-span-2" n="03" src="vr" icon={Glasses} t="Immersive VR" d="Stand beside the heart in a spatial operating room built for the Meta Quest 3, with your hands or controllers." cta="Enter VR" onClick={vr.enter} delay={0.14} />
@@ -340,8 +358,8 @@ export function Landing() {
           <Library onPractise={go.practise} onCase={go.newCase} />
 
           {/* ---------------------------------------------------- instruments */}
-          <section className="relative overflow-hidden py-20 md:py-24">
-            <div className="mx-auto grid max-w-[1240px] items-center gap-10 px-5 md:grid-cols-[1fr_1.1fr] md:px-8">
+          <section id="instruments" className="relative overflow-hidden py-20 md:py-24">
+            <div className="mx-auto grid max-w-[1240px] items-center gap-10 px-5 md:px-8 md:pr-[42%]">
               <Reveal>
                 <p className="lp-eyebrow mb-4">Instruments</p>
                 <h3 className="lp-display text-[34px] font-semibold leading-[1.05] md:text-[46px]">{TRAY.length} instruments. Each one explained.</h3>
@@ -357,15 +375,15 @@ export function Landing() {
 
           {/* ---------------------------------------------------- how it works */}
           <section id="how" className="relative px-5 py-24 md:px-8 md:py-32">
-            <div className="mx-auto max-w-[1240px]">
-              <Reveal className="mx-auto max-w-[760px] text-center"><p className="lp-eyebrow mb-4">How it works</p><H2><Words text="Three steps to the operating table." /></H2></Reveal>
-              <div className="relative mt-16 grid gap-10 md:grid-cols-3 md:gap-5">
-                <div aria-hidden className="absolute left-[16%] right-[16%] top-[34px] hidden h-px bg-gradient-to-r from-transparent via-[#cfd4da] to-transparent md:block" />
+            <div className="mx-auto max-w-[1240px] md:pl-[40%]">
+              <Reveal className="max-w-[760px]"><p className="lp-eyebrow mb-4">How it works</p><H2><Words text="Three steps to the operating table." /></H2></Reveal>
+              <div className="relative mt-16 grid gap-10 md:gap-8">
+                
                 <HowStep n={1} t="Enter the CARDIOVERSE experience" d="Open it in Chrome or Edge on a laptop, or in the Meta Quest Browser. Nothing to install, no account." cta="Enter the Simulation" onClick={go.simulator} delay={0} />
                 <HowStep n={2} t="Explore the heart in 3D or VR" d="Lift the heart out of the body, see through it, slice it, ride the blood through the chambers, or stand beside it in VR." cta="Take the blood tour" onClick={go.tour} delay={0.07} />
                 <HowStep n={3} t="Interact with anatomy and instruments" d="Click any structure to learn it, then take a patient case: diagnose, choose a treatment and carry it out." cta="Start a patient case" onClick={go.newCase} delay={0.14} />
               </div>
-              <div className="mt-16 grid gap-5 md:grid-cols-[1.3fr_1fr]">
+              <div className="mt-16 grid gap-5">
                 <Reveal className="lp-card p-7 md:p-9">
                   <p className="flex items-center gap-2 text-[13px] font-semibold text-[#6b7079]"><Glasses size={16} aria-hidden /> In the headset</p>
                   <ol className="mt-5 space-y-5">
@@ -389,9 +407,8 @@ export function Landing() {
           </section>
 
           {/* ---------------------------------------------------- closing */}
-          <section className="relative overflow-hidden px-5 pb-28 pt-10 md:px-8 md:pb-32">
-            <ClosingHeart />
-            <div className="relative mx-auto -mt-6 max-w-[860px] text-center">
+          <section id="launch" className="relative flex min-h-[100svh] flex-col justify-end overflow-hidden px-5 pb-20 pt-10 md:px-8 md:pb-24">
+            <div className="relative mx-auto max-w-[860px] text-center">
               <Reveal><H2><Words text="The future of cardiac learning" /> <Words text="is immersive." delay={0.25} /></H2></Reveal>
               <Reveal delay={0.08}><Lead className="mx-auto mt-5 max-w-[560px]">Open the simulator now. It runs in your browser and in the Meta Quest 3.</Lead></Reveal>
               <Reveal delay={0.14} className="mt-9 flex flex-wrap items-center justify-center gap-3">
@@ -540,7 +557,7 @@ function Library({ onPractise, onCase }: { onPractise: (id: TreatmentId, surpris
   const root = useContext(Root);
   return (
     <section id="procedures" className="relative px-5 py-24 md:px-8 md:py-32">
-      <div className="mx-auto max-w-[1240px]">
+      <div className="mx-auto max-w-[1240px] md:pl-[40%]">
         <div className="grid gap-6 md:grid-cols-[1.1fr_1fr] md:items-end">
           <Reveal><p className="lp-eyebrow mb-4">Procedure library</p><H2><Count to={ALL.length} /> <Words text="procedures." /><br /><Words text="One beating heart." delay={0.15} /></H2></Reveal>
           <Reveal delay={0.08}><Lead>From a coronary stent to open-heart valve surgery. Each runs step by step with real instruments and live vital signs. Complication drills add an emergency that strikes even when you do everything right.</Lead></Reveal>
@@ -575,7 +592,7 @@ function Library({ onPractise, onCase }: { onPractise: (id: TreatmentId, surpris
           </div>
         </div>
         <p className="mt-4 text-[13px] text-[#5f636b]" aria-live="polite" data-testid="library-count">Showing {list.length} of {ALL.length} {ALL.length === 1 ? 'procedure' : 'procedures'}{drills ? ' with a complication drill' : ''}{ql ? ` matching “${q.trim()}”` : ''}</p>
-        <motion.div layout className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" initial="hide" whileInView="show" viewport={{ root: root ?? undefined, once: true, amount: 0.1 }}
+        <motion.div layout className="mt-5 grid gap-4 sm:grid-cols-2" initial="hide" whileInView="show" viewport={{ root: root ?? undefined, once: true, amount: 0.1 }}
           transition={{ staggerChildren: 0.05 }}>
           <AnimatePresence mode="popLayout" initial={false}>
             {list.map((id) => {
@@ -763,18 +780,6 @@ function Num({ n, t, children }: { n: number; t: string; children?: ReactNode })
   );
 }
 
-/** The closing picture of the heart, drifting slightly slower than the page. */
-function ClosingHeart() {
-  const root = useContext(Root); const ref = useRef<HTMLDivElement>(null);
-  const { scrollYProgress } = useScroll({ container: root ?? undefined, target: ref, offset: ['start end', 'end start'] });
-  const y = useTransform(scrollYProgress, [0, 1], [50, -50]);
-  const scale = useTransform(scrollYProgress, [0, 0.5], [0.9, 1]);
-  return (
-    <div ref={ref} className="mx-auto aspect-square w-[240px] md:w-[320px]">
-      <motion.img src={img('heart')} alt="The CARDIOVERSE heart" loading="lazy" decoding="async" style={{ y, scale }} className="h-full w-full object-contain" />
-    </div>
-  );
-}
 
 function Marquee({ items }: { items: string[] }) {
   // two identical rows scroll as one strip; screen readers get the first as a list and skip the repeat
