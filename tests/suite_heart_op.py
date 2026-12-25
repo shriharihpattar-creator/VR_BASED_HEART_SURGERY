@@ -68,6 +68,14 @@ async def main():
         ext = [await hp(M[0] + 0.007 * c, M[1] + 0.007 * s_, M[2]) for c, s_ in dirs]
         await drag(pg, (0.14, y0, z), [ent[0], ext[0], ent[1], ext[1], ent[2], ext[2]])
         await drag(pg, (0.19, y0, z), [await hp(*M)])
+        # the simulated complication starts when the ring is seated: atrial fibrillation on the monitor
+        await wait_js(pg, "window.__suite.useSuite.getState().events.some(e => e.type === 'complication' && e.payload.phase === 'start')", 30000)
+        await pg.wait_for_timeout(6000)
+        rhythm = await pg.evaluate("window.__suite.useSuite.getState().vitals?.rhythm || ''")
+        check('complication_on_monitor', 'fibrillation' in rhythm.lower(), rhythm)
+        await pg.keyboard.press('m'); await pg.wait_for_timeout(1500)
+        ack = await pg.evaluate("window.__suite.useSuite.getState().events.some(e => e.type === 'complication' && e.payload.phase === 'ack')")
+        check('complication_acknowledged', ack)
         await drag(pg, (0.24, y0, z), [ent[0]])
         await settle(pg)
         await pg.get_by_role('button', name='Test the valve').click(); await pg.wait_for_timeout(1500)
@@ -78,7 +86,7 @@ async def main():
         await pg.get_by_role('button', name='Finish', exact=True).click()
         await wait_js(pg, "window.__suite.useSuite.getState().stage === 'REPORT'")
         fb = await pg.evaluate("window.__suite.useSuite.getState().report.feedback.join(' | ')")
-        check('report_heart', '9 of 9 steps done' in fb and 'demonstrated' in fb, fb[-400:])
+        check('report_heart', '9 of 9 steps done' in fb and 'demonstrated' in fb and 'Simulated complication' in fb, fb[-400:])
         check('no_console_errors', not errs, str(errs[:3]))
         await b.close()
     print('ALL PASS' if all(res.values()) else 'SOME FAIL')

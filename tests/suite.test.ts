@@ -339,3 +339,19 @@ describe('surgical instruments task', () => {
     expect(v.ok || (v as { reason: string }).reason !== 'bad event').toBe(true);
   });
 });
+
+describe('scenario events (Phase 9)', () => {
+  it('the engine follows a condition change at run time (simulated complication and recovery)', () => {
+    const core = new PhysioCore({ seed: 1, hr: 72, cond: 'normal' });
+    core.generate(FS * 3);
+    expect(core.numerics().rhythm).toMatch(/sinus/i);
+    core.setCondition('af'); core.generate(FS * 6);
+    expect(core.numerics().rhythm).toMatch(/fibrillation/i);
+    core.setCondition('normal'); core.generate(FS * 6);
+    expect(core.numerics().rhythm).toMatch(/sinus/i);
+  });
+  it('the worker protocol accepts only known conditions', () => {
+    expect(isToWorker({ type: 'setCond', cond: 'af' })).toBe(true);
+    expect(isToWorker({ type: 'setCond', cond: 'zombie' })).toBe(false);
+  });
+});

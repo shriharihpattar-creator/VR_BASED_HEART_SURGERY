@@ -330,9 +330,9 @@ export function Instruments({ active }: { active: boolean }) {
             entry.current = null; hplaced.current.add(i); hsut.current[i].visible = true; examHeart.marks[i] = true;
             useSkills.getState().set({ stitches: hplaced.current.size });
             advance(`heart: stitch ${hplaced.current.size} of 3 through the valve ring`, h.id, h.hand);
-          } else if (now - entry.current.t > 4) { entry.current = null; useSkills.getState().set({ hint: 'The stitch was not finished: go from the blue mark to its white mark.' }); error('stitch not finished', h.hand); }
+          } else if (now - entry.current.t > 6) { entry.current = null; useSkills.getState().set({ hint: 'The stitch was not finished: go from the blue mark to its white mark.' }); error('stitch not finished', h.hand); }
         }
-      } else if (st.act === 'place' && tipW.distanceTo(toWorld(MITRAL)) < 0.03) { if (hring.current) hring.current.visible = true; examHeart.ring = true; advance('heart: seated the annuloplasty ring', h.id, h.hand); }
+      } else if (st.act === 'place' && tipW.distanceTo(toWorld(MITRAL)) < 0.03) { if (hring.current) hring.current.visible = true; examHeart.ring = true; advance('heart: seated the annuloplasty ring', h.id, h.hand); useSuite.getState().startComplication('af'); }
       else if (st.act === 'hcut' && ENTRY.some((m) => tipW.distanceTo(toWorld(m)) < 0.02)) { hsut.current.forEach((m) => { m.userData.cut = true; }); advance('heart: cut the stitch ends', h.id, h.hand); }
       return;
     }

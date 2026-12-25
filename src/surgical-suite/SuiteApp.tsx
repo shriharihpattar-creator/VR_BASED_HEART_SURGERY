@@ -6,7 +6,15 @@ import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { XR, IfInSessionMode } from '@react-three/xr';
 import * as THREE from 'three';
-import { ArrowLeft, Glasses, Pause, Play, Square } from 'lucide-react';
+import { ArrowLeft, Glasses, Pause, Play, Square, Volume2, VolumeX } from 'lucide-react';
+import { voiceSettings } from './audio/voice';
+import { create } from 'zustand';
+
+/** Audio controls: mute (subtitles only) and the voice volume. */
+const useAudioCtl = create<{ muted: boolean; volume: number; set: (p: { muted?: boolean; volume?: number }) => void }>((set) => ({
+  muted: false, volume: 1,
+  set: (p) => { if (p.muted !== undefined) voiceSettings.muted = p.muted; if (p.volume !== undefined) voiceSettings.volume = p.volume; if (p.muted) { try { window.speechSynthesis?.cancel(); } catch { /* ignore */ } } set(p); },
+}));
 import { xrStore } from '../vr/xrStore';
 import { useVRSupport } from '../vr/useVRSupport';
 import { SceneBoundary, ContextGuard } from '../ui/Recover';
@@ -64,6 +72,7 @@ function XRStagePanel() {
   const s = useSuite();
   useSkills((k) => k.step + k.mode);
   useAnatomy((a) => a.level);
+  const muted = useAudioCtl((a) => a.muted);
   const action = stageAction(s.stage);
   const alt = stageAlt(s.stage);
   return (
@@ -71,6 +80,7 @@ function XRStagePanel() {
       <Panel3D w={0.5} h={0.3} eyebrow="Educational simulation" title={STAGE_NAME[s.stage] ?? s.stage} body={stageText(s.stage)}>
         {action && <Button3D label={action.label} primary w={alt ? 0.22 : 0.24} position={[alt ? -0.12 : 0, -0.11, 0.004]} onPress={action.run} name="xr-stage-action" />}
         {alt && <Button3D label={alt.label} w={0.22} position={[0.12, -0.11, 0.004]} onPress={alt.run} name="xr-stage-alt" />}
+        <Button3D label={muted ? 'Voices on' : 'Mute voices'} w={0.16} position={[0, -0.19, 0.004]} onPress={() => useAudioCtl.getState().set({ muted: !useAudioCtl.getState().muted })} name="xr-mute" />
       </Panel3D>
       {s.subtitle && <group position={[0.62, 0.55, -0.35]} rotation-y={-0.6}><Panel3D w={0.7} h={0.12} eyebrow={s.subtitle.name} body={s.subtitle.text} /></group>}
     </group>
@@ -119,6 +129,11 @@ function stageAction(st: Stage): { label: string; run: () => void } | null {
 }
 
 /** Escalating hints in the examination: highlight the heart after 20 s without picking it up, then a spoken hint. */
+/** The simulated complication's timeline (twice a second). */
+function useComplicationClock() {
+  useEffect(() => { const id = setInterval(() => useSuite.getState().tickComplication(), 500); return () => clearInterval(id); }, []);
+}
+
 function useHints() {
   const stage = useSuite((s) => s.stage);
   useEffect(() => {
@@ -133,6 +148,18 @@ function useHints() {
     }, 1000);
     return () => clearInterval(id);
   }, [stage]);
+}
+
+function AudioControls() {
+  const a = useAudioCtl();
+  return (
+    <div className="pointer-events-auto flex items-center gap-1 rounded-full border border-[#e6e8eb] bg-white/95 px-2 py-1" role="group" aria-label="Audio">
+      <button className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-[#f2f3f5]" onClick={() => a.set({ muted: !a.muted })} aria-label={a.muted ? 'Turn the voices on' : 'Mute the voices (subtitles stay)'} aria-pressed={a.muted}>
+        {a.muted ? <VolumeX size={16} aria-hidden /> : <Volume2 size={16} aria-hidden />}
+      </button>
+      <input type="range" min={0} max={1} step={0.1} value={a.volume} onChange={(e) => a.set({ volume: Number(e.target.value) })} aria-label="Voice volume" className="w-20 max-md:hidden" disabled={a.muted} />
+    </div>
+  );
 }
 
 function Overlay({ onExit }: { onExit: () => void }) {
@@ -159,6 +186,7 @@ function Overlay({ onExit }: { onExit: () => void }) {
           ? <button className="pill pointer-events-auto !bg-white/95 border border-[#e6e8eb]" onClick={s.resume}><Play size={16} aria-hidden /> Resume</button>
           : <button className="pill pointer-events-auto !bg-white/95 border border-[#e6e8eb]" onClick={s.pause}><Pause size={16} aria-hidden /> Pause</button>)}
         {canStop && <button className="pill pointer-events-auto !bg-white/95 border border-[#e6e8eb]" onClick={s.abort}><Square size={14} aria-hidden /> Stop</button>}
+        <AudioControls />
         <button className="pointer-events-auto flex h-11 items-center gap-2 rounded-full bg-[#111] px-4 text-[13px] font-semibold text-white disabled:opacity-60" onClick={vr.enter} disabled={vr.state === 'checking' || vr.state === 'unsupported'} title={vr.reason}>
           <Glasses size={18} aria-hidden /><span className="max-md:sr-only">{vr.state === 'presenting' ? 'Exit VR' : 'Enter VR'}</span>
         </button>
@@ -237,6 +265,7 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
   const kind = useSuite((s) => s.scenario?.kind ?? 'exam');
   const variant = variantFor(kind);
   useHints();
+  useComplicationClock();
   useEffect(() => {
     if (useSuite.getState().stage !== 'ENTRY') useSuite.getState().resetAll();
     const w = window as unknown as { __suite?: Record<string, unknown> }; w.__suite = Object.assign(w.__suite ?? {}, { useSuite, physio, useSkills, useFirstPerson, useAnatomy,

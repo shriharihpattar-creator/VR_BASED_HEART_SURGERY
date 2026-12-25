@@ -56,6 +56,9 @@ export class PhysioCore {
 
   get t() { return this.n / FS; }
 
+  /** Change the simulated condition (a scenario event such as an arrhythmia); the engine follows it from the next beat. */
+  setCondition(cond: ConditionId) { this.s = { ...this.s, cond }; }
+
   setHeartRate(hr: number) { this.s = { ...this.s, hr: Math.max(30, Math.min(180, hr)) }; }
 
   /** Produce `count` samples at the fixed time step. */

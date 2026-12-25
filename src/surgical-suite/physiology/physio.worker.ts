@@ -38,6 +38,7 @@ self.onmessage = (ev: MessageEvent) => {
     case 'pause': paused = true; break;
     case 'resume': if (core) { paused = false; wall0 = performance.now(); produced0 = core.n; } break;
     case 'setHr': core?.setHeartRate(m.hr); break;
+    case 'setCond': core?.setCondition(m.cond); break;
     case 'stop': if (timer) clearInterval(timer); timer = null; core = null; break;
   }
 };

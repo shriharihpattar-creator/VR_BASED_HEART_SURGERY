@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { canTransition, type FlowContext } from './stageMachine';
 import { AVAILABLE_KINDS, EXAM } from '../scenarios';
 import { useFirstPerson } from '../../vr/gloves';
+import { monitorEvent } from '../monitoring/monitorEvent';
 import { PREP_ORDER, type PrepItem, type Hand } from '../types';
 
 export const PREP_NAME: Record<PrepItem, string> = { cap: 'cap', mask: 'mask', rub: 'alcohol hand rub', gown: 'sterile gown', gloves: 'sterile gloves' };
@@ -34,6 +35,8 @@ interface SuiteState {
   speaking: number; // increments on each spoken word boundary (drives the speaking indicator)
   heldOnce: boolean;
   prep: Record<PrepItem, boolean>;
+  /** the simulated complication of this session (one per session) */
+  complication: { id: 'af'; phase: 'active' | 'acked' | 'missed' | 'done'; t0: number; at: number } | null;
   highlight: 'tray' | 'monitor' | 'heart' | null;
   lastBlocked: string | null;
   report: SuiteReport | null;
@@ -52,6 +55,8 @@ interface SuiteState {
   /** take (put on) a preparation item; returns false when it is not the item's turn */
   don(item: PrepItem, hand: Hand): boolean;
   skipPrep(): void;
+  startComplication(id: 'af'): void;
+  tickComplication(): void;
 }
 
 export const physio = new PhysioClient();
@@ -90,14 +95,18 @@ let unsubNumerics: (() => void) | null = null;
 
 export const useSuite = create<SuiteState>((set, get) => ({
   stage: 'ENTRY', scenario: null, seed: sessionSeed(), events: [], vitals: null, paused: false,
-  audio: { unlocked: false, webAudio: false, speech: false }, subtitle: null, history: [], speaking: 0, heldOnce: false, prep: { cap: false, mask: false, rub: false, gown: false, gloves: false },
+  audio: { unlocked: false, webAudio: false, speech: false }, subtitle: null, history: [], speaking: 0, heldOnce: false, prep: { cap: false, mask: false, rub: false, gown: false, gloves: false }, complication: null,
   lastBlocked: null, report: null, saved: null, createdAt: new Date().toISOString(), sessionId: newId(), highlight: null,
 
   log: (d) => {
     const e = { t: Math.round(physio.t * 1000) / 1000, ...d } as SuiteEvent;
     set((s) => ({ events: s.events.length < 20000 ? [...s.events, e] : s.events }));
     if (d.type === 'exam.grab') set({ heldOnce: true });
-    if (d.type === 'monitor.look') get().sayLine('exam.vitals');
+    if (d.type === 'monitor.look') {
+      const c = get().complication;
+      if (c && c.phase === 'active') { set({ complication: { ...c, phase: 'acked', at: physio.t } }); get().log({ type: 'complication', payload: { id: c.id, phase: 'ack', label: 'Monitor checked' } }); get().sayLine('comp.af.ack'); }
+      else get().sayLine('exam.vitals');
+    }
     if (d.type === 'exam.grab' || d.type === 'exam.inspect' || d.type === 'session.abort') physio.recorder.mark(physio.t, d.type === 'exam.inspect' ? `Identified ${d.payload.part}` : d.type === 'exam.grab' ? 'Picked up the heart' : 'Session stopped');
   },
 
@@ -182,6 +191,35 @@ export const useSuite = create<SuiteState>((set, get) => ({
     return true;
   },
 
+  startComplication: (id) => {
+    if (get().complication) return;
+    physio.setCondition(id);
+    physio.recorder.mark(physio.t, 'Complication: atrial fibrillation (simulated)');
+    monitorEvent.text = 'EVENT: atrial fibrillation (simulated)'; monitorEvent.alarm = true;
+    set({ complication: { id, phase: 'active', t0: physio.t, at: physio.t } });
+    get().log({ type: 'complication', payload: { id, phase: 'start', label: 'Atrial fibrillation (simulated)' } });
+    get().sayLine('comp.af');
+  },
+
+  /** Runs twice a second: an unacknowledged complication is missed after 25 s; it resolves 12 s after ack or miss. */
+  tickComplication: () => {
+    const c = get().complication; if (!c || c.phase === 'done' || get().paused) return;
+    const now = physio.t;
+    if (c.phase === 'active' && now - c.t0 > 25) {
+      set({ complication: { ...c, phase: 'missed', at: now } });
+      get().log({ type: 'complication', payload: { id: c.id, phase: 'missed', label: 'Monitor not checked within 25 s' } });
+      get().sayLine('comp.af.missed');
+    } else if ((c.phase === 'acked' || c.phase === 'missed') && now - c.at > 12) {
+      physio.setCondition('normal');
+      physio.recorder.mark(now, 'Back in sinus rhythm (simulated)');
+      monitorEvent.text = 'Back in sinus rhythm (simulated)'; monitorEvent.alarm = false;
+      setTimeout(() => { if (!monitorEvent.alarm) monitorEvent.text = ''; }, 6000);
+      set({ complication: { ...c, phase: 'done', at: now } });
+      get().log({ type: 'complication', payload: { id: c.id, phase: 'end', label: 'Back in sinus rhythm (simulated)' } });
+      get().sayLine('comp.af.end');
+    }
+  },
+
   skipPrep: () => {
     get().log({ type: 'prep.skip', payload: {} });
     useFirstPerson.getState().set({ gown: true, gloves: true });
@@ -189,8 +227,9 @@ export const useSuite = create<SuiteState>((set, get) => ({
   },
 
   resetAll: () => {
+    monitorEvent.text = ''; monitorEvent.alarm = false;
     scheduler.reset(); unsubNumerics?.(); unsubNumerics = null; physio.reset();
-    set({ stage: 'ENTRY', scenario: null, seed: sessionSeed(), events: [], vitals: null, paused: false, subtitle: null, history: [], speaking: 0, heldOnce: false, prep: { cap: false, mask: false, rub: false, gown: false, gloves: false },
+    set({ stage: 'ENTRY', scenario: null, seed: sessionSeed(), events: [], vitals: null, paused: false, subtitle: null, history: [], speaking: 0, heldOnce: false, prep: { cap: false, mask: false, rub: false, gown: false, gloves: false }, complication: null,
       lastBlocked: null, report: null, saved: null, createdAt: new Date().toISOString(), sessionId: newId(), highlight: null });
   },
 }));

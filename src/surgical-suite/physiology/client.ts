@@ -70,6 +70,8 @@ export class PhysioClient {
   get t() { return this.written / FS; }
 
   onNumerics(f: (n: Numerics) => void) { this.listeners.add(f); return () => this.listeners.delete(f); }
+  /** Scenario event: change the simulated condition (e.g. an arrhythmia, then back to normal). */
+  setCondition(cond: ConditionId) { this.send({ type: 'setCond', cond }); }
   pause() { this.paused = true; this.send({ type: 'pause' }); }
   resume() { this.paused = false; this.playWall = performance.now(); this.playAt = this.cursor; this.lastBatchAt = performance.now(); this.send({ type: 'resume' }); }
   /** Back to a fresh session: no worker, empty buffers and recording. */

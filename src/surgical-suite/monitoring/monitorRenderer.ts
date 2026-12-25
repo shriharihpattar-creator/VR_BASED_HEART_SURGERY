@@ -1,6 +1,7 @@
 // Patient monitor drawn into a 2D canvas (used as a CanvasTexture in the theatre): sweep-style traces with an erase bar,
 // drawn incrementally outside React; numerics redrawn at ≤ 4 Hz. Colours follow common monitor conventions
 // (ECG green, arterial pressure red, SpO₂ cyan, CO₂ yellow). Every frame is tagged SIMULATED.
+import { monitorEvent } from './monitorEvent';
 import type { PhysioClient, Channel } from '../physiology/client';
 import { FS } from '../physiology/model';
 
@@ -91,6 +92,11 @@ export class MonitorRenderer {
     big('TEMP', n ? n.temp.toFixed(1) : '—', '°C', '#e8eaed', 460, 40);
     g.fillStyle = '#c9ced6'; g.font = '500 15px Inter Variable, system-ui, sans-serif';
     g.fillText(n?.rhythm ?? 'Waiting for signal…', X, 548);
+    // patient status and the latest scenario event (simulated)
+    if (monitorEvent.text) {
+      g.fillStyle = monitorEvent.alarm ? '#b3261e' : '#1f5f3a'; g.fillRect(16, 32, 520, 30);
+      g.fillStyle = '#fff'; g.font = '700 16px Inter Variable, system-ui, sans-serif'; g.fillText(monitorEvent.text, 26, 53);
+    }
     if (silent || this.c.paused) {
       g.fillStyle = silent ? '#d93025' : '#3c4043'; g.fillRect(TRACE_W - 430, 8, 310, 30);
       g.fillStyle = '#fff'; g.font = '700 15px Inter Variable, system-ui, sans-serif';

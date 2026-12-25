@@ -93,6 +93,10 @@ export function buildReport(o: { id: string; createdAt: string; seed: number; sc
     feedback.push(wrongPicks ? `You picked up an instrument the step did not need ${wrongPicks} time${wrongPicks > 1 ? 's' : ''}. Check the step before reaching for the tray.` : 'You always picked up the instrument the step asked for.');
   }
 
+  const comp = ev.filter((e): e is Extract<SuiteEvent, { type: 'complication' }> => e.type === 'complication');
+  const cStart = comp.find((e) => e.payload.phase === 'start'), cAck = comp.find((e) => e.payload.phase === 'ack');
+  if (cStart) feedback.push(cAck ? `Simulated complication: ${cStart.payload.label.toLowerCase()} at ${fmt(cStart.t)}. You checked the monitor after ${Math.round(cAck.t - cStart.t)} s.` : `Simulated complication: ${cStart.payload.label.toLowerCase()} at ${fmt(cStart.t)}. The monitor was not checked in time: keep watching it during the operation.`);
+
   const timeline = ev.flatMap((e, k) => {
     const item = (text: string) => [{ t: e.t, text, k }];
     switch (e.type) {
@@ -107,6 +111,7 @@ export function buildReport(o: { id: string; createdAt: string; seed: number; sc
       case 'skills.step': return item(`Done: ${e.payload.step} (${e.payload.tool})`);
       case 'skills.error': return item(`Not achieved (${e.payload.step}): ${e.payload.kind}`);
       case 'skills.demo': return item(`The surgeon demonstrated: ${e.payload.step}`);
+      case 'complication': return item(e.payload.phase === 'start' ? `Complication: ${e.payload.label}` : e.payload.phase === 'ack' ? 'Complication acknowledged (monitor checked)' : e.payload.phase === 'missed' ? 'Complication not acknowledged in time' : `Resolved: ${e.payload.label}`);
       case 'session.abort': return item('Session stopped');
       case 'session.pause': return item('Paused');
       case 'session.resume': return item('Resumed');

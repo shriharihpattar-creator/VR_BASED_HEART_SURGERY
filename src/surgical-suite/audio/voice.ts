@@ -39,6 +39,8 @@ function englishVoices(): SpeechSynthesisVoice[] {
 }
 
 export interface SpeakHandle { tier: VoiceTier; stop: () => void }
+/** Audio controls (the overlay and the VR panel change them): muted = subtitles only. */
+export const voiceSettings = { muted: false, volume: 1 };
 
 /**
  * Speak a line. `onBoundary` fires on word boundaries (drives the speaking indicator / jaw), `onError` if the browser
@@ -53,12 +55,12 @@ export function speak(text: string, speaker: Speaker, onEnd: () => void, onBound
   const finish = () => { if (ended) return; ended = true; clearTimeout(timer); onEnd(); };
   const afterSpeech = () => { if (spokeDone) return; spokeDone = true; const left = reading - (performance.now() - t0); if (left > 0) { clearTimeout(timer); timer = setTimeout(finish, left); } else finish(); };
   let timer = setTimeout(finish, reading + 6000);
-  if (!speechAvailable()) { clearTimeout(timer); timer = setTimeout(finish, reading); return { tier: 0, stop: finish }; }
+  if (!speechAvailable() || voiceSettings.muted) { clearTimeout(timer); timer = setTimeout(finish, reading); return { tier: 0, stop: finish }; }
   try {
     const u = new SpeechSynthesisUtterance(text);
     const r = ROLE[speaker]; const vs = englishVoices();
     if (vs.length) u.voice = vs[r.idx % vs.length];
-    u.lang = u.voice?.lang ?? 'en-GB'; u.pitch = r.pitch; u.rate = r.rate;
+    u.lang = u.voice?.lang ?? 'en-GB'; u.pitch = r.pitch; u.rate = r.rate; u.volume = voiceSettings.volume;
     u.onboundary = () => onBoundary?.();
     u.onend = afterSpeech;
     u.onerror = (ev) => { if (ev.error !== 'interrupted' && ev.error !== 'canceled') onError?.(String(ev.error)); afterSpeech(); };

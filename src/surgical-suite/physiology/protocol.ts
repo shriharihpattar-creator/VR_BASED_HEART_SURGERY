@@ -5,7 +5,8 @@ import type { ConditionId } from '../../engine/conditions';
 export type ToWorker =
   | { type: 'start'; seed: number; hr: number; cond: ConditionId; timeScale?: number }
   | { type: 'pause' } | { type: 'resume' } | { type: 'stop' }
-  | { type: 'setHr'; hr: number };
+  | { type: 'setHr'; hr: number }
+  | { type: 'setCond'; cond: ConditionId };
 
 export type FromWorker =
   | { type: 'batch'; t0: number; n: number; ecg: Float32Array; abp: Float32Array; pleth: Float32Array; co2: Float32Array; cv: Float32Array; ca: Float32Array }
@@ -18,6 +19,7 @@ export function isToWorker(m: unknown): m is ToWorker {
   switch (o.type) {
     case 'start': return Number.isFinite(o.seed) && Number.isFinite(o.hr) && typeof o.cond === 'string' && (o.timeScale === undefined || (typeof o.timeScale === 'number' && o.timeScale > 0 && o.timeScale <= 8));
     case 'setHr': return Number.isFinite(o.hr);
+    case 'setCond': return typeof o.cond === 'string' && ['normal', 'mi', 'vsd', 'as', 'mr', 'af', 'vf', 'tamp', 'chb'].includes(o.cond);
     case 'pause': case 'resume': case 'stop': return true;
     default: return false;
   }
