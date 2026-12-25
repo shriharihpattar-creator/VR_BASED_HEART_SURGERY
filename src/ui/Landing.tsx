@@ -194,7 +194,7 @@ export function Landing() {
   useEffect(() => {
     pv.step = 0; pv.visible = false;
     useApp.setState({ view: { ...CLEAN }, landingCovered: false, landingSection: 'top' });
-    world.landingR = 1.5;
+    world.landingR = 1.95;
     ref.current?.focus({ preventScroll: true });
     // the heart rises the last part of the way out of the body as soon as it is ready (not from the moment the page
     // mounted: on a fast machine that made it appear small and late)
@@ -213,7 +213,7 @@ export function Landing() {
     const apply = () => {
       const { hero: h, preview: p } = seen.current;
       useApp.setState({ landingCovered: !h && !p });
-      world.landingR = p && !h ? 1.2 : 1.5;
+      world.landingR = p && !h ? 1.2 : 1.95;
       pv.visible = p;
       if (useApp.getState().screen !== 'start') return;
       useApp.setState({ view: p ? { ...CLEAN, ...STEPS[pv.step].view } : { ...CLEAN } });
@@ -244,9 +244,8 @@ export function Landing() {
           <motion.div aria-hidden className="pointer-events-none absolute inset-0 bg-white" initial={{ opacity: 1 }} animate={{ opacity: 0 }} transition={{ duration: reduce ? 0 : 0.5, ease: [0.4, 0, 0.2, 1] }} />
           <HeroStill />
           {/* a soft glow behind the heart (screen blend: it only lightens, so the heart's own colors stay true) */}
-          <div aria-hidden className="pointer-events-none absolute inset-0 mix-blend-screen bg-[radial-gradient(24%_34%_at_71%_44%,rgba(255,236,236,0.55)_0%,rgba(255,255,255,0.18)_55%,rgba(255,255,255,0)_100%)] max-md:bg-[radial-gradient(42%_26%_at_50%_30%,rgba(255,236,236,0.5)_0%,rgba(255,255,255,0)_100%)]" />
-          <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(110%_80%_at_72%_42%,rgba(255,255,255,0)_0%,rgba(255,255,255,0)_45%,rgba(244,245,247,0.9)_100%)]" />
-          <motion.div style={{ y: heroY, opacity: heroO, willChange: 'transform, opacity' }} className="relative mx-auto flex w-full max-w-[1240px] flex-col items-center px-5 pt-[7vh] text-center md:px-8">
+          <div aria-hidden className="pointer-events-none absolute inset-0 mix-blend-screen bg-[radial-gradient(26%_30%_at_50%_74%,rgba(255,236,236,0.6)_0%,rgba(255,255,255,0.35)_55%,rgba(255,255,255,0.55)_100%)]" />
+          <motion.div style={{ y: heroY, opacity: heroO, willChange: 'transform, opacity' }} className="relative mx-auto flex w-full max-w-[1240px] flex-col items-center px-5 pt-[5vh] text-center md:px-8">
             {/* leaving for the simulator: the words lift away while the heart glides to the middle */}
             <motion.div className="flex flex-col items-center" exit={reduce ? { opacity: 0 } : { y: -40, opacity: 0, filter: 'blur(6px)', transition: { duration: 0.45, ease: [0.4, 0, 1, 1] } }}>
               <motion.p initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, ease: EASE }} className="mb-6 flex items-center gap-2.5 text-[13px] text-[#5d626b]">
@@ -255,7 +254,7 @@ export function Landing() {
                 </span>
                 Built on <span className="font-semibold text-[#111111]">real anatomy</span> models
               </motion.p>
-              <h1 className="lp-hero max-w-[980px]" style={{ fontSize: 'clamp(46px, min(7vw, 10.4vh), 108px)' }}>
+              <h1 className="lp-hero max-w-[980px]" style={{ fontSize: 'clamp(44px, min(6.6vw, 9.4vh), 104px)' }}>
                 <Words now text="Step inside the" delay={0.1} /><br /><Words now text="human heart." delay={0.3} />
               </h1>
               <motion.p initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.18, ease: EASE }}
@@ -678,10 +677,10 @@ function HeroStill() {
       {show && (
         <motion.div key="still" aria-hidden={state === 'wait'} className={`pointer-events-none absolute inset-0 z-0 ${state === 'still' ? 'bg-[#f5f5f7]' : ''}`} initial={{ opacity: 1 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35 }}>
           <img src={img('heart')} alt={state === 'still' ? 'A still picture of the heart' : ''} width={640} height={640} decoding="async" fetchPriority="high"
-            className="absolute left-1/2 top-[52vh] w-[min(62vw,330px)] -translate-x-1/2 opacity-60 [filter:grayscale(.25)] md:top-[50vh] md:w-[min(30vw,36vh)]" />
+            className="absolute left-1/2 top-[56vh] w-[min(62vw,300px)] -translate-x-1/2 opacity-60 [filter:grayscale(.25)] md:top-[55vh] md:w-[min(26vw,30vh)]" />
           {/* inside the heart's frame: a quiet progress note after 400 ms, and a retry if the download failed */}
           {load.state !== 'ready' && (slow || load.state === 'error') && (
-            <div className="absolute left-1/2 top-[calc(52vh+min(62vw,330px)+8px)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#e4e6ea] bg-white/90 px-3 py-1.5 text-[12px] font-medium text-[#3c4047] md:top-[calc(50vh+min(30vw,36vh)+8px)]"
+            <div className="absolute left-1/2 top-[calc(56vh+min(62vw,300px)+8px)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#e4e6ea] bg-white/90 px-3 py-1.5 text-[12px] font-medium text-[#3c4047] md:top-[calc(55vh+min(26vw,30vh)+8px)]"
               role="status" aria-live="polite" data-testid="heart-loading">
               {load.state === 'error'
                 ? <>Couldn't load the 3D heart. <button className="pointer-events-auto font-semibold text-[#111111] underline underline-offset-2" onClick={() => useApp.getState().retryHeart()}>Try again</button></>

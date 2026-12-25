@@ -56,7 +56,7 @@ export function CameraFraming() {
     let tx: number, ty: number;
     const e = smooth(0, 1, landingLift(world.landingS));
     if (w < 900) { tx = 0; ty = st.screen === 'start' ? 0.2 * h * e : 0; } // phones: the heart above the words
-    else if (st.screen === 'start') { if (st.landingSection === 'simulation') { tx = -0.21 * w; ty = 0.02 * h; } else { tx = 0; ty = -0.19 * h; } }   // hero: centered under the words; preview: right of its card
+    else if (st.screen === 'start') { if (st.landingSection === 'simulation') { tx = -0.21 * w; ty = 0.02 * h; } else { tx = 0; ty = -0.255 * h; } }   // hero: centered under the words; preview: right of its card
     else { tx = 40; ty = st.proc && st.cs?.stage === 'proc' ? 0.06 * h : 0; }
     if (!cur.on) { cur.x = tx; cur.y = ty; }
     const k = 1 - Math.exp(-Math.min(dtRaw, 0.1) * 5);
