@@ -210,3 +210,15 @@ See PROGRESS.md "Decisions". Main limitations:
 | Draw calls (desktop, SwiftShader) | theatre 106 · instruments stage 132 (budget 150) |
 | 🥽 Quest 3 | not tested on a headset; frame rate unknown |
 | 🩺 Medical review | none: all procedure content is labelled unreviewed |
+
+## Verification — chest opening with the instruments (26 Dec 2026, branch `feature/polish`, not deployed)
+| Check | Result |
+|---|---|
+| `npm test` | 222/222 passed (new: chest steps, cut-line placement on the patient, examination report with skipped steps) |
+| lint · tsc · production build | clean · clean · exit 0 |
+| `tests/suite_chest.py` (new) | ALL PASS: step text, one mistake for a stroke beside the line, skin → layer 1, deep cut → 2, retractor → 3, forceps lift, scissors → heart exposed, 5 steps logged, report "5 of 5" |
+| `tests/suite_heart_op.py` | ALL PASS: pad incision, chest opened with the instruments (level 4, 5 steps), left atrium, identification with demonstration, stitches, ring, AF acknowledged, 14 of 14 steps, report, replay |
+| `tests/suite_smoke.py` | ALL PASS (107 draw calls in the theatre; examination layers opened with the skip button; XR emulator grab) |
+| `tests/suite_prep.py` | ALL PASS |
+| Main simulator | not re-run (no main-simulator files changed) |
+| Headset | 🥽 not tried on a Quest |

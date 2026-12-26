@@ -6,7 +6,7 @@
 # No console errors are allowed on the Suite route. Emulator results are not headset results.
 import asyncio, json, sys
 from playwright.async_api import async_playwright
-BASE = 'http://localhost:4173/'
+BASE = sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:4173/'
 res = {}
 async def wait_js(pg, expr, timeout=180000):
     # polls with page.evaluate (not wait_for_function, which Playwright runs through new Function(): blocked by the CSP)

@@ -434,7 +434,7 @@ export function Instruments({ active }: { active: boolean }) {
     if (st.act === 'lcut' || st.act === 'spread' || st.act === 'phold') { chestTip(st, h); return; }
     if (heartMode && root && heartFx.current) {
       const toWorld = (v: THREE.Vector3) => v.clone().applyMatrix4(heartFx.current!.matrix);
-      if (st.act === 'open' && tipW.distanceTo(root.getWorldPosition(new THREE.Vector3())) < 0.15) { examHeart.opening = true; advance('heart: opened the chest, the pericardium and the left atrium (retractor)', h.id, h.hand); }
+      if (st.act === 'open' && tipW.distanceTo(root.getWorldPosition(new THREE.Vector3())) < 0.15) { examHeart.opening = true; advance('heart: opened the left atrium (retractor; the atrium is cut open for you)', h.id, h.hand); }
       else if (st.act === 'hhold' && tipW.distanceTo(toWorld(LEAFLET)) < 0.009) advance('heart: lifted the back flap of the mitral valve', h.id, h.hand);
       else if (st.act === 'hstitch') {
         const now = t;
