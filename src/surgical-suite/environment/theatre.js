@@ -178,7 +178,7 @@ function heightSheet(b, key, x0, x1, z0, z1, zc, nx, nz, yf) {
   const g = new THREE.BufferGeometry(); const pos = []; const idx = [];
   for (let i = 0; i <= nx; i++) for (let j = 0; j <= nz; j++) {
     const x = x0 + (x1 - x0) * i / nx, dz = z0 + (z1 - z0) * j / nz;
-    pos.push(x, yf(x, dz), zc + dz);
+    pos.push(x, yf(x, dz, i, j), zc + dz);
   }
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
     const a = i * (nz + 1) + j, c = a + nz + 1;
@@ -196,36 +196,56 @@ const smooth = (e0, e1, v) => { const t = Math.min(1, Math.max(0, (v - e0) / (e1
 function bodyHeight(x, dz) {
   const { x0, z0, d, nx, nz } = DRAPE_GRID;
   const fx = (x - x0) / d, fz = (dz - z0) / d, i = Math.floor(fx), j = Math.floor(fz);
-  let best = -1;
-  for (const [di, dj] of [[0, 0], [1, 0], [0, 1], [1, 1], [-1, 0], [0, -1], [2, 0], [0, 2]]) {
-    const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= nx || jj >= nz) continue;
-    const v = DRAPE_H[ii * nz + jj]; if (v > best) best = v;
-  }
-  return best;
+  // bilinear on the (already smoothed) map; off the body where any corner is off it
+  const g = (ii, jj) => (ii < 0 || jj < 0 || ii >= nx || jj >= nz ? -1 : DRAPE_H[ii * nz + jj]);
+  const a = g(i, j), b = g(i + 1, j), c = g(i, j + 1), d2 = g(i + 1, j + 1);
+  if (a < 0 || b < 0 || c < 0 || d2 < 0) return Math.max(a, b, c, d2) > 0 ? Math.max(a, b, c, d2) : -1;
+  const u = fx - i, v = fz - j;
+  return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d2 * u) * v;
 }
 /** Drapes over the supine patient (head towards -x): lower body and legs, and the two arms on their arm boards. The
  *  sheet follows the real skin (generated height map), lifted a little, smoothed like cloth, and hangs over the edges. */
 function drapeSheets(b, z) {
   const T = 0.957;
   const armZone = (x) => x > -0.88 && x < 0.04;
-  const edgeZ = (x) => (armZone(x) ? 0.39 : 0.26);
-  const target = (x, dz) => {
+  // the top the cloth rests on: the mattress, the arm boards, or the skin, whichever is higher
+  const top = (x, dz) => {
     const body = bodyHeight(x, dz), ad = Math.abs(dz);
     const support = ad <= 0.26 ? T : (armZone(x) && ad <= 0.39 ? 0.952 : -1);
-    const top = Math.max(support, body > 0 ? body + 0.018 : -1);
-    if (top > 0) return top;
-    return Math.max(0.62, T - 3.5 * (ad - edgeZ(x)));                       // hanging over the edge
+    return Math.max(support, body > 0 ? body + 0.018 : -1);
   };
-  // a little cloth smoothing (3×3 average of the target, never below the body)
-  const yAt = (x, dz) => {
-    let s = 0; for (const ox of [-0.02, 0, 0.02]) for (const oz of [-0.02, 0, 0.02]) s += target(x + ox, dz + oz);
-    const body = bodyHeight(x, dz);
-    let y = Math.max(s / 9, body > 0 ? body + 0.012 : -1);
-    y -= 0.32 * smooth(0.95, 1.05, x);                                       // over the foot end
-    return y + 0.003 * Math.sin(x * 29 + dz * 7) + 0.002 * Math.sin(x * 11 - dz * 17);
+  // the cloth: from every point it rests on it falls away at a fixed slope (a cone), so the hang over any edge is one
+  // continuous fold instead of following the jagged outline of the body; then two passes of smoothing
+  const field = (x0, x1, z0, z1, nx, nz) => {
+    const W = nx + 1, H = nz + 1, dx = (x1 - x0) / nx, dd = (z1 - z0) / nz;
+    const tp = new Float32Array(W * H), sk = new Float32Array(W * H);
+    for (let i = 0; i < W; i++) for (let j = 0; j < H; j++) {
+      const x = x0 + dx * i, dz = z0 + dd * j; tp[i * H + j] = top(x, dz); sk[i * H + j] = bodyHeight(x, dz);
+    }
+    const R = Math.ceil(0.11 / Math.min(dx, dd)); let y = new Float32Array(W * H);
+    for (let i = 0; i < W; i++) for (let j = 0; j < H; j++) {
+      let best = Math.max(0.62, tp[i * H + j]);
+      for (let a = Math.max(0, i - R); a <= Math.min(W - 1, i + R); a++) for (let c = Math.max(0, j - R); c <= Math.min(H - 1, j + R); c++) {
+        const t = tp[a * H + c]; if (t <= 0) continue;
+        const v = t - 3.5 * Math.hypot((a - i) * dx, (c - j) * dd); if (v > best) best = v;
+      }
+      y[i * H + j] = best;
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      const o = new Float32Array(W * H);
+      for (let i = 0; i < W; i++) for (let j = 0; j < H; j++) {
+        let s2 = 0, n = 0; for (let a = i - 1; a <= i + 1; a++) for (let c = j - 1; c <= j + 1; c++) if (a >= 0 && c >= 0 && a < W && c < H) { s2 += y[a * H + c]; n++; }
+        const b2 = sk[i * H + j]; o[i * H + j] = Math.max(s2 / n, b2 > 0 ? b2 + 0.012 : -1);
+      }
+      y = o;
+    }
+    return (x, dz, i, j) => y[i * H + j] - 0.32 * smooth(0.95, 1.05, x) + 0.003 * Math.sin(x * 29 + dz * 7) + 0.002 * Math.sin(x * 11 - dz * 17);
   };
-  heightSheet(b, 'drape', -0.4, 1.05, -0.46, 0.46, z, 96, 46, yAt);
-  for (const side of [-1, 1]) heightSheet(b, 'drape', -0.88, -0.38, side < 0 ? -0.46 : 0.13, side < 0 ? -0.13 : 0.46, z, 34, 22, yAt);
+  heightSheet(b, 'drape', -0.4, 1.05, -0.46, 0.46, z, 96, 46, field(-0.4, 1.05, -0.46, 0.46, 96, 46));
+  for (const side of [-1, 1]) {
+    const z0 = side < 0 ? -0.46 : 0.13, z1 = side < 0 ? -0.13 : 0.46;
+    heightSheet(b, 'drape', -0.88, -0.38, z0, z1, z, 34, 22, field(-0.88, -0.38, z0, z1, 34, 22));
+  }
 }
 
 function mayoStand(b) {
