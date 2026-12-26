@@ -26,7 +26,7 @@ import { rowFor } from './procedures/realismMatrix';
 import type { Variant } from './environment/theatre';
 import { Monitor3D, lookAtMonitor } from './monitoring/Monitor3D';
 import { ExamHeart } from './anatomy/ExamHeart';
-import { Instruments, useSkills, stepsFor, skillsDone, INSTRUMENT_NAME, examHeart, pressStep } from './procedures/Instruments';
+import { Instruments, useSkills, stepsFor, skillsDone, INSTRUMENT_NAME, examHeart, pressStep, CHEST_STEPS, cutPoint, SPREAD_AT, PERI_MARK } from './procedures/Instruments';
 import { Patient } from './anatomy/Patient';
 import { AnatomyLayers, useAnatomy, LEVELS } from './anatomy/AnatomyLayers';
 import { PrepStation } from './procedures/PrepStation';
@@ -61,6 +61,14 @@ function ProbeHook() {
     // scene cost of the last frame and what is loaded (dev HUD, benchmark and E2E tests read this)
     w.__suite.stats = () => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles, geometries: gl.info.memory.geometries, textures: gl.info.memory.textures,
       team: (scene.getObjectByName('team')?.children.length ?? 0), eye: camera.position.toArray().map((x) => Math.round(x * 100) / 100) });
+    w.__suite.scene = scene;
+    w.__suite.chestPoint = (name: string, u = 0.5) => (name === 'spread' ? SPREAD_AT : name === 'phold' ? PERI_MARK : cutPoint(name as 'skin', u)).toArray();
+    // test hook: render one frame from another viewpoint and return it as a JPEG data URL (does not move the learner)
+    w.__suite.snap = (eye: number[], target: number[], fov = 30) => {
+      const c = new THREE.PerspectiveCamera(fov, gl.domElement.width / gl.domElement.height, 0.01, 50);
+      c.position.fromArray(eye); c.lookAt(new THREE.Vector3().fromArray(target)); scene.updateMatrixWorld(true);
+      gl.render(scene, c); return gl.domElement.toDataURL('image/jpeg', 0.9);
+    };
     w.__suite.objectPos = (name: string) => { const o = scene.getObjectByName(name); return o ? o.getWorldPosition(new THREE.Vector3()).toArray() : null; };
     w.__suite.project = (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(camera); const r = gl.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; };
   }, [camera, gl, scene]);
@@ -95,8 +103,8 @@ function stageText(st: Stage): string {
     case 'SCRUB': return 'Clean your hands: take the alcohol hand rub.';
     case 'GOWN_GLOVE': return 'Put on the sterile gown, then the sterile gloves.';
     case 'SCENARIO_SELECT': return 'Today: a simulated patient on the operating table, with the monitor connected. Examine the heart in the open chest, practise with the instruments, or do the guided heart operation (educational, not medically reviewed).';
-    case 'ANATOMY_EXAM': { const l = useAnatomy.getState().level; return l < LEVELS.length - 1 ? `Explore the chest layer by layer. Now: ${LEVELS[l].toLowerCase()}. Click (or point at) a structure to name it, then open the next layer.` : 'The heart, inside its opened pericardium. Lift it out to examine it, turn it and name its chambers and vessels; let go and it returns. It beats with the patient on the monitor.'; }
-    case 'SKILLS': { const k = useSkills.getState(); const S = stepsFor(k.mode); return skillsDone(k) ? (k.mode === 'heart' ? 'Heart operation done. Finish to see your report, or go back to the practice pad.' : 'All steps done on the practice pad. Next: the heart operation, or Finish.') : `${k.mode === 'heart' ? 'Heart operation' : 'Practice pad'}, step ${k.step + 1} of ${S.length}: ${S[k.step].text}`; }
+    case 'ANATOMY_EXAM': { const l = useAnatomy.getState().level; const k = useSkills.getState(); const cs = CHEST_STEPS[k.step]; return l < LEVELS.length - 1 ? `Open the chest with the instruments, layer by layer (now: ${LEVELS[l].toLowerCase()}). ${cs ? `Step ${k.step + 1} of ${CHEST_STEPS.length}: ${cs.text}` : ''}` : 'The heart, inside its opened pericardium. Lift it out to examine it, turn it and name its chambers and vessels; let go and it returns. It beats with the patient on the monitor.'; }
+    case 'SKILLS': { const k = useSkills.getState(); const S = stepsFor(k.mode); if (k.mode === 'chest') return 'Choose the practice pad or the heart operation.'; return skillsDone(k) ? (k.mode === 'heart' ? 'Heart operation done. Finish to see your report, or go back to the practice pad.' : 'All steps done on the practice pad. Next: the heart operation, or Finish.') : `${k.mode === 'heart' ? 'Heart operation' : 'Practice pad'}, step ${k.step + 1} of ${S.length}: ${S[k.step].text}`; }
     default: return '';
   }
 }
@@ -121,7 +129,7 @@ function stageAction(st: Stage): { label: string; run: () => void } | null {
     case 'TEAM_BRIEFING': return { label: 'Get ready', run: () => useSuite.getState().go('PREP_CAP_MASK') };
     case 'SCENARIO_SELECT': return { label: 'Start the examination', run: () => { s.chooseScenario(SCENARIOS[0]); useSuite.getState().go('ANATOMY_EXAM'); } };
     case 'ANATOMY_EXAM': return useAnatomy.getState().level < LEVELS.length - 1
-      ? { label: 'Open the next layer', run: () => useAnatomy.getState().set(useAnatomy.getState().level + 1) }
+      ? { label: 'Skip: open the next layer without the instruments', run: () => useAnatomy.getState().set(useAnatomy.getState().level + 1) }
       : { label: 'Finish the examination', run: () => useSuite.getState().finish() };
     case 'SKILLS': { const k = useSkills.getState(); const cur = stepsFor(k.mode)[k.step]; return cur?.act === 'press' ? { label: cur.label ?? 'Continue', run: () => pressStep('mouse') } : { label: 'Finish', run: () => useSuite.getState().finish() }; }
     default: return null;
@@ -166,7 +174,7 @@ function Overlay({ onExit }: { onExit: () => void }) {
   const s = useSuite();
   const vr = useVRSupport();
   const action = stageAction(s.stage);
-  useAnatomy((a) => a.level);
+  const lvl = useAnatomy((a) => a.level);
   const alt = stageAlt(s.stage);
   const k = useSkills();
   const sc = SCENARIOS[0];
@@ -208,10 +216,12 @@ function Overlay({ onExit }: { onExit: () => void }) {
             <>
               <ol className="mt-2 flex flex-wrap gap-1 text-[11px]" aria-label="Layers">{LEVELS.map((n, i) => <li key={n} className={`rounded-full px-2 py-0.5 ${i === useAnatomy.getState().level ? 'bg-[#111] text-white' : i < useAnatomy.getState().level ? 'bg-[#e6e8eb] text-[#5d626b] line-through' : 'bg-[#f2f3f5] text-[#5d626b]'}`}>{n}</li>)}</ol>
               <ul className="mt-2 space-y-0.5 text-[13px] text-[#5d626b]">
+                {lvl < LEVELS.length - 1 && <li><b className="text-[#111]">Drag</b> an instrument from the tray (VR: <b className="text-[#111]">grip</b>) and work with its tip.{k.cut > 0 && k.cut < 20 ? ` Cut ${Math.round(k.cut / 20 * 100)}%.` : ''}</li>}
                 <li><b className="text-[#111]">Drag</b> the heart to lift and turn it; let go to put it back.</li>
                 <li><b className="text-[#111]">Click</b> a part to name it. Keys: <kbd>Q</kbd>/<kbd>E</kbd>, <kbd>R</kbd>/<kbd>F</kbd> turn · <kbd>N</kbd> next structure · <kbd>M</kbd> check the monitor.</li>
               </ul>
               <p className="mt-2 text-[13px]" aria-live="polite">Picked up {held}× · {named} structure{named === 1 ? '' : 's'} named</p>
+              {k.hint && <p className="mt-1 text-[13px] text-[#b3261e]" role="alert">{k.hint}</p>}
             </>
           )}
           {['PREP_CAP_MASK', 'SCRUB', 'GOWN_GLOVE'].includes(s.stage) && (
@@ -225,7 +235,7 @@ function Overlay({ onExit }: { onExit: () => void }) {
               <ol className="mt-2 grid grid-cols-5 gap-1" aria-label="Steps">
                 {stepsFor(k.mode).map((st, i) => <li key={st.text} title={st.text} className={`h-1.5 rounded-full ${i < k.step ? 'bg-[#111]' : i === k.step ? 'bg-[#ce1126]' : 'bg-[#e6e8eb]'}`} />)}
               </ol>
-              <p className="mt-2 text-[13px]" aria-live="polite">{k.mode === 'pad' ? `Incision ${Math.round(k.cut / 20 * 100)}% · ` : `Heart ${k.step >= 2 ? 'open' : 'closed'} · `}stitches {k.stitches} of 3{k.held ? ` · holding the ${INSTRUMENT_NAME[k.held]}` : ''}</p>
+              <p className="mt-2 text-[13px]" aria-live="polite">{k.mode === 'pad' ? `Incision ${Math.round(k.cut / 20 * 100)}% · ` : lvl < LEVELS.length - 1 ? `Chest: ${LEVELS[lvl].toLowerCase()}${k.cut > 0 && k.cut < 20 ? `, cut ${Math.round(k.cut / 20 * 100)}%` : ''} · ` : 'Chest open · '}stitches {k.stitches} of 3{k.held ? ` · holding the ${INSTRUMENT_NAME[k.held]}` : ''}</p>
               {k.hint && <p className="mt-1 text-[13px] text-[#b3261e]" role="alert">{k.hint}</p>}
             </>
           )}
@@ -257,10 +267,13 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
   const stage = useSuite((s) => s.stage);
   const trayGlow = useSuite((s) => s.highlight === 'tray');
   const skillMode = useSkills((k) => k.mode);
-  const skillStep = useSkills((k) => k.step);
   const examLevel = useAnatomy((a) => a.level);
-  const level = stage === 'ANATOMY_EXAM' ? examLevel : stage === 'SKILLS' && skillMode === 'heart' && skillStep >= 2 ? LEVELS.length - 1 : 0;
-  useEffect(() => { if (stage === 'ANATOMY_EXAM') useAnatomy.getState().set(0); }, [stage]);
+  // the chest is opened with the instruments in the examination and at the start of the heart operation
+  const level = stage === 'ANATOMY_EXAM' || (stage === 'SKILLS' && skillMode === 'heart') ? examLevel : 0;
+  useEffect(() => {
+    if (stage === 'ANATOMY_EXAM') { useSkills.getState().reset('chest'); useAnatomy.getState().set(0); }
+    else if (stage === 'SKILLS' && useSkills.getState().mode === 'chest') useSkills.getState().reset('pad');
+  }, [stage]);
   const sessionId = useSuite((s) => s.sessionId);
   const kind = useSuite((s) => s.scenario?.kind ?? 'exam');
   const variant = variantFor(kind);
@@ -302,7 +315,7 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
               <Monitor3D />
               <PrepStation />
               <ExamHeart active={stage === 'ANATOMY_EXAM' && level >= LEVELS.length - 1} op={stage === 'SKILLS' && skillMode === 'heart'} />
-              <Instruments active={stage === 'SKILLS'} />
+              <Instruments active={stage === 'SKILLS' || stage === 'ANATOMY_EXAM'} />
               <Patient chestOpen={level >= 1} />
               <AnatomyLayers level={level} interactive={stage === 'ANATOMY_EXAM'} />
               <IfInSessionMode allow={['immersive-vr']}><XRStagePanel /><GownBody /></IfInSessionMode>

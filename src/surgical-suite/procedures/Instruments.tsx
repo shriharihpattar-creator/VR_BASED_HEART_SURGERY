@@ -15,12 +15,21 @@ import { TRAY } from '../environment/theatre';
 import { handOf, pulse } from '../../vr/haptics';
 import { physio, useSuite } from '../app/store';
 import type { Hand } from '../types';
+import { useAnatomy, CHEST_VIEW } from '../anatomy/AnatomyLayers';
+import { HEART_BODY } from '../anatomy/Patient';
+import { MIDLINE_SKIN } from '../environment/drapeHeight.js';
 
 export type InstrumentId = 'scalpel' | 'forceps' | 'retractor' | 'needleHolder' | 'ring' | 'scissors';
 export const INSTRUMENT_NAME: Record<InstrumentId, string> = { scalpel: 'scalpel', forceps: 'forceps', retractor: 'retractor', needleHolder: 'needle holder', ring: 'annuloplasty ring', scissors: 'scissors' };
 
-interface Step { tool: InstrumentId; act: 'pick' | 'incise' | 'hold' | 'stitch' | 'cut' | 'open' | 'identify' | 'hhold' | 'hstitch' | 'place' | 'hcut' | 'press'; text: string; n?: number; target?: string; label?: string; short?: string }
-export type SkillMode = 'pad' | 'heart';
+type ChestCut = 'skin' | 'deep' | 'peri';
+interface Step {
+  tool: InstrumentId; act: 'pick' | 'incise' | 'hold' | 'stitch' | 'cut' | 'open' | 'identify' | 'hhold' | 'hstitch' | 'place' | 'hcut' | 'press' | 'lcut' | 'spread' | 'phold';
+  text: string; n?: number; target?: string; label?: string; short?: string;
+  /** chest opening: the anatomy level the step works on, whether finishing it opens that layer, and which cut line */
+  layer?: number; opens?: boolean; cut?: ChestCut;
+}
+export type SkillMode = 'pad' | 'heart' | 'chest';
 export const STEPS: Step[] = [
   { tool: 'scalpel', act: 'pick', text: 'Pick up the scalpel (glowing ring on the tray).' },
   { tool: 'scalpel', act: 'incise', text: 'Draw the scalpel tip along the dotted line on the pad.' },
@@ -33,11 +42,26 @@ export const STEPS: Step[] = [
   { tool: 'scissors', act: 'pick', text: 'Pick up the scissors.' },
   { tool: 'scissors', act: 'cut', text: 'Touch the stitches with the scissors tips to cut the ends.' },
 ];
+/** Opening the chest layer by layer with the instruments on the tray (the examination, and the start of the heart
+ *  operation). Simplified for training and NOT medically reviewed: there is no electric cautery pen and no sternal saw in
+ *  this simulator, and the steps say so where an instrument stands in for one. */
+export const CHEST_STEPS: Step[] = [
+  { tool: 'scalpel', act: 'pick', layer: 0, short: 'pick the scalpel', text: 'Pick up the scalpel (glowing ring on the tray).' },
+  { tool: 'scalpel', act: 'lcut', cut: 'skin', layer: 0, opens: true, short: 'cut the skin', text: 'Cut the skin: draw the scalpel tip along the dotted line over the breastbone, from top to bottom.' },
+  { tool: 'scalpel', act: 'lcut', cut: 'deep', layer: 1, opens: true, short: 'cut down to the breastbone', text: 'Go along the same line again, deeper, through the tissue down to the breastbone. (Surgeons usually use an electric cautery pen here; in this simulator the scalpel stands in for it.)' },
+  { tool: 'retractor', act: 'pick', layer: 2, short: 'pick the retractor', text: 'Put the scalpel back and pick up the retractor.' },
+  { tool: 'retractor', act: 'spread', layer: 2, opens: true, short: 'spread the breastbone', text: 'Place the retractor on the breastbone at the glowing mark to spread the chest open. (In real surgery the breastbone is first divided with a sternal saw; this simulator has no saw, so this step stands for dividing and spreading it.)' },
+  { tool: 'forceps', act: 'pick', layer: 3, short: 'pick the forceps', text: 'Put the retractor back and pick up the forceps.' },
+  { tool: 'forceps', act: 'phold', layer: 3, short: 'lift the pericardium', text: 'Lift the pericardium (the sac around the heart) with the forceps: touch the yellow mark.' },
+  { tool: 'scissors', act: 'pick', layer: 3, short: 'pick the scissors', text: 'Pick up the scissors.' },
+  { tool: 'scissors', act: 'lcut', cut: 'peri', layer: 3, opens: true, short: 'open the pericardium', text: 'Open the pericardium: draw the scissors along its dotted line.' },
+];
 /** Heart operation: a guided mitral valve repair practice in the patient, following the app's mitral valve repair
  *  procedure data (src/procedures/defs.ts → mvRepair), simplified and NOT medically reviewed. */
 export const HEART_STEPS: Step[] = [
-  { tool: 'retractor', act: 'pick', short: 'pick the retractor', text: 'Pick up the retractor (glowing ring on the tray).' },
-  { tool: 'retractor', act: 'open', short: 'open the chest', text: "The breastbone has been divided. Touch the patient's chest with the retractor to spread it; the pericardium and the left atrium are opened for you." },
+  ...CHEST_STEPS,
+  { tool: 'retractor', act: 'pick', short: 'pick the retractor', text: 'The heart is exposed. Pick up the retractor again.' },
+  { tool: 'retractor', act: 'open', short: 'open the left atrium', text: 'Touch the heart with the retractor to hold the left atrium open (in this simulation the atrium is cut open for you).' },
   { tool: 'retractor', act: 'identify', target: 'Mitral valve', short: 'identify the mitral valve', text: 'Identify the mitral valve: click (or point at and pull the trigger on) it inside the opened heart.' },
   { tool: 'forceps', act: 'pick', short: 'pick the forceps', text: 'Put the retractor back and pick up the forceps.' },
   { tool: 'forceps', act: 'hhold', short: 'lift the back flap', text: 'Lift the back flap of the mitral valve with the forceps: touch the yellow mark to find the floppy part.' },
@@ -51,7 +75,29 @@ export const HEART_STEPS: Step[] = [
   { tool: 'scissors', act: 'hcut', short: 'cut the ends', text: 'Touch a stitch with the scissors to cut the ends.' },
   { tool: 'scissors', act: 'press', label: 'Test the valve', short: 'test the valve', text: 'Fill the left ventricle with saline and watch the valve close: press "Test the valve".' },
 ];
-export const stepsFor = (m: SkillMode) => (m === 'heart' ? HEART_STEPS : STEPS);
+export const stepsFor = (m: SkillMode) => (m === 'heart' ? HEART_STEPS : m === 'chest' ? CHEST_STEPS : STEPS);
+
+// ---- the chest: where each cut and mark is (world metres; the patient lies head towards -x, see anatomy/Patient.tsx) ----
+/** Skin height on the sternum midline (generated from the body's skin by tools/drape_height.mjs). */
+export function skinY(x: number) {
+  const { x0, d, y } = MIDLINE_SKIN; const f = (x - x0) / d;
+  const i = Math.max(0, Math.min(y.length - 2, Math.floor(f))), u = Math.max(0, Math.min(1, f - i));
+  return y[i] * (1 - u) + y[i + 1] * u;
+}
+// the pericardium as drawn in AnatomyLayers: an ellipsoid at HEART_BODY + 1 cm (body y), radii 0.068 / 0.082 / 0.064
+const PERI_C = { y: HEART_BODY.y + 0.01, ry: 0.082, rz: 0.064 };
+const periY = (x: number) => { const t = (0.67 - x - PERI_C.y) / PERI_C.ry; return 1.085 + HEART_BODY.z + PERI_C.rz * Math.sqrt(Math.max(0, 1 - t * t)); };
+/** The three cut lines: the midline incision (skin, then down to the breastbone) and the line on the pericardium. */
+export const CUTS: Record<ChestCut, { x0: number; x1: number; z: number; y: (x: number) => number }> = {
+  skin: { x0: -0.76, x1: -0.5, z: -0.915, y: (x) => skinY(x) + 0.001 },
+  deep: { x0: -0.76, x1: -0.5, z: -0.915, y: (x) => skinY(x) - 0.01 },
+  peri: { x0: 0.67 - (PERI_C.y + 0.05), x1: 0.67 - (PERI_C.y - 0.05), z: -0.9 - HEART_BODY.x, y: (x) => periY(x) + 0.001 },
+};
+export const cutPoint = (c: ChestCut, u: number) => { const k = CUTS[c]; const x = k.x0 + (k.x1 - k.x0) * u; return new THREE.Vector3(x, k.y(x), k.z); };
+/** Where the retractor spreads the breastbone, and where the forceps lift the pericardium. */
+export const SPREAD_AT = new THREE.Vector3(-0.63, skinY(-0.63) - 0.012, -0.915);
+export const PERI_MARK = cutPoint('peri', 0.5);
+
 
 interface SkillsState { mode: SkillMode; step: number; cut: number; stitches: number; hint: string | null; held: InstrumentId | null; set: (p: Partial<SkillsState>) => void; reset: (mode?: SkillMode) => void }
 export const useSkills = create<SkillsState>((set) => ({
@@ -60,6 +106,8 @@ export const useSkills = create<SkillsState>((set) => ({
   reset: (mode = 'pad') => { set({ mode, step: 0, cut: 0, stitches: 0, hint: null, held: null }); examHeart.open = 0; },
 }));
 export const skillsDone = (s: { step: number; mode: SkillMode }) => s.step >= stepsFor(s.mode).length;
+/** The first chest step for an anatomy level (all chest steps done once the heart is exposed). */
+export const chestStepFor = (level: number) => (level >= 4 ? CHEST_STEPS.length : Math.max(0, CHEST_STEPS.findIndex((x) => x.layer === level)));
 /** A step done with a button rather than an instrument (the saline test). */
 export function pressStep(hand: Hand = 'mouse') {
   const k = useSkills.getState(); const st = stepsFor(k.mode)[k.step];
@@ -170,12 +218,18 @@ export function Instruments({ active }: { active: boolean }) {
   const ghost = useRef<THREE.Group>(null);
   const glow = useRef<THREE.Mesh>(null);
   const leaflet = useRef<THREE.Mesh>(null);
+  // chest opening: progress along the current cut line, its drawn cut and marker dots, and the mark for the retractor/forceps
+  const chest = useRef({ step: -1, segs: new Array<boolean>(SEGS).fill(false), lastOff: 0, layout: '', last: null as THREE.Vector3 | null, offStroke: false });
+  const chestSegs = useRef<THREE.InstancedMesh>(null);
+  const chestDots = useRef<THREE.InstancedMesh>(null);
+  const chestMark = useRef<THREE.Mesh>(null);
   const clearVisuals = () => {
     cutSegs.current.fill(false); placed.current.clear(); hplaced.current.clear();
     for (let k = 0; k < SEGS; k++) setSeg(k, false); sutures.current.forEach((g) => { g.visible = false; g.userData.cut = false; });
     hsut.current.forEach((m) => { m.visible = false; m.userData.cut = false; }); if (hring.current) hring.current.visible = false;
     entry.current = null; errs.current.clear(); demo.current = null; ghost.current?.clear();
     examHeart.open = 0; examHeart.opening = false; examHeart.marks = [false, false, false]; examHeart.ring = false;
+    chest.current.step = -1; chest.current.layout = '';
   };
 
   // a new session starts the task again
@@ -186,24 +240,36 @@ export function Instruments({ active }: { active: boolean }) {
   }, [sessionId]); // oxlint-disable-line react/exhaustive-effect-dependencies
   // switching between the pad and the heart starts that task from its first step
   const mode = useSkills((k) => k.mode);
+  const chestPhase = useAnatomy((a) => a.level < 4) && mode === 'heart';
   // oxlint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { clearVisuals(); if (mode === 'heart' && active) useSuite.getState().sayLine('heart.intro'); }, [mode]); // oxlint-disable-line react/exhaustive-effect-dependencies
+  useEffect(() => { clearVisuals(); if (mode !== 'pad') useAnatomy.getState().set(0); if (mode === 'heart' && active) useSuite.getState().sayLine('heart.intro'); }, [mode]); // oxlint-disable-line react/exhaustive-effect-dependencies
+  // the anatomy level and the chest steps stay in step: a layer opened or closed another way (the examination's buttons)
+  // moves the task to that layer's first step
+  useEffect(() => useAnatomy.subscribe((a, b) => {
+    if (a.level === b.level) return;
+    const k = useSkills.getState(); if (k.mode === 'pad') return;
+    const cur = stepsFor(k.mode)[k.step];
+    if (k.step >= CHEST_STEPS.length && a.level >= 4) return;
+    if (cur && cur.layer === a.level) return;
+    k.set({ step: chestStepFor(a.level), hint: null, cut: 0 });
+  }), []);
   // desktop: bring the view down to the tray when the task begins
   useEffect(() => {
-    if (!active || gl.xr.isPresenting || !controls) return;
+    if (!active || gl.xr.isPresenting || !controls || mode === 'chest') return;
     const fromP = camera.position.clone(), fromT = controls.target.clone();
     // heart operation: a little higher and further back, so the hologram above the table is in view too
     const heart = mode === 'heart';
     // heart operation: the patient's chest and the instrument tray both in view
     // (the camera looks a little to the left of the work so the instruction panel at the bottom left covers none of it)
-    const toP = heart ? new THREE.Vector3(-0.3, 1.62, 0.28) : new THREE.Vector3(TRAY.x - 0.16, 1.42, TRAY.z + 0.5);
-    const toT = heart ? new THREE.Vector3(-0.42, 1.02, -0.62) : new THREE.Vector3(TRAY.x - 0.2, TRAY.y, TRAY.z - 0.02);
+    // (while the chest is being opened: the view from above the chest and the tray)
+    const toP = chestPhase ? CHEST_VIEW.eye.clone() : heart ? new THREE.Vector3(-0.3, 1.62, 0.28) : new THREE.Vector3(TRAY.x - 0.16, 1.42, TRAY.z + 0.5);
+    const toT = chestPhase ? CHEST_VIEW.target.clone() : heart ? new THREE.Vector3(-0.42, 1.02, -0.62) : new THREE.Vector3(TRAY.x - 0.2, TRAY.y, TRAY.z - 0.02);
     let raf = 0; const t0 = performance.now();
     // time-based (1.2 s whatever the frame rate)
     const tick = () => { const k = Math.min(1, (performance.now() - t0) / 1200); const e = k * k * (3 - 2 * k); camera.position.lerpVectors(fromP, toP, e); controls.target.lerpVectors(fromT, toT, e); if (k < 1) raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [active, camera, controls, gl, mode]);
+  }, [active, camera, controls, gl, mode, chestPhase]);
 
 
   const current = () => { const k = useSkills.getState(); return stepsFor(k.mode)[k.step]; };
@@ -220,20 +286,28 @@ export function Instruments({ active }: { active: boolean }) {
     const s = useSkills.getState(); const next = s.step + 1;
     s.set({ step: next, hint: null });
     pulse(hand === 'left' || hand === 'right' ? hand : 'both', 0.7, 45);
-    if (next >= stepsFor(s.mode).length) useSuite.getState().sayLine(s.mode === 'heart' ? 'heart.done' : 'skills.done');
-    else if (s.mode === 'heart') cue(next);
+    if (next >= stepsFor(s.mode).length) useSuite.getState().sayLine(s.mode === 'heart' ? 'heart.done' : s.mode === 'chest' ? 'chest.done' : 'skills.done');
+    else if (s.mode !== 'pad') cue(next);
+  };
+  /** A chest step finished: logged (in the heart operation as part of it), and the layer opens if the step opens one. */
+  const chestDone = (st: Step, what: string, hand: Hand) => {
+    const m = useSkills.getState().mode;
+    advance(`${m === 'heart' ? 'heart' : 'chest'}: ${what}`, st.tool, hand);
+    if (st.opens) useAnatomy.getState().set((st.layer ?? 0) + 1);
   };
   /** The surgeon's spoken cue as a heart-operation step begins. */
   const cue = (i: number) => {
-    const st = HEART_STEPS[i]; const say = useSuite.getState().sayLine;
-    if (st.act === 'identify') say('heart.identify');
+    const st = stepsFor(useSkills.getState().mode)[i]; const say = useSuite.getState().sayLine; if (!st) return;
+    if (st.act === 'lcut') say(st.cut === 'skin' ? 'chest.skin' : st.cut === 'deep' ? 'chest.deep' : 'chest.peri');
+    else if (st.act === 'spread') say('chest.spread');
+    else if (st.act === 'identify') say('heart.identify');
     else if (st.act === 'pick') say('heart.select');
     else if (st.act === 'hstitch' && st.n === 0) say('heart.stitch');
     else if (st.act === 'press') say('heart.test');
   };
   /** An interaction that did not achieve the step: logged; after two in one step the surgeon demonstrates it. */
   const error = (kind: string, hand: Hand, logIt = true) => {
-    const k = useSkills.getState(); const st = stepsFor(k.mode)[k.step]; if (!st || k.mode !== 'heart') return;
+    const k = useSkills.getState(); const st = stepsFor(k.mode)[k.step]; if (!st || k.mode === 'pad') return;
     if (logIt) log({ type: 'skills.error', payload: { step: st.short ?? st.act, kind } });
     const n = (errs.current.get(k.step) ?? 0) + 1; errs.current.set(k.step, n);
     pulse(hand === 'left' || hand === 'right' ? hand : 'both', 0.2, 80);
@@ -247,6 +321,9 @@ export function Instruments({ active }: { active: boolean }) {
     const slot = new THREE.Vector3(...SLOT[st.tool]);
     const n = hplaced.current.size, i = [0, 1, 2].find((j) => !hplaced.current.has(j)) ?? 0;
     const path = st.act === 'pick' ? [slot, slot.clone().add(new THREE.Vector3(0, 0.12, 0)), slot]
+      : st.act === 'lcut' && st.cut ? [slot, cutPoint(st.cut, 0), cutPoint(st.cut, 1)]
+      : st.act === 'spread' ? [slot, SPREAD_AT.clone()]
+      : st.act === 'phold' ? [slot, PERI_MARK.clone()]
       : st.act === 'open' && r ? [slot, r.getWorldPosition(new THREE.Vector3())]
       : st.act === 'hhold' ? [slot, W(LEAFLET)]
       : st.act === 'hstitch' ? [slot, W(ENTRY[i]), W(EXIT[i])]
@@ -263,11 +340,11 @@ export function Instruments({ active }: { active: boolean }) {
 
   const pick = (id: InstrumentId, hand: Hand) => {
     const st = current();
-    const correct = !!st && st.tool === id;
+    const correct = !st || st.tool === id;
     log({ type: 'skills.pick', payload: { tool: INSTRUMENT_NAME[id], hand, correct } });
     useSkills.getState().set({ held: id, hint: correct || !st ? null : `This step needs the ${INSTRUMENT_NAME[st.tool]}.` });
     pulse(hand === 'left' || hand === 'right' ? hand : 'both', 0.5, 30);
-    if (correct && st.act === 'pick') { const s = useSkills.getState(); s.set({ step: s.step + 1 }); if (s.mode === 'heart') cue(s.step + 1); }
+    if (st && correct && st.act === 'pick') { const s = useSkills.getState(); s.set({ step: s.step + 1 }); if (s.mode !== 'pad') cue(s.step + 1); }
     else if (!correct && st) error('wrong instrument', hand, false);
   };
   const drop = () => { held.current = null; prevTip.current = null; useSkills.getState().set({ held: null }); if (controls) controls.enabled = true; };
@@ -299,8 +376,28 @@ export function Instruments({ active }: { active: boolean }) {
     }
     // desktop: the tip follows the pointer on the pad's surface, the instrument tilted towards the learner
     const hit = new THREE.Vector3();
-    // pad: the tip slides on the pad; heart: on the plane of the opened heart through the mitral valve
     const r = examHeart.root;
+    // chest opening: the tip rides on the layer being worked on (the skin, the breastbone or the pericardium)
+    const cst = current();
+    if (cst && cst.layer !== undefined && useSkills.getState().mode !== 'pad') {
+      const surf = (x: number) => (cst.act === 'lcut' && cst.cut ? CUTS[cst.cut].y(x) : cst.act === 'phold' ? PERI_MARK.y : cst.act === 'spread' ? SPREAD_AT.y : skinY(x) + 0.03);
+      // where the pointer ray meets that surface (bisection between two heights: robust at any viewing angle)
+      const a = new THREE.Vector3(), b = new THREE.Vector3();
+      if (!e.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.45), a) || !e.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.95), b)) return;
+      const f = (u: number) => { hit.lerpVectors(a, b, u); return hit.y - surf(THREE.MathUtils.clamp(hit.x, -0.82, -0.42)); };
+      let lo = 0, hi = 1;
+      if (f(lo) > 0 && f(hi) < 0) { for (let i = 0; i < 24; i++) { const mid = (lo + hi) / 2; if (f(mid) > 0) lo = mid; else hi = mid; } f(hi); }
+      else { const y0 = surf(-0.63); if (!e.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -y0), hit)) return; }
+      const y = surf(THREE.MathUtils.clamp(hit.x, -0.82, -0.42));
+      hit.set(THREE.MathUtils.clamp(hit.x, -1.1, 0.35), y, THREE.MathUtils.clamp(hit.z, -1.3, 0.2));
+      const away = new THREE.Vector3(hit.x - camera.position.x, 0, hit.z - camera.position.z).normalize();
+      const dir = away.multiplyScalar(Math.cos(0.8)).add(new THREE.Vector3(0, -Math.sin(0.8), 0)).normalize();
+      g.quaternion.setFromUnitVectors(new THREE.Vector3(1, 0, 0), dir);
+      g.position.copy(hit).sub(tools[h.id].tip.clone().applyQuaternion(g.quaternion));
+      g.updateMatrixWorld(); evalTip(performance.now() / 1000);
+      return;
+    }
+    // pad: the tip slides on the pad; heart: on the plane of the opened heart through the mitral valve
     const plane = useSkills.getState().mode === 'heart' && r && heartFx.current
       ? new THREE.Plane().setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 0, 1).applyQuaternion(r.getWorldQuaternion(new THREE.Quaternion())), MITRAL.clone().applyMatrix4(heartFx.current.matrix))
       : new THREE.Plane(new THREE.Vector3(0, 1, 0), -(PAD_TOP + 0.001));
@@ -334,6 +431,7 @@ export function Instruments({ active }: { active: boolean }) {
       beat.current = cv > 0.5;
     }
     if (!st || st.tool !== h.id) { prevTip.current = null; return; }
+    if (st.act === 'lcut' || st.act === 'spread' || st.act === 'phold') { chestTip(st, h); return; }
     if (heartMode && root && heartFx.current) {
       const toWorld = (v: THREE.Vector3) => v.clone().applyMatrix4(heartFx.current!.matrix);
       if (st.act === 'open' && tipW.distanceTo(root.getWorldPosition(new THREE.Vector3())) < 0.15) { examHeart.opening = true; advance('heart: opened the chest, the pericardium and the left atrium (retractor)', h.id, h.hand); }
@@ -379,6 +477,72 @@ export function Instruments({ active }: { active: boolean }) {
       if (STITCH_X.some((x) => Math.abs(tipW.x - x) < 0.02 && Math.abs(tipW.z - LINE.z) < 0.03)) { sutures.current.forEach((g) => { g.userData.cut = true; }); advance('cut the suture ends', h.id, h.hand); }
     }
   };
+  /** Chest opening: the tip along a cut line (every segment between two tip positions counts, so a fast stroke skips
+   *  nothing; 85 % of the line opens the layer), or at the retractor's or the forceps' mark. Touching the layer away
+   *  from the line is a mistake (at most one every 1.5 s). */
+  const chestTip = (st: Step, h: { id: InstrumentId; hand: Hand }) => {
+    const k = useSkills.getState(), c = chest.current, t = performance.now() / 1000;   // one clock for pointer moves and frames
+    const hand: 'left' | 'right' | 'both' = h.hand === 'left' || h.hand === 'right' ? h.hand : 'both';
+    if (c.step !== k.step) { c.step = k.step; c.segs.fill(false); prevTip.current = null; c.layout = ''; c.last = null; }
+    if (st.act === 'spread') { if (tipW.distanceTo(SPREAD_AT) < 0.03) chestDone(st, 'spread the breastbone with the retractor (the sternal saw step is not simulated)', h.hand); return; }
+    if (st.act === 'phold') { if (tipW.distanceTo(PERI_MARK) < 0.012) chestDone(st, 'lifted the pericardium (forceps)', h.hand); return; }
+    if (!st.cut) return;
+    const L = CUTS[st.cut];
+    const xIn = THREE.MathUtils.clamp(tipW.x, Math.min(L.x0, L.x1), Math.max(L.x0, L.x1));
+    const dy = tipW.y - L.y(xIn), lat = Math.abs(tipW.z - L.z), along = Math.abs(tipW.x - xIn) < 0.01;
+    const last = c.last; c.last = tipW.clone();
+    if (dy > 0.02 || dy < -0.03 || !along) { prevTip.current = null; c.offStroke = false; return; }
+    if (lat > 0.014) {
+      prevTip.current = null;
+      // a stroke beside the line (moving along it, on the tissue, up to 5 cm away) is one mistake however long it lasts;
+      // reaching towards the line is not
+      const dx = last ? Math.abs(tipW.x - last.x) : 0, dz = last ? Math.abs(tipW.z - last.z) : 1;
+      if (lat < 0.05 && dx > 0.008 && dx > 2 * dz && !c.offStroke && t - c.lastOff > 1.5) { c.offStroke = true; c.lastOff = t; k.set({ hint: 'Stay on the dotted line.' }); error('cut away from the line', h.hand); }
+      return;
+    }
+    c.offStroke = false;
+    const segOf = (x: number) => Math.round(((x - L.x0) / (L.x1 - L.x0)) * (SEGS - 1));
+    const k1 = segOf(xIn), k0 = prevTip.current ? segOf(THREE.MathUtils.clamp(prevTip.current.x, Math.min(L.x0, L.x1), Math.max(L.x0, L.x1))) : k1;
+    prevTip.current = tipW.clone();
+    let changed = false;
+    for (let i = Math.max(0, Math.min(k0, k1)); i <= Math.min(SEGS - 1, Math.max(k0, k1)); i++) if (!c.segs[i]) { c.segs[i] = true; changed = true; }
+    if (!changed) return;
+    pulse(hand, 0.2, 12);
+    const n = c.segs.filter(Boolean).length; k.set({ cut: n, hint: null }); layoutChest(true);
+    if (n >= Math.ceil(SEGS * 0.85)) {
+      k.set({ cut: SEGS });
+      chestDone(st, st.cut === 'skin' ? 'cut through the skin along the breastbone (scalpel)' : st.cut === 'deep' ? 'cut down to the breastbone (scalpel, standing in for the cautery pen)' : 'opened the pericardium (scissors)', h.hand);
+    }
+  };
+  /** Place the chest visuals for the current step: the marker dots and the cut so far along its line, or the mark. */
+  const layoutChest = (force = false) => {
+    const k = useSkills.getState(); const st = active && k.mode !== 'pad' ? stepsFor(k.mode)[k.step] : undefined; const c = chest.current;
+    const key = `${k.mode}:${k.step}:${active}`;
+    if (!force && c.layout === key) return;
+    c.layout = key;
+    if (c.step !== k.step) { c.step = k.step; c.segs.fill(false); }
+    const showLine = !!st && st.act === 'lcut' && !!st.cut;
+    const m4 = new THREE.Matrix4(), zero = new THREE.Matrix4().makeScale(0, 0, 0);
+    const dots = chestDots.current, cuts = chestSegs.current;
+    if (dots) {
+      for (let i = 0; i < 15; i++) dots.setMatrixAt(i, showLine ? m4.makeTranslation(cutPoint(st!.cut!, i / 14)) : zero);
+      dots.instanceMatrix.needsUpdate = true; dots.visible = showLine;
+    }
+    if (cuts) {
+      for (let i = 0; i < SEGS; i++) {
+        if (!showLine || !c.segs[i]) { cuts.setMatrixAt(i, zero); continue; }
+        const a = cutPoint(st!.cut!, i / SEGS), b = cutPoint(st!.cut!, (i + 1) / SEGS);
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), b.clone().sub(a).normalize());
+        cuts.setMatrixAt(i, m4.compose(a.clone().lerp(b, 0.5), q, new THREE.Vector3(a.distanceTo(b) * 1.05, 1, 1)));
+      }
+      cuts.instanceMatrix.needsUpdate = true; cuts.visible = showLine;
+    }
+    if (chestMark.current) {
+      const at = st?.act === 'spread' ? SPREAD_AT : st?.act === 'phold' ? PERI_MARK : null;
+      chestMark.current.visible = !!at; if (at) chestMark.current.position.copy(at);
+      (chestMark.current.material as THREE.MeshBasicMaterial).color.set(st?.act === 'phold' ? '#ffcf33' : '#ffb547');
+    }
+  };
   // the task: watch the held instrument's tip against the pad
   const tipW = new THREE.Vector3();
   let lastBuzz = 0;
@@ -398,6 +562,8 @@ export function Instruments({ active }: { active: boolean }) {
       (ring.current.material as THREE.MeshBasicMaterial).opacity = 0.45 + 0.35 * Math.sin(t * 5);
     }
     sutures.current.forEach((g) => { if (g.visible) (g.children[1] as THREE.Mesh).visible = !g.userData.cut; });
+    layoutChest();
+    if (chestMark.current?.visible) chestMark.current.scale.setScalar(1 + 0.25 * Math.sin(t * 6));
     const heartMode = useSkills.getState().mode === 'heart';
     const root = examHeart.root;
     if (heartFx.current) { heartFx.current.visible = active && heartMode && !!root; if (root) { root.updateMatrixWorld(); heartFx.current.matrix.copy(root.matrixWorld); } }
@@ -475,6 +641,10 @@ export function Instruments({ active }: { active: boolean }) {
         <mesh ref={hring} visible={false} position={MITRAL.toArray()}><torusGeometry args={[0.012, 0.0014, 8, 40]} /><meshStandardMaterial color="#f2f2ee" roughness={0.5} /></mesh>
       </group>
       <group ref={ghost} name="demo-ghost" />
+      {/* chest opening: skin-marker dots along the line to cut, the cut so far, and the mark for the retractor or forceps */}
+      <instancedMesh ref={chestDots} args={[undefined, undefined, 15]} visible={false} frustumCulled={false} raycast={() => null}><sphereGeometry args={[0.0024, 8, 6]} /><meshBasicMaterial color="#5b2a86" /></instancedMesh>
+      <instancedMesh ref={chestSegs} args={[undefined, undefined, SEGS]} visible={false} frustumCulled={false} raycast={() => null}><boxGeometry args={[1, 0.003, 0.0045]} /><meshStandardMaterial color="#6e1d1d" roughness={0.5} /></instancedMesh>
+      <mesh ref={chestMark} visible={false} raycast={() => null}><sphereGeometry args={[0.006, 16, 12]} /><meshBasicMaterial color="#ffb547" transparent opacity={0.8} depthTest={false} /></mesh>
       <mesh ref={ring} rotation-x={-Math.PI / 2} visible={false}><ringGeometry args={[0.03, 0.036, 40]} /><meshBasicMaterial color="#3fa9ff" transparent opacity={0.6} depthWrite={false} /></mesh>
       {/* the instruments (on the tray only during the skills task) */}
       {ORDER.map((id) => (

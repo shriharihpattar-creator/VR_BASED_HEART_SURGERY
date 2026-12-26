@@ -14,6 +14,8 @@ import { useSuite } from '../app/store';
 const QUEST = typeof navigator !== 'undefined' && /OculusBrowser|Quest/i.test(navigator.userAgent);
 (THREE.BufferGeometry.prototype as unknown as { computeBoundsTree: unknown }).computeBoundsTree = computeBoundsTree;
 
+/** Desktop view while the chest is opened with the instruments: from above, the chest and the instrument tray both in view. */
+export const CHEST_VIEW = { eye: new THREE.Vector3(-0.6, 2.15, 0.05), target: new THREE.Vector3(-0.48, 1.0, -0.6) };
 export const LEVELS = ['Skin', 'Chest muscles', 'Rib cage and sternum', 'Lungs and pericardium', 'Heart'] as const;
 interface AnatomyState { level: number; set: (l: number) => void }
 /** Exploration level in the examination: 0 = closed chest … 4 = pericardium open, heart exposed. */
@@ -116,18 +118,21 @@ export function AnatomyLayers({ level, interactive }: { level: number; interacti
     peri.u.uOpen.value = periOpen.current;
   });
 
-  // desktop: a close view over the chest for the examination
+  // desktop: while the chest is opened with the instruments, a view of the chest and the instrument tray; once the heart
+  // is exposed, a close view over the chest for the examination
   const { camera, controls, gl } = useThree() as unknown as { camera: THREE.Camera; controls: { target: THREE.Vector3 } | null; gl: THREE.WebGLRenderer };
+  const exposed = level >= LEVELS.length - 1;
   useEffect(() => {
     if (!interactive || gl.xr.isPresenting || !controls) return;
     const fromP = camera.position.clone(), fromT = controls.target.clone();
-    // from above the chest, a little towards the learner's side, so the view goes straight into the opening
-    const toP = new THREE.Vector3(-0.58, 1.74, -0.56), toT = new THREE.Vector3(-0.61, 1.1, -0.92);
+    // close view: from above the chest, a little towards the learner's side, so the view goes straight into the opening
+    const toP = exposed ? new THREE.Vector3(-0.58, 1.74, -0.56) : CHEST_VIEW.eye.clone();
+    const toT = exposed ? new THREE.Vector3(-0.61, 1.1, -0.92) : CHEST_VIEW.target.clone();
     const t0 = performance.now(); let raf = 0;
     const tick = () => { const k = Math.min(1, (performance.now() - t0) / 1200); const e = k * k * (3 - 2 * k); camera.position.lerpVectors(fromP, toP, e); controls.target.lerpVectors(fromT, toT, e); if (k < 1) raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [interactive, camera, controls, gl]);
+  }, [interactive, camera, controls, gl, exposed]);
 
   const toBody = useMemo(() => PATIENT_MATRIX.clone().invert(), []);
   const pick = (l: LayerMesh | null) => (e: ThreeEvent<PointerEvent>) => {

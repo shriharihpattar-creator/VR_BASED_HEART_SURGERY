@@ -1,5 +1,6 @@
 # Heart-operation E2E (needs `npx vite preview --port 4173`): practice pad incision, then the guided mitral valve repair
-# practice in the patient: open the chest → identify the mitral valve (two wrong choices first → the surgeon demonstrates)
+# practice in the patient: open the chest with the instruments (skin, down to the breastbone, spread, pericardium) →
+# open the left atrium → identify the mitral valve (two wrong choices first → the surgeon demonstrates)
 # → forceps on the back flap → three stitches (entry → exit motion) → ring → cut → saline test → report.
 # The CPU renderer draws about one frame a second, so moves wait between points.
 import asyncio, sys, math
@@ -47,10 +48,22 @@ async def main():
         cut = await pg.evaluate("document.body.innerText.match(/Incision \\d+%/)?.[0]")
         check('pad_incision', cut and int(cut.split()[1][:-1]) >= 85, str(cut))
         await pg.get_by_role('button', name='Heart operation').click(); await pg.wait_for_timeout(2500)
-        await drag(pg, (-0.14, y0, z), [None] if False else [tuple(await pg.evaluate('window.__suite.heartPoint(0, 0, 0)'))])
+        # the chest is opened with the instruments, layer by layer
+        cp = lambda n, u=0.5: pg.evaluate(f"window.__suite.chestPoint('{n}', {u})")
+        U = (0, 0.25, 0.5, 0.75, 1)
+        await drag(pg, (-0.24, y0, z), [await cp('skin', u) for u in U])
+        await drag(pg, (-0.24, y0, z), [await cp('deep', u) for u in U])
+        await drag(pg, (-0.14, y0, z), [await cp('spread')])
+        await drag(pg, (-0.19, y0, z), [await cp('phold')])
+        await drag(pg, (0.24, y0, z), [await cp('peri', u) for u in U])
+        lvl = await pg.evaluate('window.__suite.useAnatomy.getState().level')
+        st = await pg.evaluate(STEPS)
+        check('chest_opened_with_instruments', lvl == 4 and len([x for x in st if 'heart:' in x]) == 5, f'level {lvl} {st}')
+        await settle(pg)
+        await drag(pg, (-0.14, y0, z), [tuple(await pg.evaluate('window.__suite.heartPoint(0, 0, 0)'))])
         await pg.wait_for_timeout(2500)
         st = await pg.evaluate(STEPS)
-        check('chest_opened', any('opened the chest' in s for s in st), str(st))
+        check('atrium_opened', any('opened the left atrium' in s for s in st), str(st[-1:]))
         hp = lambda x, y, zz: pg.evaluate(f'window.__suite.heartPoint({x},{y},{zz})')
         M = (0.0059 * 0.125, -0.0402 * 0.125, -0.2328 * 0.125)
         LA = (-0.0069 * 0.125, 0.1512 * 0.125, -0.2199 * 0.125)

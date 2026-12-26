@@ -41,8 +41,12 @@ export interface TaskSummary {
 }
 
 /** The task lists the learner could do in this session (names match the logged steps). */
+const CHEST_TASKS: [string, RegExp][] = [
+  ['Cut the skin', /cut through the skin/], ['Cut down to the breastbone', /cut down to the breastbone/], ['Spread the breastbone', /spread the breastbone/],
+  ['Lift the pericardium', /lifted the pericardium/], ['Open the pericardium', /opened the pericardium/],
+];
 const HEART_TASKS: [string, RegExp][] = [
-  ['Open the chest', /opened the chest/], ['Identify the mitral valve', /identified the mitral valve/], ['Lift the back flap', /lifted the back flap/],
+  ...CHEST_TASKS, ['Open the left atrium', /opened the left atrium/], ['Identify the mitral valve', /identified the mitral valve/], ['Lift the back flap', /lifted the back flap/],
   ['Stitch 1', /stitch 1 of 3/], ['Stitch 2', /stitch 2 of 3/], ['Stitch 3', /stitch 3 of 3/], ['Seat the ring', /seated the annuloplasty ring/],
   ['Cut the stitch ends', /cut the stitch ends/], ['Saline test', /saline test/],
 ];
@@ -52,15 +56,18 @@ const PREP_TASKS: [string, string][] = [['Cap', 'cap'], ['Mask', 'mask'], ['Hand
 /** Completed and missed tasks, correct and incorrect interactions, and a formative score, from the event log only. */
 export function summariseTasks(ev: SuiteEvent[]): TaskSummary {
   const steps = ev.flatMap((e) => (e.type === 'skills.step' ? [{ s: e.payload.step, t: e.t }] : []));
-  const heart = steps.some((x) => x.s.startsWith('heart:')), pad = steps.some((x) => !x.s.startsWith('heart:'));
+  const heart = steps.some((x) => x.s.startsWith('heart:')), pad = steps.some((x) => !x.s.startsWith('heart:') && !x.s.startsWith('chest:'));
+  const chest = steps.some((x) => x.s.startsWith('chest:')) || ev.some((e) => e.type === 'stage' && e.payload.to === 'ANATOMY_EXAM');
   const prepUsed = ev.some((e) => e.type === 'prep.don'), prepSkipped = ev.some((e) => e.type === 'prep.skip');
   const completed: { name: string; t: number }[] = []; const missed: string[] = [];
   const doList = (list: [string, RegExp][], pool: { s: string; t: number }[]) => { for (const [name, re] of list) { const hit = pool.find((x) => re.test(x.s)); if (hit) completed.push({ name, t: hit.t }); else missed.push(name); } };
   if (prepUsed || !prepSkipped) for (const [name, item] of PREP_TASKS) { const hit = ev.find((e) => e.type === 'prep.don' && e.payload.inOrder && e.payload.item === item); if (hit) completed.push({ name, t: hit.t }); else if (prepUsed) missed.push(name); }
   if (heart || ev.some((e) => e.type === 'stage' && e.payload.to === 'SKILLS')) {
     if (heart || !pad) doList(HEART_TASKS, steps.filter((x) => x.s.startsWith('heart:')).map((x) => ({ s: x.s.slice(7), t: x.t })));
-    if (pad) doList(PAD_TASKS, steps.filter((x) => !x.s.startsWith('heart:')));
+    if (pad) doList(PAD_TASKS, steps.filter((x) => !x.s.startsWith('heart:') && !x.s.startsWith('chest:')));
   }
+  // the examination: the chest opened with the instruments (steps skipped with the button count as missed)
+  if (chest) doList(heart ? CHEST_TASKS.map(([n, re]) => [`${n} (examination)`, re] as [string, RegExp]) : CHEST_TASKS, steps.filter((x) => x.s.startsWith('chest:')).map((x) => ({ s: x.s.slice(7), t: x.t })));
   const wrongPicks = ev.filter((e) => e.type === 'skills.pick' && !e.payload.correct);
   const rightPicks = ev.filter((e) => e.type === 'skills.pick' && e.payload.correct).length;
   const errors = ev.filter((e): e is Extract<SuiteEvent, { type: 'skills.error' }> => e.type === 'skills.error');
@@ -78,7 +85,7 @@ export function summariseTasks(ev: SuiteEvent[]): TaskSummary {
   const incorrect = wrongPicks.length + errors.length + prepWrong.length;
   const score = total ? Math.max(0, Math.min(100, Math.round((100 * completed.length) / total - 3 * incorrect - 5 * demos - (complications.some((c) => c.acknowledgedAfterS === null) ? 10 : 0)))) : 0;
   const band = !total ? 'No training tasks were attempted' : score >= 85 ? 'Steps followed well: repeat to build speed and accuracy' : score >= 60 ? 'Developing: repeat the steps you missed or found hard' : 'Early: repeat the session with the guidance on';
-  const procedure = heart ? 'Mitral valve repair practice (educational, not medically reviewed)' : pad ? 'Instrument practice on a synthetic pad' : 'Anatomy examination of the chest and heart';
+  const procedure = heart ? 'Mitral valve repair practice (educational, not medically reviewed)' : pad ? 'Instrument practice on a synthetic pad' : chest ? 'Opening the chest with the instruments and examining the heart (educational, not medically reviewed)' : 'Anatomy examination of the chest and heart';
   return { procedure, completed, missed, correct: steps.length + rightPicks + (ev.filter((e) => e.type === 'prep.don' && e.payload.inOrder).length), incorrect, demonstrations: demos, complications, mistakes,
     assessment: { score, band, note: 'A formative training score from this session’s steps and mistakes. It is not a measure of clinical competence.' } };
 }
@@ -92,8 +99,10 @@ function summary(xs: Numerics[], k: keyof Omit<Numerics, 'rhythm' | 't'>): Vital
 
 /** Instrument actions in the surgical-skills task (incision, hold the edge, three stitches, cut). */
 export const SKILL_ACTIONS = 6;
-/** Actions in the heart operation (open, identify the valve, lift the flap, three stitches, seat the ring, cut, saline test). */
-export const HEART_ACTIONS = 9;
+/** Steps that open the chest with the instruments (skin, down to the breastbone, spread, lift and open the pericardium). */
+export const CHEST_ACTIONS = 5;
+/** Actions in the heart operation (the chest opening, then: open the atrium, identify the valve, lift the flap, three stitches, seat the ring, cut, saline test). */
+export const HEART_ACTIONS = CHEST_ACTIONS + 9;
 const fmt = (s: number) => `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
 
 export function buildReport(o: { id: string; createdAt: string; seed: number; scenario: Scenario; events: SuiteEvent[]; recording: Recording; endedAt: number }): SuiteReport {
@@ -137,8 +146,10 @@ export function buildReport(o: { id: string; createdAt: string; seed: number; sc
   if (ev.some((e) => e.type === 'prep.skip')) feedback.push('Preparation was skipped (cap, mask, hand rub, gown and gloves were not practised).');
   else if (donned.length) feedback.push(`Preparation: ${donned.map((k) => (k === 'rub' ? 'hand rub' : k)).join(', ')} put on${donned.length === 5 ? ' (complete)' : ` (${donned.length} of 5)`}${prepOutOfOrder ? `; ${prepOutOfOrder} item${prepOutOfOrder > 1 ? 's' : ''} taken out of order` : ''}.`);
   const allSteps = ev.flatMap((e) => (e.type === 'skills.step' ? [e.payload.step] : []));
-  const skillSteps = allSteps.filter((x) => !x.startsWith('heart:')).length;
-  const heartSteps = allSteps.length - skillSteps;
+  const skillSteps = allSteps.filter((x) => !x.startsWith('heart:') && !x.startsWith('chest:')).length;
+  const heartSteps = allSteps.filter((x) => x.startsWith('heart:')).length;
+  const chestSteps = allSteps.filter((x) => x.startsWith('chest:')).length;
+  if (stages.includes('ANATOMY_EXAM')) feedback.push(`Opening the chest with the instruments: ${chestSteps} of ${CHEST_ACTIONS} steps done${chestSteps >= CHEST_ACTIONS ? ' (all of them)' : chestSteps ? ' (the rest opened with the skip button)' : ' (opened with the skip button)'}.`);
   const wrongPicks = ev.filter((e) => e.type === 'skills.pick' && !e.payload.correct).length;
   if (stages.includes('SKILLS')) {
     feedback.push(`Surgical skills on the practice pad: ${skillSteps} of ${SKILL_ACTIONS} instrument actions done${skillSteps >= SKILL_ACTIONS ? ' (all of them)' : ''}.`);

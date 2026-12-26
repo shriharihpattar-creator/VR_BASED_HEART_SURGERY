@@ -48,12 +48,67 @@ function aim(bone: THREE.Bone, child: THREE.Object3D, dir: THREE.Vector3, k = 1)
   bone.quaternion.slerp(local, k);
 }
 
-interface Rig { root: THREE.Group; bones: Record<string, THREE.Bone>; rest: Map<THREE.Bone, THREE.Quaternion>; mask: THREE.Object3D | null; head0: THREE.Quaternion }
+interface Lid { pivot: THREE.Object3D }
+interface Rig { root: THREE.Group; bones: Record<string, THREE.Bone>; rest: Map<THREE.Bone, THREE.Quaternion>; mask: THREE.Object3D | null; head0: THREE.Quaternion; lids: Lid[] }
+
+/** The source files leave the eyes, eyebrows and eyelashes as plain meshes under the body, so they did not follow the
+ *  head when it turned (the eye sockets showed empty). They are attached to the head bone. */
+function bindLoose(scene: THREE.Group, bones: Record<string, THREE.Bone>) {
+  scene.updateMatrixWorld(true);
+  const body = (() => { let b: THREE.SkinnedMesh | null = null; scene.traverse((o) => { const sm = o as THREE.SkinnedMesh; if (sm.isSkinnedMesh && /body/i.test((sm.material as THREE.Material).name) && !b) b = sm; }); return b as THREE.SkinnedMesh | null; })();
+  if (!body) return;
+  const loose: THREE.Mesh[] = [];
+  // the loose parts sit beside the body primitives, under the body's node (a group when the body has several materials)
+  const holder = body.parent ?? body;
+  holder.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh && !(me as THREE.SkinnedMesh).isSkinnedMesh && !(o.parent as THREE.Bone)?.isBone) loose.push(me); });
+  const face = loose.filter((me) => /eyebrow|eyelash|high-poly/i.test(me.name + (me.material as THREE.Material).name));
+  if (bones.head) for (const me of face) bones.head.attach(me);
+}
+
+/** Eyelids for blinking (the models have no shape keys): a thin skin-coloured shell over the upper-back of each eyeball,
+ *  hidden inside the head when open; a blink turns it forward and down over the eye for about 0.15 s. */
+function makeLids(scene: THREE.Group): Lid[] {
+  let eyes: THREE.Mesh | null = null, skin: THREE.MeshStandardMaterial | null = null;
+  scene.traverse((o) => {
+    const me = o as THREE.Mesh; if (!me.isMesh) return;
+    const mat = me.material as THREE.MeshStandardMaterial;
+    if (/high-poly/i.test(me.name + mat.name)) eyes = me;
+    if (/body/i.test(mat.name) && !skin) skin = mat;
+  });
+  if (!eyes) return [];
+  const eyeMesh = eyes as THREE.Mesh;
+  const tone = new THREE.Color('#c99a82');
+  const img = (skin as THREE.MeshStandardMaterial | null)?.map?.image as CanvasImageSource | undefined;
+  if (img && typeof document !== 'undefined') {
+    try {
+      const c = document.createElement('canvas'); c.width = c.height = 16; const x = c.getContext('2d', { willReadFrequently: true });
+      if (x) {
+        x.drawImage(img, 0, 0, 16, 16); const d = x.getImageData(0, 0, 16, 16).data; let r = 0, gg = 0, b = 0, n = 0;
+        for (let k = 0; k < d.length; k += 4) if (d[k + 3] > 200 && d[k] + d[k + 1] + d[k + 2] > 120) { r += d[k]; gg += d[k + 1]; b += d[k + 2]; n++; }
+        if (n) tone.setRGB(r / n / 255, gg / n / 255, b / n / 255, THREE.SRGBColorSpace).multiplyScalar(0.92);
+      }
+    } catch { /* keep the default tone */ }
+  }
+  const mat = new THREE.MeshStandardMaterial({ color: tone, roughness: 0.6 });
+  const p = eyeMesh.geometry.getAttribute('position'); const lids: Lid[] = [];
+  for (const side of [-1, 1]) {
+    const box = new THREE.Box3(), v = new THREE.Vector3();
+    for (let k = 0; k < p.count; k++) { v.fromBufferAttribute(p, k); if (Math.sign(v.x) === side) box.expandByPoint(v); }
+    if (box.isEmpty()) continue;
+    const c = box.getCenter(new THREE.Vector3()), sz = box.getSize(new THREE.Vector3());
+    const r = Math.min(sz.x, sz.y) / 2;
+    const pivot = new THREE.Group(); pivot.position.copy(c); pivot.visible = false; pivot.name = 'eyelid';
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(r * 1.07, 18, 8, 0, Math.PI * 2, 0, 1.25), mat);
+    pivot.add(shell); eyeMesh.add(pivot); lids.push({ pivot });
+  }
+  return lids;
+}
 
 function setup(scene: THREE.Group, m: Member): Rig {
   const bones: Record<string, THREE.Bone> = {}; let mask: THREE.Object3D | null = null;
+  scene.traverse((o) => { if ((o as THREE.Bone).isBone) bones[o.name] = o as THREE.Bone; });
+  bindLoose(scene, bones);
   scene.traverse((o) => {
-    if ((o as THREE.Bone).isBone) bones[o.name] = o as THREE.Bone;
     if (o.name.toLowerCase().includes('mask') && (o as THREE.Mesh).isMesh) mask = o;
     const mesh = o as THREE.SkinnedMesh;
     if (mesh.isMesh) {
@@ -66,7 +121,7 @@ function setup(scene: THREE.Group, m: Member): Rig {
         if (/body|ears|lips|fingernails/i.test(n)) {        // skin: soft, no plastic clearcoat, a little sheen for the translucent look
           mat.roughness = 0.55; mat.clearcoat = 0; if ('sheen' in mat) { mat.sheen = 0.25; mat.sheenRoughness = 0.6; mat.sheenColor = new THREE.Color('#ffb59a'); }
           mat.envMapIntensity = 0.35;
-        } else if (/high-poly/i.test(n)) { mat.roughness = 0.12; mat.clearcoat = 1; }   // eyes: wet
+        } else if (/high-poly/i.test(n)) { mat.roughness = 0.3; mat.clearcoat = 0.6; mat.envMapIntensity = 0.25; mat.alphaTest = 0.5; }   // eyes: wet; the cornea shell maps to the texture's transparent corner and is cut away so the iris shows
         else if (/scrubs|cap|mask/i.test(n)) { mat.roughness = 0.9; mat.metalness = 0; mat.clearcoat = 0; if ('sheen' in mat) { mat.sheen = 0.5; mat.sheenRoughness = 0.8; } }
         else if (/shoes/i.test(n)) { mat.roughness = 0.6; mat.clearcoat = 0.2; }
         mat.needsUpdate = true;
@@ -86,7 +141,7 @@ function setup(scene: THREE.Group, m: Member): Rig {
   if (m.scrubbed) dressSterile(scene);
   const rest = new Map<THREE.Bone, THREE.Quaternion>();
   for (const b of Object.values(bones)) rest.set(b, b.quaternion.clone());
-  return { root: scene, bones, rest, mask, head0: bones.head?.quaternion.clone() ?? new THREE.Quaternion() };
+  return { root: scene, bones, rest, mask, head0: bones.head?.quaternion.clone() ?? new THREE.Quaternion(), lids: makeLids(scene) };
 }
 
 /** Scrubbed staff wear a sterile gown over the scrubs (long sleeves) and sterile gloves: the skin on the arms and hands
@@ -95,10 +150,11 @@ function setup(scene: THREE.Group, m: Member): Rig {
 function dressSterile(scene: THREE.Group) {
   const GOWN = new THREE.Color('#5f93c4'), GLOVE = new THREE.Color('#e3cfa6');
   scene.traverse((o) => {
-    const mesh = o as THREE.SkinnedMesh; if (!mesh.isSkinnedMesh) return;
+    const mesh = o as THREE.SkinnedMesh; if (!mesh.isMesh) return;
     const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.MeshPhysicalMaterial[];
     for (const mat of mats) {
-      if (/scrubs|casualsuit|suit/i.test(mat.name + mesh.name)) { mat.color.copy(GOWN); mat.map = mat.map ?? null; mat.needsUpdate = true; continue; }
+      if (!mesh.isSkinnedMesh && !/scrubs|casualsuit|suit/i.test(mat.name + mesh.name)) continue;
+      if (/scrubs|casualsuit|suit/i.test(mat.name + mesh.name)) { mat.color.copy(GOWN); mat.map = null; if (/female_casualsuit/i.test(mat.name + mesh.name)) mat.normalMap = null; mat.needsUpdate = true; continue; }   // plain gown fabric: the street-clothes print goes (one shirt also has the print in its normal map); other normal maps keep the folds
       if (!/body/i.test(mat.name)) continue;
       const bones = mesh.skeleton.bones;
       const hand = bones.map((b) => (/^(hand|thumb|index|middle|ring|pinky)_/.test(b.name) ? 1 : 0));
@@ -129,6 +185,7 @@ function Person({ m, rig, seed }: { m: Member; rig: Rig; seed: number }) {
   const speaking = useRef(0);
   const lastWord = useRef(0);
   const look = useRef(new THREE.Quaternion());
+  const blink = useRef({ next: 1.5 + seed * 1.3, t0: -1 });
   useEffect(() => useSuite.subscribe((s, p) => {
     if (s.subtitle?.speaker === m.role && s.speaking !== p.speaking) lastWord.current = performance.now();
   }), [m.role]);
@@ -187,6 +244,15 @@ function Person({ m, rig, seed }: { m: Member; rig: Rig; seed: number }) {
       const worldWant = look.current.clone().multiply(worldNow);
       head.quaternion.copy(parentQ.invert().multiply(worldWant));
     }
+    // blinking: every 2–6 s (sometimes twice), about 0.15 s, the lids close and open
+    const bl = blink.current, now = st.clock.elapsedTime;
+    if (now >= bl.next && bl.t0 < 0) bl.t0 = now;
+    let close = 0;
+    if (bl.t0 >= 0) {
+      const u = (now - bl.t0) / 0.16; close = u < 0.45 ? u / 0.45 : Math.max(0, 1 - (u - 0.45) / 0.55);
+      if (u >= 1) { bl.t0 = -1; bl.next = now + (Math.random() < 0.15 ? 0.25 : 2 + Math.random() * 4); }
+    }
+    for (const l of rig.lids) { l.pivot.visible = close > 0.02; l.pivot.rotation.x = -0.35 + 1.15 * close; }
     // the mask moves with the jaw for a moment after each spoken word
     if (rig.mask) {
       const open = Math.max(0, 1 - (performance.now() - lastWord.current) / 180) * s;

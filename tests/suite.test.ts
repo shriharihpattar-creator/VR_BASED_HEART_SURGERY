@@ -362,8 +362,8 @@ describe('training report (Phase 10)', () => {
     const ev = [
       { t: 1, type: 'prep.skip', payload: {} },
       { t: 2, type: 'stage', payload: { from: 'SCENARIO_SELECT', to: 'SKILLS' } },
-      { t: 3, type: 'skills.pick', payload: { tool: 'retractor', hand: 'mouse', correct: true } },
-      { t: 4, type: 'skills.step', payload: { step: 'heart: opened the chest, the pericardium and the left atrium (retractor)', tool: 'retractor', hand: 'mouse' } },
+      { t: 3, type: 'skills.pick', payload: { tool: 'scalpel', hand: 'mouse', correct: true } },
+      { t: 4, type: 'skills.step', payload: { step: 'heart: cut through the skin along the breastbone (scalpel)', tool: 'scalpel', hand: 'mouse' } },
       { t: 5, type: 'skills.error', payload: { step: 'identify the mitral valve', kind: 'chose the left atrium' } },
       { t: 6, type: 'skills.demo', payload: { step: 'identify the mitral valve' } },
       { t: 7, type: 'skills.step', payload: { step: 'heart: identified the mitral valve', tool: 'retractor', hand: 'mouse' } },
@@ -372,7 +372,8 @@ describe('training report (Phase 10)', () => {
     ] as never[];
     const k = summariseTasks(ev);
     expect(k.procedure).toMatch(/Mitral valve repair practice/);
-    expect(k.completed.map((c) => c.name)).toEqual(['Open the chest', 'Identify the mitral valve']);
+    expect(k.completed.map((c) => c.name)).toEqual(['Cut the skin', 'Identify the mitral valve']);
+    expect(k.missed).toContain('Open the pericardium');
     expect(k.missed).toContain('Saline test');
     expect(k.incorrect).toBe(1);
     expect(k.demonstrations).toBe(1);
@@ -380,5 +381,51 @@ describe('training report (Phase 10)', () => {
     expect(k.mistakes[0].text).toMatch(/chose the left atrium/);
     expect(k.assessment.score).toBeGreaterThanOrEqual(0);
     expect(k.assessment.note).toMatch(/not a measure of clinical competence/);
+  });
+});
+
+describe('opening the chest with the instruments', () => {
+  it('has five tool steps that open the four layers, and the heart operation starts with them', async () => {
+    const { CHEST_STEPS, HEART_STEPS, chestStepFor, stepsFor } = await import('../src/surgical-suite/procedures/Instruments');
+    expect(CHEST_STEPS.filter((x) => x.act !== 'pick').map((x) => x.tool)).toEqual(['scalpel', 'scalpel', 'retractor', 'forceps', 'scissors']);
+    expect(CHEST_STEPS.filter((x) => x.opens).map((x) => x.layer)).toEqual([0, 1, 2, 3]);
+    expect(HEART_STEPS.slice(0, CHEST_STEPS.length)).toEqual(CHEST_STEPS);
+    expect(stepsFor('chest')).toBe(CHEST_STEPS);
+    // every pick is followed by a step with that instrument
+    CHEST_STEPS.forEach((x, i) => { if (x.act === 'pick') expect(CHEST_STEPS[i + 1].tool).toBe(x.tool); });
+    expect([0, 1, 2, 3, 4].map(chestStepFor)).toEqual([0, 2, 3, 5, CHEST_STEPS.length]);
+    // the steps that stand in for instruments the simulator does not have say so
+    expect(CHEST_STEPS.find((x) => x.act === 'spread')!.text).toMatch(/sternal saw/);
+    expect(CHEST_STEPS.find((x) => x.cut === 'deep')!.text).toMatch(/cautery/);
+  });
+  it('places the cut lines on the patient: skin over the breastbone, the pericardium in front of the heart', async () => {
+    const { CUTS, cutPoint, SPREAD_AT, PERI_MARK, skinY } = await import('../src/surgical-suite/procedures/Instruments');
+    const { HEART_WORLD } = await import('../src/surgical-suite/anatomy/Patient');
+    for (const u of [0, 0.5, 1]) {
+      const p = cutPoint('skin', u);
+      expect(p.y).toBeGreaterThan(1.1); expect(p.y).toBeLessThan(1.25);
+      expect(cutPoint('deep', u).y).toBeLessThan(p.y);
+    }
+    // the incision runs over the heart, along the body's midline (world z of the sternum)
+    expect(CUTS.skin.x0).toBeLessThan(HEART_WORLD.x); expect(CUTS.skin.x1).toBeGreaterThan(HEART_WORLD.x);
+    expect(Math.abs(CUTS.skin.z - HEART_WORLD.z)).toBeLessThan(0.02);
+    // the breastbone mark lies under the skin and above the pericardium; the pericardium in front of the heart
+    expect(SPREAD_AT.y).toBeLessThan(skinY(SPREAD_AT.x)); expect(SPREAD_AT.y).toBeGreaterThan(PERI_MARK.y);
+    expect(PERI_MARK.y).toBeGreaterThan(HEART_WORLD.y);
+    expect(PERI_MARK.distanceTo(HEART_WORLD)).toBeLessThan(0.08);
+  });
+  it('reports the examination chest steps, and counts skipped ones as missed', async () => {
+    const { summariseTasks } = await import('../src/surgical-suite/reporting/report');
+    const ev = [
+      { t: 1, type: 'stage', payload: { from: 'SCENARIO_SELECT', to: 'ANATOMY_EXAM' } },
+      { t: 3, type: 'skills.step', payload: { step: 'chest: cut through the skin along the breastbone (scalpel)', tool: 'scalpel', hand: 'mouse' } },
+      { t: 5, type: 'skills.error', payload: { step: 'cut down to the breastbone', kind: 'cut away from the line' } },
+      { t: 9, type: 'skills.step', payload: { step: 'chest: cut down to the breastbone (scalpel, standing in for the cautery pen)', tool: 'scalpel', hand: 'mouse' } },
+    ] as never[];
+    const k = summariseTasks(ev);
+    expect(k.procedure).toMatch(/Opening the chest with the instruments/);
+    expect(k.completed.map((c) => c.name)).toEqual(['Cut the skin', 'Cut down to the breastbone']);
+    expect(k.missed).toEqual(['Spread the breastbone', 'Lift the pericardium', 'Open the pericardium']);
+    expect(k.incorrect).toBe(1);
   });
 });
