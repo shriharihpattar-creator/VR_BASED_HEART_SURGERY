@@ -1,5 +1,6 @@
 // Learning tools: topic quizzes (and "Quiz me" on a part), the progress screen, settings and the 3-step guide.
 import { readCoachSettings, writeCoachSettings } from '../coach/coach';
+import { openStation } from '../surgical-suite/station/stationRequest';
 import { useComfort, SNAP_ANGLES, SEATED_RANGE, type VignetteMode } from '../vr/comfort';
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -124,7 +125,7 @@ export function ProgressSheet() {
             <div className="py-6">
               <p className="text-[17px] text-ink-strong">Nothing yet. Finish a training case or a quiz and your results appear here.</p>
               <div className="mt-5 flex gap-3">
-                <button className="pill pill-primary" onClick={() => { useApp.getState().go('sim'); useApp.getState().setSheet('newcase'); }}>Start a case</button>
+                <button className="pill pill-primary" onClick={() => { useApp.getState().setSheet(null); openStation({ kind: 'case' }); }}>Start a case</button>
                 <button className="pill pill-quiet" onClick={() => { useApp.getState().go('sim'); useApp.setState({ quiz: null, sheet: 'quiz' }); }}>Take a quiz</button>
               </div>
             </div>

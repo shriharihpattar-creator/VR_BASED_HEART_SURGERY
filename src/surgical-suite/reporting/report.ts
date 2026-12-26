@@ -1,6 +1,7 @@
 // The session report, built ONLY from the event log and the physiology recording. Nothing is hardcoded:
 // every number below is counted or measured from those two inputs. Feedback is formative, never a competence claim.
 import type { Recording } from '../physiology/recorder';
+import { PROCEDURES } from '../../procedures/defs';
 import { REPORT_LABEL, type Numerics, type Scenario, type Stage, type SuiteEvent } from '../types';
 
 export const REPORT_VERSION = 1;
@@ -157,6 +158,13 @@ export function buildReport(o: { id: string; createdAt: string; seed: number; sc
   const skillSteps = allSteps.filter((x) => !x.startsWith('heart:') && !x.startsWith('chest:')).length;
   const heartSteps = allSteps.filter((x) => x.startsWith('heart:')).length;
   const chestSteps = allSteps.filter((x) => x.startsWith('chest:')).length;
+  // the heart workstation: operations started and finished there (their own debrief scores them)
+  const stn = ev.flatMap((e) => (e.type === 'station' ? [e.payload.action] : []));
+  if (stn.length) {
+    const nm = (id: string) => (PROCEDURES as Record<string, { name: string }>)[id]?.name ?? id;
+    const started = stn.filter((a) => a.startsWith('started: ')).map((a) => nm(a.slice(9))), finished = stn.filter((a) => a.startsWith('finished: ')).map((a) => nm(a.slice(10)));
+    feedback.push(`Heart workstation: the heart was taken out of the chest${started.length ? `; operations started: ${[...new Set(started)].join(', ')}` : ''}${finished.length ? `; finished: ${[...new Set(finished)].join(', ')}` : ''}.`);
+  }
   const tos = ev.filter((e) => e.type === 'timeout');
   if (tos.length) feedback.push(tos.some((e) => e.payload.skipped) ? `WHO time-out: skipped after ${tos.filter((e) => !e.payload.skipped).length} of 5 items.` : `WHO time-out: ${tos.length} of 5 items confirmed with the team.`);
   if (stages.includes('ANATOMY_EXAM')) feedback.push(`Opening the chest with the instruments: ${chestSteps} of ${CHEST_ACTIONS} steps done${chestSteps >= CHEST_ACTIONS ? ' (all of them)' : chestSteps ? ' (the rest opened with the skip button)' : ' (opened with the skip button)'}.`);

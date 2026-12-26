@@ -1,7 +1,8 @@
 // Search box for heart parts, guided scenes, views, conditions and procedures.
 import { useMemo, useRef, useState } from 'react';
+import { openStation } from '../surgical-suite/station/stationRequest';
 import { Search } from 'lucide-react';
-import { useApp, SLICE_INFO } from '../app/store';
+import { useApp } from '../app/store';
 import { bus } from '../app/bus';
 import { SCENES } from '../data/scenes';
 import { curatedParts } from '../data/anatomyInfo';
@@ -32,15 +33,15 @@ function allHits(): Hit[] {
   const toHeart = () => { if (s().space !== 'heart') s().setSpace('heart'); };
   const hits: Hit[] = [];
   for (const sc of SCENES) hits.push({ kind: 'Guided scene', label: sc.title, words: sc.steps.map((x) => x.t).join(' '), go: () => s().startScene(sc.id) });
-  for (const [id, [t, b]] of Object.entries(SLICE_INFO)) hits.push({ kind: 'Echo view', label: t, words: `slice echo ${b}`, go: () => { toHeart(); s().endScene(); s().setSliceView(id as keyof typeof SLICE_INFO); } });
-  const views: [string, 'xray' | 'cut' | 'explode' | 'elec' | 'flow' | 'labels', string][] = [['X-ray', 'xray', 'glass see through'], ['Cutaway', 'cut', 'window open wall'], ['Exploded view', 'explode', 'apart separate chambers pieces'], ['Electrical system', 'elec', 'conduction signal'], ['Blood flow', 'flow', 'particles'], ['Labels', 'labels', 'names']];
+  // echo views, X-ray, cutaway, exploded and the operations live on the Surgical Suite's heart workstation
+  const views: [string, 'elec' | 'flow' | 'labels', string][] = [['Electrical system', 'elec', 'conduction signal'], ['Blood flow', 'flow', 'particles'], ['Labels', 'labels', 'names']];
   for (const [l, k, w] of views) hits.push({ kind: 'View', label: l, words: w, go: () => { toHeart(); if (!s().view[k]) s().toggleView(k); } });
   for (const [k, , heart] of curatedParts()) if (heart && k !== 'heart') hits.push({ kind: 'Heart part', label: cap(k), words: k === 'anterior interventricular artery' ? 'LAD left anterior descending' : '', go: () => showPart(k) });
   hits.push({ kind: 'Heart part', label: 'SA node', words: 'sinoatrial pacemaker', go: () => showPart('SA node') });
   hits.push({ kind: 'Heart part', label: 'AV node', words: 'atrioventricular His bundle', go: () => showPart('AV node') });
   for (const c of Object.keys(CONDITIONS) as ConditionId[]) hits.push({ kind: 'Condition', label: CONDITIONS[c].name, words: CONDITIONS[c].short, go: () => { toHeart(); s().endScene(); s().setCond(c); } });
   for (const t of TRAY) hits.push({ kind: 'Instrument', label: TOOLS[t].name, words: TOOLS[t].what, go: () => s().openToolCard(t) });
-  for (const [id, name] of TREATMENTS) hits.push({ kind: 'Practice', label: name, words: id, go: () => { toHeart(); s().practise(id); } });
+  for (const [id, name] of TREATMENTS) hits.push({ kind: 'Practice (Surgical Suite)', label: name, words: id, go: () => openStation({ kind: 'proc', id, surprise: false }) });
   return hits;
 }
 

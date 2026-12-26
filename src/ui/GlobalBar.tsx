@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { BookOpen, ChartLine, CircleQuestionMark, Ellipsis, Glasses, Heart, HeartPulse, Hospital, ListChecks, Settings, Stethoscope, type LucideIcon } from 'lucide-react';
 import { useSuiteRoute } from '../surgical-suite/route';
+import { openStation } from '../surgical-suite/station/stationRequest';
 import { useApp } from '../app/store';
 import { useVRSupport } from '../vr/useVRSupport';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -39,7 +40,8 @@ function SimBar() {
   const quiz = sheet === 'quiz';
   const items: { label: string; icon: LucideIcon; active: boolean; act: () => void }[] = [
     { label: 'Heart', icon: Heart, active: screen === 'sim' && mode === 'explore' && !quiz, act: () => { if (mode === 'case') exitCase(); setSheet(null); go('sim'); } },
-    { label: 'Training', icon: Stethoscope, active: screen === 'sim' && mode === 'case' && !quiz, act: () => { go('sim'); setSheet('newcase'); } },
+    // patient cases and operations are on the Surgical Suite's heart workstation
+    { label: 'Training', icon: Stethoscope, active: false, act: () => openStation({ kind: 'case' }) },
     { label: 'Quiz', icon: ListChecks, active: quiz, act: () => { useApp.setState({ quiz: null }); setSheet('quiz'); } },
   ];
   const presenting = vr.state === 'presenting';

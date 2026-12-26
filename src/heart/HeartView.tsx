@@ -174,7 +174,8 @@ export function HeartView() {
       if (world.transition < 0.98) return;
       const now = performance.now(); if (now - lastWheel > 3000) back = 0; lastWheel = now;
       if (!st.inside) {
-        if (e.deltaY >= 0) return;
+        // going inside is on the Surgical Suite's heart workstation (in the simulator the wheel only zooms)
+        if (e.deltaY >= 0 || !st.station) return;
         rc.setFromCamera(ndc, camera);
         const hit = rc.intersectObject(sim.mainMesh, false)[0];
         if (!hit || hit.distance > 0.3 * sim.root.scale.x) return;

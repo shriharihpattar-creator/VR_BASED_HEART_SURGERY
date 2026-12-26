@@ -235,3 +235,14 @@ See PROGRESS.md "Decisions". Main limitations:
 | After the E2E runs | syringe-pump screens turned towards the anaesthetist (baked geometry only); re-baked; unit tests and build re-run |
 | Voice requests | 🧪 parsing unit-tested; speech recognition itself not exercised in the headless browser (needs a microphone) |
 | Headset | 🥽 not tried on a Quest |
+
+## Verification — heart workstation and moving around (27 Dec 2026, branch `feature/station`, not deployed)
+| Check | Result |
+|---|---|
+| `npm test` | 227/227 passed (new: workstation report lines, landing/deep-link hand-off to the workstation) |
+| lint · tsc · production build | clean · clean · exit 0 |
+| `tests/suite_station.py` (new) | ALL PASS: heart on the stand, workbench, X-ray view, inside the left ventricle (theatre hidden) and back, AVR started, stent with live X-ray frames, ↑ pushes the wire (not the learner), heart back in the chest, report events |
+| `tests/suite_chest.py` · `suite_heart_op.py` · `suite_smoke.py` · `suite_prep.py` | ALL PASS |
+| Main simulator: `landing.py` · `offline.py` · `audit.py` · `guide_sheets.py` | ALL PASS · OFFLINE PASS · ALL PASS (deep link now opens the workstation; coach with H there; seeded cases there) · ALL PASS (Training opens the workstation's case sheet) |
+| Joystick | 🧪 drag check: the learner moved (-0.3, 0.3) → (-0.46, 0.01) |
+| VR walking / VR workstation panels | 🥽 not tried on a headset (thumbstick walking, snap turn and the app's VR panels inside the Suite) |

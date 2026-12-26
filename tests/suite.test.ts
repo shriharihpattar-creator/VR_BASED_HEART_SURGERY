@@ -459,3 +459,25 @@ describe('time-out, voice requests and assessment mode', () => {
     expect(k.procedure).toMatch(/assessment mode/);
   });
 });
+
+describe('heart workstation', () => {
+  it('reports the operations started and finished on the workstation by name', async () => {
+    const ev = [
+      { t: 0, type: 'stage', payload: { from: 'ENTRY', to: 'TEAM_BRIEFING' } },
+      { t: 5, type: 'station', payload: { action: 'heart to the workstation' } },
+      { t: 9, type: 'station', payload: { action: 'started: avr' } },
+      { t: 60, type: 'station', payload: { action: 'finished: avr' } },
+    ] as never[];
+    const r = buildReport({ id: 'x', createdAt: new Date(0).toISOString(), seed: 1, scenario: EXAM, events: ev, recording: { v: 1, numerics: [], strips: [], markers: [] } as never, endedAt: 70 });
+    expect(r.feedback.join(' ')).toMatch(/Heart workstation: .*operations started: Aortic valve replacement; finished: Aortic valve replacement/);
+  });
+  it('sends the landing page and deep links to the workstation', async () => {
+    const g = globalThis as unknown as { location?: unknown; history?: unknown };
+    g.location ??= { hash: '', pathname: '/', search: '' }; g.history ??= { replaceState: () => {} };
+    const { stationRequest, openStation } = await import('../src/surgical-suite/station/stationRequest');
+    const { useSuiteRoute } = await import('../src/surgical-suite/route');
+    openStation({ kind: 'proc', id: 'stent', surprise: false });
+    expect(stationRequest.pending).toEqual({ kind: 'proc', id: 'stent', surprise: false });
+    expect(useSuiteRoute.getState().open).toBe(true);
+  });
+});

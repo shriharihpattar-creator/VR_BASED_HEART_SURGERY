@@ -1,4 +1,4 @@
-# The first-visit guide must never block a sheet (Training, Quiz, Progress, Settings).
+# The first-visit guide must never block a sheet (Quiz, Progress, Settings); Training opens the Surgical Suite's heart workstation.
 # Runs Chrome without the automation flag so the guide appears as it does for a real first visit.
 # Usage: python3 tests/guide_sheets.py   (needs `npx vite preview --port 4173`)
 import asyncio, json
@@ -28,32 +28,34 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-blink-features=AutomationControlled'])
 
-        # 1. first visit, Training in the top bar: the sheet is on top and its X closes it
+        # 1. first visit, Quiz in the top bar: the sheet is on top and its X closes it
         ctx, pg = await fresh(b); await enter(pg)
-        await pg.get_by_role('button', name='Training', exact=True).first.click(); await pg.wait_for_timeout(1200)
-        x = pg.get_by_role('dialog', name='New case').get_by_role('button', name='Close')
+        await pg.get_by_role('button', name='Quiz', exact=True).first.click(); await pg.wait_for_timeout(1200)
+        x = pg.get_by_role('dialog', name='Quiz').get_by_role('button', name='Close')
         on_top = await top_is(pg, x); await x.click(); await pg.wait_for_timeout(800)
-        results['training_then_close'] = on_top and (await state(pg))['sheet'] is None
+        results['quiz_then_close'] = on_top and (await state(pg))['sheet'] is None
         await ctx.close()
 
-        # 2. first visit, Training, then choose Learn: the case starts
+        # 2. Training (patient cases and operations moved to the Surgical Suite): it opens the heart workstation with the
+        # New case sheet on top; choosing Learn starts the case there
         ctx, pg = await fresh(b); await enter(pg)
-        await pg.get_by_role('button', name='Training', exact=True).first.click(); await pg.wait_for_timeout(1200)
+        await pg.get_by_role('button', name='Training', exact=True).first.click()
+        await pg.wait_for_function("location.hash === '#suite' && !!(window.__suite && window.__sim && window.__sim.useApp.getState().station && window.__sim.useApp.getState().sheet === 'newcase')", timeout=240000)
+        await pg.wait_for_timeout(1500)
         await pg.get_by_role('dialog', name='New case').get_by_role('button', name='Learn Hints are free, labels are on and every target lights up.').click()
-        await pg.wait_for_timeout(1500); s = await state(pg)
-        await pg.wait_for_timeout(2500)
+        await pg.wait_for_timeout(2500); s = await state(pg)
         has_diag = await pg.get_by_role('button', name='Diagnose', exact=False).count() > 0
-        results['training_then_learn'] = s['sheet'] is None and s['mode'] == 'case' and has_diag
+        results['training_opens_workstation_case'] = s['sheet'] is None and s['mode'] == 'case' and has_diag
         await ctx.close()
 
-        # 3. the guide is showing (Enter the Simulation), then Training: the guide steps aside and the sheet works
+        # 3. the guide is showing (Enter the Simulation), then Quiz: the guide steps aside and the sheet works
         ctx, pg = await fresh(b)
         await enter(pg)
         guide_shown = (await state(pg))['guide'] == 0
-        await pg.get_by_role('button', name='Training', exact=True).first.click(); await pg.wait_for_timeout(1200)
-        x = pg.get_by_role('dialog', name='New case').get_by_role('button', name='Close')
+        await pg.get_by_role('button', name='Quiz', exact=True).first.click(); await pg.wait_for_timeout(1200)
+        x = pg.get_by_role('dialog', name='Quiz').get_by_role('button', name='Close')
         on_top = await top_is(pg, x); await x.click(); await pg.wait_for_timeout(800)
-        results['guide_then_training'] = guide_shown and on_top and (await state(pg))['sheet'] is None
+        results['guide_then_quiz'] = guide_shown and on_top and (await state(pg))['sheet'] is None
         await ctx.close()
 
         # 4. (removed: the landing page no longer has a 'Start a patient case' link; Training in the simulator covers the sheet)
