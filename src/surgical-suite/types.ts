@@ -54,7 +54,10 @@ export type SuiteEvent =
   | { t: number; type: 'prep.don'; payload: { item: PrepItem; hand: Hand; inOrder: boolean } }
   | { t: number; type: 'prep.skip'; payload: Record<string, never> }
   | { t: number; type: 'complication'; payload: { id: string; phase: 'start' | 'ack' | 'missed' | 'end'; label: string } }
-  | { t: number; type: 'monitor.look'; payload: { via: 'hover' | 'gaze' | 'keyboard' } }
+  | { t: number; type: 'timeout'; payload: { item: number; text: string; skipped?: boolean } }
+  | { t: number; type: 'voice'; payload: { heard: string; action: string } }
+  | { t: number; type: 'mode'; payload: { mode: 'guided' | 'assessment' } }
+  | { t: number; type: 'monitor.look'; payload: { via: 'hover' | 'gaze' | 'keyboard' | 'voice' } }
   | { t: number; type: 'physio.marker'; payload: { label: string } };
 
 export type SuiteEventType = SuiteEvent['type'];

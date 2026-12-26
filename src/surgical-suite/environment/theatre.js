@@ -520,6 +520,9 @@ function linesAndSuction(b) {
   b.rbox('offWhite', [0.1, 0.12, 0.07], 0.015, [sx, 1.12, sz]);
   b.cyl('screen', 0.03, 0.03, 0.01, [sx, 1.13, sz + 0.04], [Math.PI / 2, 0, 0], 20);
   b.tube('bag', [[sx + 0.1, 1.06, sz], [sx + 0.3, 1.25, sz + 0.25], [-0.55, 1.24, -1.12], [-0.45, 1.21, -1.0]], 0.006, false, 48);
+  // the diathermy pen's cable: clipped at the corner of the instrument tray, along the floor to the generator
+  b.tube('graphite', [[0.27, 0.972, -0.045], [0.33, 0.6, -0.02], [0.75, 0.03, -0.45], [1.6, 0.02, -0.5], [1.86, 0.5, -0.2], [1.98, 0.97, -0.13]], 0.0028, false, 64);
+  b.rbox('graphite', [0.03, 0.02, 0.02], 0.005, [0.27, 0.972, -0.045]);
   // Yankauer suction tip resting on the drape beside the field
   b.tube('glass', [[-0.45, 1.21, -1.0], [-0.4, 1.205, -1.045], [-0.34, 1.2, -1.07], [-0.31, 1.19, -1.065]], 0.0055, false, 24);
   // ECG leads and the pulse-oximeter cable: from under the drape at the shoulders to the monitor boom

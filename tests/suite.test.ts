@@ -387,16 +387,16 @@ describe('training report (Phase 10)', () => {
 describe('opening the chest with the instruments', () => {
   it('has five tool steps that open the four layers, and the heart operation starts with them', async () => {
     const { CHEST_STEPS, HEART_STEPS, chestStepFor, stepsFor } = await import('../src/surgical-suite/procedures/Instruments');
-    expect(CHEST_STEPS.filter((x) => x.act !== 'pick').map((x) => x.tool)).toEqual(['scalpel', 'scalpel', 'retractor', 'forceps', 'scissors']);
+    expect(CHEST_STEPS.filter((x) => x.act !== 'pick').map((x) => x.tool)).toEqual(['scalpel', 'diathermy', 'retractor', 'forceps', 'scissors']);
     expect(CHEST_STEPS.filter((x) => x.opens).map((x) => x.layer)).toEqual([0, 1, 2, 3]);
     expect(HEART_STEPS.slice(0, CHEST_STEPS.length)).toEqual(CHEST_STEPS);
     expect(stepsFor('chest')).toBe(CHEST_STEPS);
     // every pick is followed by a step with that instrument
     CHEST_STEPS.forEach((x, i) => { if (x.act === 'pick') expect(CHEST_STEPS[i + 1].tool).toBe(x.tool); });
-    expect([0, 1, 2, 3, 4].map(chestStepFor)).toEqual([0, 2, 3, 5, CHEST_STEPS.length]);
+    expect([0, 1, 2, 3, 4].map(chestStepFor)).toEqual([0, 2, 4, 6, CHEST_STEPS.length]);
     // the steps that stand in for instruments the simulator does not have say so
     expect(CHEST_STEPS.find((x) => x.act === 'spread')!.text).toMatch(/sternal saw/);
-    expect(CHEST_STEPS.find((x) => x.cut === 'deep')!.text).toMatch(/cautery/);
+    expect(CHEST_STEPS.find((x) => x.cut === 'deep')!.text).toMatch(/diathermy/);
   });
   it('places the cut lines on the patient: skin over the breastbone, the pericardium in front of the heart', async () => {
     const { CUTS, cutPoint, SPREAD_AT, PERI_MARK, skinY } = await import('../src/surgical-suite/procedures/Instruments');
@@ -420,12 +420,42 @@ describe('opening the chest with the instruments', () => {
       { t: 1, type: 'stage', payload: { from: 'SCENARIO_SELECT', to: 'ANATOMY_EXAM' } },
       { t: 3, type: 'skills.step', payload: { step: 'chest: cut through the skin along the breastbone (scalpel)', tool: 'scalpel', hand: 'mouse' } },
       { t: 5, type: 'skills.error', payload: { step: 'cut down to the breastbone', kind: 'cut away from the line' } },
-      { t: 9, type: 'skills.step', payload: { step: 'chest: cut down to the breastbone (scalpel, standing in for the cautery pen)', tool: 'scalpel', hand: 'mouse' } },
+      { t: 9, type: 'skills.step', payload: { step: 'chest: cut down to the breastbone (diathermy pen)', tool: 'diathermy pen', hand: 'mouse' } },
     ] as never[];
     const k = summariseTasks(ev);
     expect(k.procedure).toMatch(/Opening the chest with the instruments/);
     expect(k.completed.map((c) => c.name)).toEqual(['Cut the skin', 'Cut down to the breastbone']);
     expect(k.missed).toEqual(['Spread the breastbone', 'Lift the pericardium', 'Open the pericardium']);
     expect(k.incorrect).toBe(1);
+  });
+});
+
+describe('time-out, voice requests and assessment mode', () => {
+  it('understands spoken instrument requests, confirmations and the monitor', async () => {
+    const { parseCommand } = await import('../src/surgical-suite/audio/listen');
+    expect(parseCommand('Scalpel please')).toEqual({ kind: 'tool', tool: 'scalpel' });
+    expect(parseCommand('can I have the needle holder')).toEqual({ kind: 'tool', tool: 'needleHolder' });
+    expect(parseCommand('diathermy')).toEqual({ kind: 'tool', tool: 'diathermy' });
+    expect(parseCommand('annuloplasty ring')).toEqual({ kind: 'tool', tool: 'ring' });
+    expect(parseCommand('Confirmed.')).toEqual({ kind: 'confirm' });
+    expect(parseCommand('check the monitor')?.kind).toBe('confirm');   // "check" confirms; "monitor" alone checks it
+    expect(parseCommand('monitor')).toEqual({ kind: 'monitor' });
+    expect(parseCommand('good morning')).toBeNull();
+  });
+  it('has the five WHO time-out items and reports a completed or skipped time-out', async () => {
+    const { TIMEOUT_ITEMS } = await import('../src/surgical-suite/dialogue/timeout');
+    const { lineById } = await import('../src/surgical-suite/dialogue/lines');
+    expect(TIMEOUT_ITEMS).toHaveLength(5);
+    for (const it of TIMEOUT_ITEMS) expect(lineById(it.line)).toBeTruthy();
+    const { summariseTasks } = await import('../src/surgical-suite/reporting/report');
+    const done = summariseTasks(TIMEOUT_ITEMS.map((it, i) => ({ t: i + 1, type: 'timeout', payload: { item: i, text: it.item } })) as never[]);
+    expect(done.completed.map((c) => c.name)).toContain('WHO time-out');
+    const skipped = summariseTasks([{ t: 1, type: 'timeout', payload: { item: 0, text: 'x' } }, { t: 2, type: 'timeout', payload: { item: -1, text: 'time out skipped', skipped: true } }] as never[]);
+    expect(skipped.missed).toContain('WHO time-out');
+  });
+  it('labels an assessment-mode session', async () => {
+    const { summariseTasks } = await import('../src/surgical-suite/reporting/report');
+    const k = summariseTasks([{ t: 0, type: 'mode', payload: { mode: 'assessment' } }, { t: 1, type: 'stage', payload: { from: 'SCENARIO_SELECT', to: 'ANATOMY_EXAM' } }] as never[]);
+    expect(k.procedure).toMatch(/assessment mode/);
   });
 });

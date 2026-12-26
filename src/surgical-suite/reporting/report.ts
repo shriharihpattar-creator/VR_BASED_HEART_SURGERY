@@ -66,6 +66,12 @@ export function summariseTasks(ev: SuiteEvent[]): TaskSummary {
     if (heart || !pad) doList(HEART_TASKS, steps.filter((x) => x.s.startsWith('heart:')).map((x) => ({ s: x.s.slice(7), t: x.t })));
     if (pad) doList(PAD_TASKS, steps.filter((x) => !x.s.startsWith('heart:') && !x.s.startsWith('chest:')));
   }
+  // the WHO time-out before the first incision
+  const tos = ev.filter((e) => e.type === 'timeout');
+  if (tos.length) {
+    const ok = !tos.some((e) => e.payload.skipped) && tos.filter((e) => !e.payload.skipped).length >= 5;
+    if (ok) completed.push({ name: 'WHO time-out', t: tos[tos.length - 1].t }); else missed.push('WHO time-out');
+  }
   // the examination: the chest opened with the instruments (steps skipped with the button count as missed)
   if (chest) doList(heart ? CHEST_TASKS.map(([n, re]) => [`${n} (examination)`, re] as [string, RegExp]) : CHEST_TASKS, steps.filter((x) => x.s.startsWith('chest:')).map((x) => ({ s: x.s.slice(7), t: x.t })));
   const wrongPicks = ev.filter((e) => e.type === 'skills.pick' && !e.payload.correct);
@@ -85,7 +91,9 @@ export function summariseTasks(ev: SuiteEvent[]): TaskSummary {
   const incorrect = wrongPicks.length + errors.length + prepWrong.length;
   const score = total ? Math.max(0, Math.min(100, Math.round((100 * completed.length) / total - 3 * incorrect - 5 * demos - (complications.some((c) => c.acknowledgedAfterS === null) ? 10 : 0)))) : 0;
   const band = !total ? 'No training tasks were attempted' : score >= 85 ? 'Steps followed well: repeat to build speed and accuracy' : score >= 60 ? 'Developing: repeat the steps you missed or found hard' : 'Early: repeat the session with the guidance on';
-  const procedure = heart ? 'Mitral valve repair practice (educational, not medically reviewed)' : pad ? 'Instrument practice on a synthetic pad' : chest ? 'Opening the chest with the instruments and examining the heart (educational, not medically reviewed)' : 'Anatomy examination of the chest and heart';
+  const assessed = [...ev].reverse().find((e) => e.type === 'mode')?.payload.mode === 'assessment';
+  const procedure0 = heart ? 'Mitral valve repair practice (educational, not medically reviewed)' : pad ? 'Instrument practice on a synthetic pad' : chest ? 'Opening the chest with the instruments and examining the heart (educational, not medically reviewed)' : 'Anatomy examination of the chest and heart';
+  const procedure = assessed ? `${procedure0} — assessment mode (timed, no hints)` : procedure0;
   return { procedure, completed, missed, correct: steps.length + rightPicks + (ev.filter((e) => e.type === 'prep.don' && e.payload.inOrder).length), incorrect, demonstrations: demos, complications, mistakes,
     assessment: { score, band, note: 'A formative training score from this session’s steps and mistakes. It is not a measure of clinical competence.' } };
 }
@@ -149,6 +157,8 @@ export function buildReport(o: { id: string; createdAt: string; seed: number; sc
   const skillSteps = allSteps.filter((x) => !x.startsWith('heart:') && !x.startsWith('chest:')).length;
   const heartSteps = allSteps.filter((x) => x.startsWith('heart:')).length;
   const chestSteps = allSteps.filter((x) => x.startsWith('chest:')).length;
+  const tos = ev.filter((e) => e.type === 'timeout');
+  if (tos.length) feedback.push(tos.some((e) => e.payload.skipped) ? `WHO time-out: skipped after ${tos.filter((e) => !e.payload.skipped).length} of 5 items.` : `WHO time-out: ${tos.length} of 5 items confirmed with the team.`);
   if (stages.includes('ANATOMY_EXAM')) feedback.push(`Opening the chest with the instruments: ${chestSteps} of ${CHEST_ACTIONS} steps done${chestSteps >= CHEST_ACTIONS ? ' (all of them)' : chestSteps ? ' (the rest opened with the skip button)' : ' (opened with the skip button)'}.`);
   const wrongPicks = ev.filter((e) => e.type === 'skills.pick' && !e.payload.correct).length;
   if (stages.includes('SKILLS')) {

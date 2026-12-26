@@ -137,6 +137,7 @@ export function ReportView({ r, saved, onNew, onExit }: { r: SuiteReport; saved:
           <div className="flex-1" />
           <button className="pill border border-[#e6e8eb] bg-white" onClick={() => download(safeFileName(base, 'json'), 'application/json', reportJSON(r))}><Download size={16} aria-hidden /> JSON</button>
           <button className="pill border border-[#e6e8eb] bg-white" onClick={() => download(safeFileName(`${base}-trends`, 'csv'), 'text/csv', toCsv(['t_s', 'hr_bpm', 'sbp_mmHg', 'dbp_mmHg', 'map_mmHg', 'spo2_pct', 'etco2_mmHg', 'temp_C', 'rhythm'], trendRows(r)))}><Download size={16} aria-hidden /> Trends CSV</button>
+          <button className="pill border border-[#e6e8eb] bg-white" onClick={() => download(safeFileName(`${base}-actions`, 'csv'), 'text/csv', toCsv(['t_s', 'event', 'detail'], r.events.map((e) => [e.t, e.type, JSON.stringify(e.payload)])))}><Download size={16} aria-hidden /> Actions CSV</button>
           <button className="pill border border-[#e6e8eb] bg-white" onClick={() => window.print()}><Printer size={16} aria-hidden /> Print</button>
           <button className="pill pill-primary" onClick={onNew}><RotateCcw size={16} aria-hidden /> New session</button>
         </div>

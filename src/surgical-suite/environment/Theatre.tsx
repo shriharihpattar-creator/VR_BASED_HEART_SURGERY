@@ -7,7 +7,7 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { buildSuite, mergeSuite, vertexCounts, MATERIALS, TRANSPARENT, DOOR, TRAY, type Variant } from './theatre';
 import { theatreMaterials } from './materials';
-import { physio } from '../app/store';
+import { physio, useSuite } from '../app/store';
 import type { Rect } from './nav';
 
 const QUEST = typeof navigator !== 'undefined' && /OculusBrowser|Quest/i.test(navigator.userAgent);
@@ -69,17 +69,18 @@ function FieldCamera() {
 
 /** The count board on the wall: the safety checklist steps; the swab, needle and instrument counts are left blank (not simulated). */
 function CountBoard() {
+  const to = useSuite((st) => (st.timeout?.done ? (st.timeout.skipped ? 'skipped' : '✓') : st.timeout ? 'in progress' : '—'));
   const tex = useMemo(() => {
     const c = document.createElement('canvas'); c.width = 512; c.height = 360; const g = c.getContext('2d')!;
     g.fillStyle = '#f7f8f9'; g.fillRect(0, 0, 512, 360);
     g.fillStyle = '#1d2a3a'; g.font = '700 30px Inter Variable, system-ui, sans-serif'; g.fillText('Theatre 1 · count board', 24, 46);
     g.font = '500 22px Inter Variable, system-ui, sans-serif'; g.fillStyle = '#3d4148';
     g.fillText('Patient: simulated patient (training)', 24, 86);
-    const rows: [string, string][] = [['Sign in', '✓'], ['Time out', '✓'], ['Sign out', '—'], ['Swabs', '—'], ['Needles', '—'], ['Instruments', '—']];
+    const rows: [string, string][] = [['Sign in', '✓'], ['Time out', to], ['Sign out', '—'], ['Swabs', '—'], ['Needles', '—'], ['Instruments', '—']];
     rows.forEach(([a, b], i) => { g.fillStyle = '#3d4148'; g.fillText(a, 24, 132 + i * 36); g.fillStyle = '#1f7a45'; g.fillText(b, 300, 132 + i * 36); });
     g.strokeStyle = '#c6cbd1'; g.lineWidth = 2; g.strokeRect(10, 10, 492, 340);
     const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-  }, []);
+  }, [to]);
   useEffect(() => () => tex.dispose(), [tex]);
   return <mesh position={[-2.4, 1.6, -3.46]}><planeGeometry args={[0.96, 0.68]} /><meshStandardMaterial map={tex} roughness={0.6} /></mesh>;
 }

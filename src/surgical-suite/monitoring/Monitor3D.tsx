@@ -11,7 +11,7 @@ export const MONITOR_POS = new THREE.Vector3(0.42, 1.42, -1.38);
 export const PRIMARY_POS = new THREE.Vector3(-1.05, 1.78, -1.32);
 const LOOK_COOLDOWN = 10;
 
-export function lookAtMonitor(via: 'hover' | 'gaze' | 'keyboard') {
+export function lookAtMonitor(via: 'hover' | 'gaze' | 'keyboard' | 'voice') {
   const st = useSuite.getState();
   if (st.stage === 'ENTRY' || st.stage === 'REPORT') return;
   const last = [...st.events].reverse().find((e) => e.type === 'monitor.look');

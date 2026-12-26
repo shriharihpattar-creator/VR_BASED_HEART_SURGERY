@@ -56,6 +56,7 @@ async def desktop(b):
     check('scene_budget', st1['calls'] <= 150 and st1['triangles'] <= 750000, f"{st1['calls']} draw calls, {st1['triangles']} triangles")
     await pg.get_by_role('button', name='Skip preparation').first.click(); await pg.wait_for_timeout(600)
     await pg.get_by_role('button', name='Start the examination').first.click(); await pg.wait_for_timeout(2500)
+    await pg.get_by_role('button', name='Skip the time-out').click(); await pg.wait_for_timeout(600)
     for _ in range(4): await pg.get_by_role('button', name='Open the next layer').first.click(); await pg.wait_for_timeout(1200)
     check('anatomy_layers_opened', await pg.evaluate('window.__suite.useAnatomy.getState().level') == 4)
     await pg.wait_for_timeout(2500)

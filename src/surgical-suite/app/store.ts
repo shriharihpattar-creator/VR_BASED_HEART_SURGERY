@@ -1,5 +1,6 @@
 // The Suite's single session store. The physiology worker stays the source of truth for physiology: the store keeps
 // only the latest numerics snapshot (updated at 1 Hz) and a handle to the client that owns the recording.
+import { TIMEOUT_ITEMS } from '../dialogue/timeout';
 import { create } from 'zustand';
 import { canTransition, type FlowContext } from './stageMachine';
 import { AVAILABLE_KINDS, EXAM } from '../scenarios';
@@ -35,6 +36,14 @@ interface SuiteState {
   speaking: number; // increments on each spoken word boundary (drives the speaking indicator)
   heldOnce: boolean;
   prep: Record<PrepItem, boolean>;
+  /** the WHO time-out before the first incision: null until started this session; item = the item being confirmed */
+  timeout: { item: number; done: boolean; skipped: boolean } | null;
+  startTimeout(): void;
+  confirmTimeout(): void;
+  skipTimeout(): void;
+  /** guided (hints and demonstrations) or assessment (timed, no hints) */
+  mode: 'guided' | 'assessment';
+  setMode(m: 'guided' | 'assessment'): void;
   /** the simulated complication of this session (one per session) */
   complication: { id: 'af'; phase: 'active' | 'acked' | 'missed' | 'done'; t0: number; at: number } | null;
   highlight: 'tray' | 'monitor' | 'heart' | null;
@@ -95,7 +104,7 @@ let unsubNumerics: (() => void) | null = null;
 
 export const useSuite = create<SuiteState>((set, get) => ({
   stage: 'ENTRY', scenario: null, seed: sessionSeed(), events: [], vitals: null, paused: false,
-  audio: { unlocked: false, webAudio: false, speech: false }, subtitle: null, history: [], speaking: 0, heldOnce: false, prep: { cap: false, mask: false, rub: false, gown: false, gloves: false }, complication: null,
+  audio: { unlocked: false, webAudio: false, speech: false }, subtitle: null, history: [], speaking: 0, heldOnce: false, prep: { cap: false, mask: false, rub: false, gown: false, gloves: false }, complication: null, timeout: null, mode: 'guided',
   lastBlocked: null, report: null, saved: null, createdAt: new Date().toISOString(), sessionId: newId(), highlight: null,
 
   log: (d) => {
@@ -220,6 +229,25 @@ export const useSuite = create<SuiteState>((set, get) => ({
     }
   },
 
+  startTimeout: () => {
+    if (get().timeout) return;
+    set({ timeout: { item: 0, done: false, skipped: false } });
+    get().sayLine(TIMEOUT_ITEMS[0].line);
+  },
+  confirmTimeout: () => {
+    const t = get().timeout; if (!t || t.done) return;
+    get().log({ type: 'timeout', payload: { item: t.item, text: TIMEOUT_ITEMS[t.item].item } });
+    const next = t.item + 1;
+    if (next >= TIMEOUT_ITEMS.length) { set({ timeout: { item: next, done: true, skipped: false } }); get().sayLine('timeout.done'); }
+    else { set({ timeout: { item: next, done: false, skipped: false } }); get().sayLine(TIMEOUT_ITEMS[next].line); }
+  },
+  skipTimeout: () => {
+    const t = get().timeout; if (t?.done) return;
+    get().log({ type: 'timeout', payload: { item: -1, text: 'time out skipped', skipped: true } });
+    set({ timeout: { item: t?.item ?? 0, done: true, skipped: true } });
+  },
+  setMode: (m) => set({ mode: m }),
+
   skipPrep: () => {
     get().log({ type: 'prep.skip', payload: {} });
     useFirstPerson.getState().set({ gown: true, gloves: true });
@@ -229,7 +257,7 @@ export const useSuite = create<SuiteState>((set, get) => ({
   resetAll: () => {
     monitorEvent.text = ''; monitorEvent.alarm = false;
     scheduler.reset(); unsubNumerics?.(); unsubNumerics = null; physio.reset();
-    set({ stage: 'ENTRY', scenario: null, seed: sessionSeed(), events: [], vitals: null, paused: false, subtitle: null, history: [], speaking: 0, heldOnce: false, prep: { cap: false, mask: false, rub: false, gown: false, gloves: false }, complication: null,
+    set({ stage: 'ENTRY', scenario: null, seed: sessionSeed(), events: [], vitals: null, paused: false, subtitle: null, history: [], speaking: 0, heldOnce: false, prep: { cap: false, mask: false, rub: false, gown: false, gloves: false }, complication: null, timeout: null,
       lastBlocked: null, report: null, saved: null, createdAt: new Date().toISOString(), sessionId: newId(), highlight: null });
   },
 }));

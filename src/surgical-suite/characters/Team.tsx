@@ -82,8 +82,10 @@ function grip(B: Record<string, THREE.Bone>, s: 'l' | 'r', k: number): THREE.Vec
   });
   return palm;
 }
-/** Where the scrub nurse holds out an instrument for the learner: above the front of the tray, towards the learner. */
-const HANDOVER = new THREE.Vector3(0.1, 1.17, -0.02);
+/** Where the scrub nurse holds out an instrument for the learner: above the tray, a quarter of the way towards the
+ *  learner's eyes, so it is in view whatever the viewpoint. */
+const TRAY_C = new THREE.Vector3(0, 1.0, -0.22);
+const handover = (eye: THREE.Vector3) => new THREE.Vector3(TRAY_C.x + (eye.x - TRAY_C.x) * 0.25, 1.17, TRAY_C.z + (eye.z - TRAY_C.z) * 0.25);
 /** The syringe pump on the IV pole (theatre.js ivPole at -1.05, 0.25). */
 const PUMP = new THREE.Vector3(-0.93, 1.25, 0.31);
 
@@ -296,10 +298,10 @@ function Person({ m, rig, seed }: { m: Member; rig: Rig; seed: number }) {
       if (J.phase === 'reach' && nowS - J.t0 > 0.9) { J.phase = 'hold'; teamCue.nurseHolding = true; }
       if (P && J.phase !== 'idle') {
         active = true;
-        goal = J.phase === 'reach' ? P.slot.clone().add(new THREE.Vector3(0, 0.03, 0)) : HANDOVER.clone();
-        // a small step towards the instrument while reaching for it (feet stay planted otherwise)
+        goal = J.phase === 'reach' ? P.slot.clone().add(new THREE.Vector3(0, 0.03, 0)) : handover(camera.getWorldPosition(new THREE.Vector3()));
+        // a small step towards the instrument, and towards the learner while holding it out
         const flat = new THREE.Vector3(goal.x - m.pos[0], 0, goal.z - m.pos[2]);
-        if (J.phase === 'reach') shiftTo = flat.clone().setLength(Math.max(0, Math.min(0.22, flat.length() - 0.5)));
+        shiftTo = flat.clone().setLength(Math.max(0, Math.min(0.28, flat.length() - 0.45)));
         lookAt = J.phase === 'reach' ? goal : camera.getWorldPosition(new THREE.Vector3());
       }
     } else if (m.role === 'SURGEON') {

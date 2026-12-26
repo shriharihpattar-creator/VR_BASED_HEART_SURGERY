@@ -50,8 +50,16 @@ async def main():
         await pg.get_by_role('button', name='Enter the theatre').click(); await pg.wait_for_timeout(4000)
         await pg.get_by_role('button', name='Skip preparation').click()
         await pg.get_by_role('button', name='Start the examination').click(); await pg.wait_for_timeout(3000)
+        # the WHO time-out comes first: the nurse holds nothing out until it is done; confirm the five items
         txt = await pg.evaluate("document.body.innerText")
-        check('step_text', 'Pick up the scalpel' in txt and 'Step 1 of 9' in txt, txt[txt.find('Open the chest'):][:160])
+        held_early = await pg.evaluate("window.__suite.objectPos('instrument-scalpel')")
+        check('timeout_first', 'WHO Surgical Safety Checklist' in txt and held_early[1] < 1.05, str(held_early))
+        for _ in range(5): await pg.get_by_role('button', name='Confirm', exact=True).click(); await pg.wait_for_timeout(700)
+        await pg.wait_for_timeout(1500)
+        to = await pg.evaluate("window.__suite.useSuite.getState().timeout")
+        check('timeout_confirmed', to and to['done'] and not to['skipped'], str(to))
+        txt = await pg.evaluate("document.body.innerText")
+        check('step_text', 'Take the scalpel' in txt and 'Step 1 of 10' in txt, txt[txt.find('Open the chest'):][:160])
         z = -0.22; y0 = 0.995
         cp = lambda n, u=0.5: pg.evaluate(f"window.__suite.chestPoint('{n}', {u})")
         sk = [await cp('skin', u) for u in (0, 0.25, 0.5, 0.75, 1)]
@@ -64,7 +72,7 @@ async def main():
         check('off_line_logged_once', len([e for e in ev if 'away from the line' in e]) == 1, str(ev))
         check('skin_cut_opens_layer_1', await pg.evaluate(LEVEL) == 1, str(await pg.evaluate(LEVEL)))
         dp = [await cp('deep', u) for u in (0, 0.25, 0.5, 0.75, 1)]
-        await drag(pg, 'scalpel', dp)
+        await drag(pg, 'diathermy', dp)
         check('deep_cut_opens_layer_2', await pg.evaluate(LEVEL) == 2, str(await pg.evaluate(LEVEL)))
         if SHOTS: await pg.screenshot(path=f'{SHOTS}/chest2.jpg', type='jpeg', quality=85)
         await drag(pg, 'retractor', [await cp('spread')])
@@ -85,7 +93,7 @@ async def main():
         check('heart_exposed_text', 'Lift it out to examine it' in txt and 'Finish the examination' in txt)
         await pg.get_by_role('button', name='Finish the examination').click(); await pg.wait_for_timeout(3000)
         rep = await pg.evaluate("document.body.innerText")
-        check('report_lists_chest_steps', 'Open the pericardium' in rep and 'Opening the chest with the instruments: 5 of 5' in rep, rep[:0])
+        check('report_lists_chest_steps', 'Open the pericardium' in rep and 'Opening the chest with the instruments: 5 of 5' in rep and 'WHO time-out: 5 of 5' in rep, rep[:0])
         bad = [e for e in errs if 'WebGL' not in e and 'GPU' not in e]
         check('no_page_errors', not bad, str(bad[:3]))
         print('ALL PASS' if all(res.values()) else 'SOME FAILED')

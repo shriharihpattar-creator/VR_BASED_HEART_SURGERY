@@ -57,11 +57,12 @@ async def main():
         cut = await pg.evaluate("document.body.innerText.match(/Incision \\d+%/)?.[0]")
         check('pad_incision', cut and int(cut.split()[1][:-1]) >= 85, str(cut))
         await pg.get_by_role('button', name='Heart operation').click(); await pg.wait_for_timeout(2500)
+        await pg.get_by_role('button', name='Skip the time-out').click(); await pg.wait_for_timeout(800)
         # the chest is opened with the instruments, layer by layer
         cp = lambda n, u=0.5: pg.evaluate(f"window.__suite.chestPoint('{n}', {u})")
         U = (0, 0.25, 0.5, 0.75, 1)
         await drag(pg, 'scalpel', [await cp('skin', u) for u in U])
-        await drag(pg, 'scalpel', [await cp('deep', u) for u in U])
+        await drag(pg, 'diathermy', [await cp('deep', u) for u in U])
         await drag(pg, 'retractor', [await cp('spread')])
         await drag(pg, 'forceps', [await cp('phold')])
         await drag(pg, 'scissors', [await cp('peri', u) for u in U])

@@ -1,12 +1,13 @@
 // CARDIOVERSE Surgical Suite (Phase 1 vertical slice): the theatre shell, the patient monitor driven by the physiology
 // worker, the examination heart, the team's voice with subtitles, and a report built from what was recorded.
 // Lazy-loaded; while it is open the main simulator canvas is unmounted (one WebGL context on the Quest).
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { XR, IfInSessionMode } from '@react-three/xr';
 import * as THREE from 'three';
-import { ArrowLeft, Glasses, Pause, Play, Square, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Glasses, Mic, MicOff, Pause, Play, Square, Volume2, VolumeX } from 'lucide-react';
+import { parseCommand, recognitionAvailable, startListening } from './audio/listen';
 import { voiceSettings } from './audio/voice';
 import { create } from 'zustand';
 
@@ -26,7 +27,8 @@ import { rowFor } from './procedures/realismMatrix';
 import type { Variant } from './environment/theatre';
 import { Monitor3D, lookAtMonitor } from './monitoring/Monitor3D';
 import { ExamHeart } from './anatomy/ExamHeart';
-import { Instruments, useSkills, stepsFor, skillsDone, INSTRUMENT_NAME, examHeart, pressStep, CHEST_STEPS, cutPoint, SPREAD_AT, PERI_MARK } from './procedures/Instruments';
+import { TIMEOUT_ITEMS } from './dialogue/timeout';
+import { Instruments, useSkills, stepsFor, skillsDone, INSTRUMENT_NAME, examHeart, pressStep, CHEST_STEPS, cutPoint, SPREAD_AT, PERI_MARK, voiceRequest } from './procedures/Instruments';
 import { Patient } from './anatomy/Patient';
 import { AnatomyLayers, useAnatomy, LEVELS } from './anatomy/AnatomyLayers';
 import { PrepStation } from './procedures/PrepStation';
@@ -103,14 +105,21 @@ function stageText(st: Stage): string {
     case 'SCRUB': return 'Clean your hands: take the alcohol hand rub.';
     case 'GOWN_GLOVE': return 'Put on the sterile gown, then the sterile gloves.';
     case 'SCENARIO_SELECT': return 'Today: a simulated patient on the operating table, with the monitor connected. Examine the heart in the open chest, practise with the instruments, or do the guided heart operation (educational, not medically reviewed).';
-    case 'ANATOMY_EXAM': { const l = useAnatomy.getState().level; const k = useSkills.getState(); const cs = CHEST_STEPS[k.step]; return l < LEVELS.length - 1 ? `Open the chest with the instruments, layer by layer (now: ${LEVELS[l].toLowerCase()}). ${cs ? `Step ${k.step + 1} of ${CHEST_STEPS.length}: ${cs.text}` : ''}` : 'The heart, inside its opened pericardium. Lift it out to examine it, turn it and name its chambers and vessels; let go and it returns. It beats with the patient on the monitor.'; }
-    case 'SKILLS': { const k = useSkills.getState(); const S = stepsFor(k.mode); if (k.mode === 'chest') return 'Choose the practice pad or the heart operation.'; return skillsDone(k) ? (k.mode === 'heart' ? 'Heart operation done. Finish to see your report, or go back to the practice pad.' : 'All steps done on the practice pad. Next: the heart operation, or Finish.') : `${k.mode === 'heart' ? 'Heart operation' : 'Practice pad'}, step ${k.step + 1} of ${S.length}: ${S[k.step].text}`; }
+    case 'ANATOMY_EXAM': { if (timeoutActive(st)) return 'Before the first incision the team does the WHO time-out. Listen to each team member, then confirm the item.'; const l = useAnatomy.getState().level; const k = useSkills.getState(); const cs = CHEST_STEPS[k.step]; return l < LEVELS.length - 1 ? `Open the chest with the instruments, layer by layer (now: ${LEVELS[l].toLowerCase()}). ${cs ? `Step ${k.step + 1} of ${CHEST_STEPS.length}: ${cs.text}` : ''}` : 'The heart, inside its opened pericardium. Lift it out to examine it, turn it and name its chambers and vessels; let go and it returns. It beats with the patient on the monitor.'; }
+    case 'SKILLS': { const k = useSkills.getState(); const S = stepsFor(k.mode); if (k.mode === 'chest') return 'Choose the practice pad or the heart operation.'; if (timeoutActive(st)) return 'Before the first incision the team does the WHO time-out. Listen to each team member, then confirm the item.'; return skillsDone(k) ? (k.mode === 'heart' ? 'Heart operation done. Finish to see your report, or go back to the practice pad.' : 'All steps done on the practice pad. Next: the heart operation, or Finish.') : `${k.mode === 'heart' ? 'Heart operation' : 'Practice pad'}, step ${k.step + 1} of ${S.length}: ${S[k.step].text}`; }
     default: return '';
   }
 }
 
+/** The WHO time-out is under way on this stage (the examination, or the heart operation). */
+function timeoutActive(st: Stage) {
+  const to = useSuite.getState().timeout;
+  return !!to && !to.done && (st === 'ANATOMY_EXAM' || (st === 'SKILLS' && useSkills.getState().mode === 'heart'));
+}
+
 /** The second choice on a stage: the instruments task (from the scenario choice, or after the examination). */
 function stageAlt(st: Stage): { label: string; run: () => void } | null {
+  if (timeoutActive(st)) return { label: 'Skip the time-out', run: () => useSuite.getState().skipTimeout() };
   if (st === 'TEAM_BRIEFING') return { label: 'Skip preparation', run: () => useSuite.getState().skipPrep() };
   if (st === 'SCENARIO_SELECT') return { label: 'Surgical instruments', run: () => { useSuite.getState().chooseScenario(SCENARIOS[0]); useSuite.getState().go('SKILLS'); } };
   if (st === 'ANATOMY_EXAM') return useAnatomy.getState().level > 0 && useAnatomy.getState().level < LEVELS.length - 1
@@ -124,6 +133,7 @@ function stageAlt(st: Stage): { label: string; run: () => void } | null {
 
 function stageAction(st: Stage): { label: string; run: () => void } | null {
   const s = useSuite.getState();
+  if (timeoutActive(st)) return { label: 'Confirm', run: () => useSuite.getState().confirmTimeout() };
   switch (st) {
     case 'ENTRY': return { label: 'Enter the theatre', run: () => { walkIn(); useSuite.getState().enter(); } };
     case 'TEAM_BRIEFING': return { label: 'Get ready', run: () => useSuite.getState().go('PREP_CAP_MASK') };
@@ -142,10 +152,18 @@ function useComplicationClock() {
   useEffect(() => { const id = setInterval(() => useSuite.getState().tickComplication(), 500); return () => clearInterval(id); }, []);
 }
 
+/** Assessment mode: the time since the task began (simulation clock). */
+function AssessmentClock() {
+  const s = useSuite();
+  const t0 = [...s.events].reverse().find((e) => e.type === 'stage' && (e.payload.to === 'ANATOMY_EXAM' || e.payload.to === 'SKILLS'))?.t ?? 0;
+  const d = Math.max(0, Math.floor(physio.t - t0));
+  return <p className="mt-2 text-[13px] font-semibold text-[#111]" aria-live="off">Assessment mode · {String(Math.floor(d / 60)).padStart(2, '0')}:{String(d % 60).padStart(2, '0')}</p>;
+}
+
 function useHints() {
   const stage = useSuite((s) => s.stage);
   useEffect(() => {
-    if (stage !== 'ANATOMY_EXAM') return;
+    if (stage !== 'ANATOMY_EXAM' || useSuite.getState().mode === 'assessment') return;
     let t0 = physio.t; let step = 0;
     const id = setInterval(() => {
       const s = useSuite.getState(); if (s.heldOnce || s.paused) return;
@@ -156,6 +174,35 @@ function useHints() {
     }, 1000);
     return () => clearInterval(id);
   }, [stage]);
+}
+
+/** Voice requests: ask the scrub nurse for an instrument, confirm time-out items, check the monitor (where the browser
+ *  offers speech recognition). */
+function VoiceButton() {
+  const [on, setOn] = useState(false); const [err, setErr] = useState<string | null>(null);
+  const stop = useRef<(() => void) | null>(null);
+  useEffect(() => () => stop.current?.(), []);
+  if (!recognitionAvailable()) return null;
+  const handle = (text: string) => {
+    const c = parseCommand(text); const st = useSuite.getState();
+    if (!c) { st.log({ type: 'voice', payload: { heard: text.slice(0, 80), action: 'not understood' } }); return; }
+    if (c.kind === 'tool') {
+      if (st.timeout && !st.timeout.done && useSkills.getState().mode !== 'pad') { st.log({ type: 'voice', payload: { heard: text.slice(0, 80), action: 'waits for the time-out' } }); return; }
+      voiceRequest.tool = c.tool; st.sayLine(`give.${c.tool}`);
+      st.log({ type: 'voice', payload: { heard: text.slice(0, 80), action: `asked for the ${INSTRUMENT_NAME[c.tool]}` } });
+    } else if (c.kind === 'confirm') { if (st.timeout && !st.timeout.done) { st.confirmTimeout(); st.log({ type: 'voice', payload: { heard: text.slice(0, 80), action: 'confirmed a time-out item' } }); } }
+    else { lookAtMonitor('voice'); st.log({ type: 'voice', payload: { heard: text.slice(0, 80), action: 'checked the monitor' } }); }
+  };
+  const toggle = () => {
+    if (on) { stop.current?.(); stop.current = null; setOn(false); return; }
+    setErr(null); stop.current = startListening(handle, (v, e) => { setOn(v); if (e) setErr(e === 'not-allowed' ? 'Microphone blocked' : 'Voice unavailable'); });
+  };
+  return (
+    <button className={`pointer-events-auto flex h-11 items-center gap-2 rounded-full border px-3 text-[13px] font-semibold ${on ? 'border-[#ce1126] bg-[#fff1f2] text-[#ce1126]' : 'border-[#e6e8eb] bg-white/95 text-[#111]'}`}
+      onClick={toggle} aria-pressed={on} title="Say an instrument's name to ask the scrub nurse for it; 'confirmed' in the time-out; 'monitor' to check the monitor">
+      {on ? <Mic size={16} aria-hidden /> : <MicOff size={16} aria-hidden />}<span className="max-md:sr-only">{err ?? (on ? 'Listening' : 'Voice')}</span>
+    </button>
+  );
 }
 
 function AudioControls() {
@@ -194,6 +241,7 @@ function Overlay({ onExit }: { onExit: () => void }) {
           ? <button className="pill pointer-events-auto !bg-white/95 border border-[#e6e8eb]" onClick={s.resume}><Play size={16} aria-hidden /> Resume</button>
           : <button className="pill pointer-events-auto !bg-white/95 border border-[#e6e8eb]" onClick={s.pause}><Pause size={16} aria-hidden /> Pause</button>)}
         {canStop && <button className="pill pointer-events-auto !bg-white/95 border border-[#e6e8eb]" onClick={s.abort}><Square size={14} aria-hidden /> Stop</button>}
+        <VoiceButton />
         <AudioControls />
         <button className="pointer-events-auto flex h-11 items-center gap-2 rounded-full bg-[#111] px-4 text-[13px] font-semibold text-white disabled:opacity-60" onClick={vr.enter} disabled={vr.state === 'checking' || vr.state === 'unsupported'} title={vr.reason}>
           <Glasses size={18} aria-hidden /><span className="max-md:sr-only">{vr.state === 'presenting' ? 'Exit VR' : 'Enter VR'}</span>
@@ -206,13 +254,30 @@ function Overlay({ onExit }: { onExit: () => void }) {
           <h1 className="mt-1 text-[20px] font-semibold tracking-[-0.01em] text-[#111]">{STAGE_NAME[s.stage] ?? s.stage}</h1>
           <p className="mt-1.5 text-[14px] leading-relaxed text-[#3d4148]">{stageText(s.stage)}</p>
           {s.stage === 'SCENARIO_SELECT' && (
+            <div className="mt-3 flex gap-1" role="radiogroup" aria-label="Mode">
+              {(['guided', 'assessment'] as const).map((m) => (
+                <button key={m} role="radio" aria-checked={s.mode === m} onClick={() => s.setMode(m)}
+                  className={`rounded-full px-3 py-1 text-[12px] font-semibold ${s.mode === m ? 'bg-[#111] text-white' : 'border border-[#e6e8eb] bg-white text-[#3d4148]'}`}>
+                  {m === 'guided' ? 'Guided (hints)' : 'Assessment (timed, no hints)'}
+                </button>
+              ))}
+            </div>
+          )}
+          {(s.stage === 'ANATOMY_EXAM' || s.stage === 'SKILLS') && s.mode === 'assessment' && <AssessmentClock />}
+          {timeoutActive(s.stage) && s.timeout && (
+            <div className="mt-3 rounded-[16px] border border-[#e6e8eb] bg-[#f7f8f9] p-3 text-[13px]" aria-label="Time out">
+              <p className="font-semibold">WHO Surgical Safety Checklist: time out</p>
+              <ol className="mt-1 space-y-0.5">{TIMEOUT_ITEMS.map((it, i) => <li key={it.line} className={i < s.timeout!.item ? 'text-[#1f7a45]' : i === s.timeout!.item ? 'font-semibold text-[#111]' : 'text-[#6b7079]'}>{i < s.timeout!.item ? '✓' : i === s.timeout!.item ? '▸' : '○'} {it.item}</li>)}</ol>
+            </div>
+          )}
+          {s.stage === 'SCENARIO_SELECT' && (
             <div className="mt-3 rounded-[16px] border border-[#e6e8eb] bg-[#f7f8f9] p-3 text-[13px]">
               <p className="font-semibold">{sc.title}</p><p className="mt-1 text-[#5d626b]">{sc.summary}</p>
               <p className="mt-1 text-[#5d626b]">Patient: {sc.patient.label}, {sc.patient.age} {sc.patient.sex}. {sc.patient.note}</p>
               <p className="mt-1 text-[12px] text-[#6b7079]">Medical review: {sc.medicalReviewStatus}. Model source: {sc.sources.map((x) => x.publisher).join('; ')}.</p>
             </div>
           )}
-          {exam && (
+          {exam && !timeoutActive(s.stage) && (
             <>
               <ol className="mt-2 flex flex-wrap gap-1 text-[11px]" aria-label="Layers">{LEVELS.map((n, i) => <li key={n} className={`rounded-full px-2 py-0.5 ${i === useAnatomy.getState().level ? 'bg-[#111] text-white' : i < useAnatomy.getState().level ? 'bg-[#e6e8eb] text-[#5d626b] line-through' : 'bg-[#f2f3f5] text-[#5d626b]'}`}>{n}</li>)}</ol>
               <ul className="mt-2 space-y-0.5 text-[13px] text-[#5d626b]">
@@ -221,7 +286,7 @@ function Overlay({ onExit }: { onExit: () => void }) {
                 <li><b className="text-[#111]">Click</b> a part to name it. Keys: <kbd>Q</kbd>/<kbd>E</kbd>, <kbd>R</kbd>/<kbd>F</kbd> turn · <kbd>N</kbd> next structure · <kbd>M</kbd> check the monitor.</li>
               </ul>
               <p className="mt-2 text-[13px]" aria-live="polite">Picked up {held}× · {named} structure{named === 1 ? '' : 's'} named</p>
-              {k.hint && <p className="mt-1 text-[13px] text-[#b3261e]" role="alert">{k.hint}</p>}
+              {k.hint && s.mode !== 'assessment' && <p className="mt-1 text-[13px] text-[#b3261e]" role="alert">{k.hint}</p>}
             </>
           )}
           {['PREP_CAP_MASK', 'SCRUB', 'GOWN_GLOVE'].includes(s.stage) && (
@@ -236,7 +301,7 @@ function Overlay({ onExit }: { onExit: () => void }) {
                 {stepsFor(k.mode).map((st, i) => <li key={st.text} title={st.text} className={`h-1.5 rounded-full ${i < k.step ? 'bg-[#111]' : i === k.step ? 'bg-[#ce1126]' : 'bg-[#e6e8eb]'}`} />)}
               </ol>
               <p className="mt-2 text-[13px]" aria-live="polite">{k.mode === 'pad' ? `Incision ${Math.round(k.cut / 20 * 100)}% · ` : lvl < LEVELS.length - 1 ? `Chest: ${LEVELS[lvl].toLowerCase()}${k.cut > 0 && k.cut < 20 ? `, cut ${Math.round(k.cut / 20 * 100)}%` : ''} · ` : 'Chest open · '}stitches {k.stitches} of 3{k.held ? ` · holding the ${INSTRUMENT_NAME[k.held]}` : ''}</p>
-              {k.hint && <p className="mt-1 text-[13px] text-[#b3261e]" role="alert">{k.hint}</p>}
+              {k.hint && s.mode !== 'assessment' && <p className="mt-1 text-[13px] text-[#b3261e]" role="alert">{k.hint}</p>}
             </>
           )}
           {s.lastBlocked && <p className="mt-2 text-[13px] text-[#b3261e]" role="alert">{s.lastBlocked}</p>}
@@ -271,8 +336,9 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
   // the chest is opened with the instruments in the examination and at the start of the heart operation
   const level = stage === 'ANATOMY_EXAM' || (stage === 'SKILLS' && skillMode === 'heart') ? examLevel : 0;
   useEffect(() => {
-    if (stage === 'ANATOMY_EXAM') { useSkills.getState().reset('chest'); useAnatomy.getState().set(0); }
+    if (stage === 'ANATOMY_EXAM') { useSkills.getState().reset('chest'); useAnatomy.getState().set(0); useSuite.getState().startTimeout(); }
     else if (stage === 'SKILLS' && useSkills.getState().mode === 'chest') useSkills.getState().reset('pad');
+    if (stage === 'ANATOMY_EXAM' || stage === 'SKILLS') useSuite.getState().log({ type: 'mode', payload: { mode: useSuite.getState().mode } });
   }, [stage]);
   const sessionId = useSuite((s) => s.sessionId);
   const kind = useSuite((s) => s.scenario?.kind ?? 'exam');

@@ -19,9 +19,10 @@ import { useAnatomy, CHEST_VIEW } from '../anatomy/AnatomyLayers';
 import { HEART_BODY } from '../anatomy/Patient';
 import { MIDLINE_SKIN } from '../environment/drapeHeight.js';
 import { teamCue } from '../characters/teamCue';
+import { buzz } from '../audio/sfx';
 
-export type InstrumentId = 'scalpel' | 'forceps' | 'retractor' | 'needleHolder' | 'ring' | 'scissors';
-export const INSTRUMENT_NAME: Record<InstrumentId, string> = { scalpel: 'scalpel', forceps: 'forceps', retractor: 'retractor', needleHolder: 'needle holder', ring: 'annuloplasty ring', scissors: 'scissors' };
+export type InstrumentId = 'scalpel' | 'forceps' | 'retractor' | 'needleHolder' | 'ring' | 'scissors' | 'diathermy';
+export const INSTRUMENT_NAME: Record<InstrumentId, string> = { scalpel: 'scalpel', forceps: 'forceps', retractor: 'retractor', needleHolder: 'needle holder', ring: 'annuloplasty ring', scissors: 'scissors', diathermy: 'diathermy pen' };
 
 type ChestCut = 'skin' | 'deep' | 'peri';
 interface Step {
@@ -32,47 +33,48 @@ interface Step {
 }
 export type SkillMode = 'pad' | 'heart' | 'chest';
 export const STEPS: Step[] = [
-  { tool: 'scalpel', act: 'pick', text: 'Pick up the scalpel (glowing ring on the tray).' },
+  { tool: 'scalpel', act: 'pick', text: 'Take the scalpel: the scrub nurse holds it out for you (handle first).' },
   { tool: 'scalpel', act: 'incise', text: 'Draw the scalpel tip along the dotted line on the pad.' },
-  { tool: 'forceps', act: 'pick', text: 'Put the scalpel back. Pick up the forceps.' },
+  { tool: 'forceps', act: 'pick', text: 'Put the scalpel down. Take the forceps from the scrub nurse.' },
   { tool: 'forceps', act: 'hold', text: 'Touch the edge of the incision with the forceps tips.' },
-  { tool: 'needleHolder', act: 'pick', text: 'Pick up the needle holder.' },
+  { tool: 'needleHolder', act: 'pick', text: 'Take the needle holder from the scrub nurse.' },
   { tool: 'needleHolder', act: 'stitch', n: 0, text: 'Touch the blue marks to place three stitches (1 of 3).' },
   { tool: 'needleHolder', act: 'stitch', n: 1, text: 'Place the next stitch at a blue mark (2 of 3).' },
   { tool: 'needleHolder', act: 'stitch', n: 2, text: 'Place the last stitch (3 of 3).' },
-  { tool: 'scissors', act: 'pick', text: 'Pick up the scissors.' },
+  { tool: 'scissors', act: 'pick', text: 'Take the scissors from the scrub nurse.' },
   { tool: 'scissors', act: 'cut', text: 'Touch the stitches with the scissors tips to cut the ends.' },
 ];
 /** Opening the chest layer by layer with the instruments on the tray (the examination, and the start of the heart
  *  operation). Simplified for training and NOT medically reviewed: there is no electric cautery pen and no sternal saw in
  *  this simulator, and the steps say so where an instrument stands in for one. */
 export const CHEST_STEPS: Step[] = [
-  { tool: 'scalpel', act: 'pick', layer: 0, short: 'pick the scalpel', text: 'Pick up the scalpel (glowing ring on the tray).' },
+  { tool: 'scalpel', act: 'pick', layer: 0, short: 'pick the scalpel', text: 'Take the scalpel: the scrub nurse holds it out for you (handle first).' },
   { tool: 'scalpel', act: 'lcut', cut: 'skin', layer: 0, opens: true, short: 'cut the skin', text: 'Cut the skin: draw the scalpel tip along the dotted line over the breastbone, from top to bottom.' },
-  { tool: 'scalpel', act: 'lcut', cut: 'deep', layer: 1, opens: true, short: 'cut down to the breastbone', text: 'Go along the same line again, deeper, through the tissue down to the breastbone. (Surgeons usually use an electric cautery pen here; in this simulator the scalpel stands in for it.)' },
-  { tool: 'retractor', act: 'pick', layer: 2, short: 'pick the retractor', text: 'Put the scalpel back and pick up the retractor.' },
+  { tool: 'diathermy', act: 'pick', layer: 1, short: 'pick the diathermy pen', text: 'Put the scalpel down. Take the diathermy pen (electric cutting pen) from the scrub nurse.' },
+  { tool: 'diathermy', act: 'lcut', cut: 'deep', layer: 1, opens: true, short: 'cut down to the breastbone', text: 'With the diathermy pen, go along the same line again, deeper, through the tissue down to the breastbone.' },
+  { tool: 'retractor', act: 'pick', layer: 2, short: 'pick the retractor', text: 'Put the diathermy pen down and take the retractor from the scrub nurse.' },
   { tool: 'retractor', act: 'spread', layer: 2, opens: true, short: 'spread the breastbone', text: 'Place the retractor on the breastbone at the glowing mark to spread the chest open. (In real surgery the breastbone is first divided with a sternal saw; this simulator has no saw, so this step stands for dividing and spreading it.)' },
-  { tool: 'forceps', act: 'pick', layer: 3, short: 'pick the forceps', text: 'Put the retractor back and pick up the forceps.' },
+  { tool: 'forceps', act: 'pick', layer: 3, short: 'pick the forceps', text: 'Put the retractor down and take the forceps from the scrub nurse.' },
   { tool: 'forceps', act: 'phold', layer: 3, short: 'lift the pericardium', text: 'Lift the pericardium (the sac around the heart) with the forceps: touch the yellow mark.' },
-  { tool: 'scissors', act: 'pick', layer: 3, short: 'pick the scissors', text: 'Pick up the scissors.' },
+  { tool: 'scissors', act: 'pick', layer: 3, short: 'pick the scissors', text: 'Take the scissors from the scrub nurse.' },
   { tool: 'scissors', act: 'lcut', cut: 'peri', layer: 3, opens: true, short: 'open the pericardium', text: 'Open the pericardium: draw the scissors along its dotted line.' },
 ];
 /** Heart operation: a guided mitral valve repair practice in the patient, following the app's mitral valve repair
  *  procedure data (src/procedures/defs.ts → mvRepair), simplified and NOT medically reviewed. */
 export const HEART_STEPS: Step[] = [
   ...CHEST_STEPS,
-  { tool: 'retractor', act: 'pick', short: 'pick the retractor', text: 'The heart is exposed. Pick up the retractor again.' },
+  { tool: 'retractor', act: 'pick', short: 'pick the retractor', text: 'The heart is exposed. Take the retractor from the scrub nurse again.' },
   { tool: 'retractor', act: 'open', short: 'open the left atrium', text: 'Touch the heart with the retractor to hold the left atrium open (in this simulation the atrium is cut open for you).' },
   { tool: 'retractor', act: 'identify', target: 'Mitral valve', short: 'identify the mitral valve', text: 'Identify the mitral valve: click (or point at and pull the trigger on) it inside the opened heart.' },
-  { tool: 'forceps', act: 'pick', short: 'pick the forceps', text: 'Put the retractor back and pick up the forceps.' },
+  { tool: 'forceps', act: 'pick', short: 'pick the forceps', text: 'Put the retractor down and take the forceps from the scrub nurse.' },
   { tool: 'forceps', act: 'hhold', short: 'lift the back flap', text: 'Lift the back flap of the mitral valve with the forceps: touch the yellow mark to find the floppy part.' },
-  { tool: 'needleHolder', act: 'pick', short: 'pick the needle holder', text: 'Pick up the needle holder.' },
+  { tool: 'needleHolder', act: 'pick', short: 'pick the needle holder', text: 'Take the needle holder from the scrub nurse.' },
   { tool: 'needleHolder', act: 'hstitch', n: 0, short: 'stitch 1', text: 'Pass the needle around the valve ring: touch a blue entry mark, then its white exit mark (stitch 1 of 3).' },
   { tool: 'needleHolder', act: 'hstitch', n: 1, short: 'stitch 2', text: 'Next stitch: blue entry mark, then its white exit mark (2 of 3).' },
   { tool: 'needleHolder', act: 'hstitch', n: 2, short: 'stitch 3', text: 'Last stitch: blue entry mark, then its white exit mark (3 of 3).' },
-  { tool: 'ring', act: 'pick', short: 'pick the ring', text: 'Pick up the annuloplasty ring.' },
+  { tool: 'ring', act: 'pick', short: 'pick the ring', text: 'Take the annuloplasty ring from the scrub nurse.' },
   { tool: 'ring', act: 'place', short: 'seat the ring', text: 'Pass the stitches through the ring: bring it down onto the mitral valve to seat it.' },
-  { tool: 'scissors', act: 'pick', short: 'pick the scissors', text: 'Pick up the scissors.' },
+  { tool: 'scissors', act: 'pick', short: 'pick the scissors', text: 'Take the scissors from the scrub nurse.' },
   { tool: 'scissors', act: 'hcut', short: 'cut the ends', text: 'Touch a stitch with the scissors to cut the ends.' },
   { tool: 'scissors', act: 'press', label: 'Test the valve', short: 'test the valve', text: 'Fill the left ventricle with saline and watch the valve close: press "Test the valve".' },
 ];
@@ -107,6 +109,11 @@ export const useSkills = create<SkillsState>((set) => ({
   reset: (mode = 'pad') => { set({ mode, step: 0, cut: 0, stitches: 0, hint: null, held: null }); examHeart.open = 0; },
 }));
 export const skillsDone = (s: { step: number; mode: SkillMode }) => s.step >= stepsFor(s.mode).length;
+/** An instrument the learner asked the scrub nurse for by voice (she hands it over until it is taken). */
+export const voiceRequest = { tool: null as InstrumentId | null };
+/** The WHO time-out is under way (the first incision waits for it). */
+const timeoutPending = () => { const t = useSuite.getState().timeout; return !!t && !t.done; };
+const assessment = () => useSuite.getState().mode === 'assessment';
 /** The first chest step for an anatomy level (all chest steps done once the heart is exposed). */
 export const chestStepFor = (level: number) => (level >= 4 ? CHEST_STEPS.length : Math.max(0, CHEST_STEPS.findIndex((x) => x.layer === level)));
 /** A step done with a button rather than an instrument (the saline test). */
@@ -127,8 +134,9 @@ const STITCH_X = [-0.045, 0, 0.045].map((d) => PAD.x + d);
 const SLOT: Record<InstrumentId, [number, number, number]> = {
   scalpel: [TRAY.x - 0.24, TRAY.y + 0.01, TRAY.z], forceps: [TRAY.x - 0.19, TRAY.y + 0.01, TRAY.z], retractor: [TRAY.x - 0.14, TRAY.y + 0.01, TRAY.z],
   needleHolder: [TRAY.x + 0.14, TRAY.y + 0.01, TRAY.z], ring: [TRAY.x + 0.19, TRAY.y + 0.01, TRAY.z], scissors: [TRAY.x + 0.24, TRAY.y + 0.01, TRAY.z],
+  diathermy: [TRAY.x + 0.0, TRAY.y + 0.014, TRAY.z + 0.165],   // across the front of the tray, its cable to the generator
 };
-const ORDER: InstrumentId[] = ['scalpel', 'forceps', 'retractor', 'needleHolder', 'ring', 'scissors'];
+const ORDER: InstrumentId[] = ['scalpel', 'forceps', 'retractor', 'needleHolder', 'ring', 'scissors', 'diathermy'];
 /** Shared with ExamHeart: the heart's root group (heart-local metres) and how far it is opened (0..1). */
 export const examHeart = { root: null as THREE.Group | null, open: 0, opening: false, identify: null as ((name: string, hand: Hand) => void) | null, geo: null as THREE.BufferGeometry | null, centers: null as THREE.Vector3[] | null, marks: [false, false, false], ring: false };
 // mitral valve (heart_data label, × 0.125 m per unit) and three stitch marks around it, in heart-local metres
@@ -144,6 +152,9 @@ const DEMO_DIR = new THREE.Vector3(0.25, -0.9, -0.35).normalize();
 const ghostMat = new THREE.MeshBasicMaterial({ color: '#7fd4ff', transparent: true, opacity: 0.45, depthWrite: false });
 // laid flat with the tips pointing away from the learner (-z)
 const REST_Q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI / 2, 0));
+// the diathermy pen lies across the front of the tray, tip to the left
+const REST_DIA = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, Math.PI, 0));
+const restQ = (id: InstrumentId) => (id === 'diathermy' ? REST_DIA : REST_Q);
 
 function scalpel() {
   const g = new THREE.Group();
@@ -153,6 +164,20 @@ function scalpel() {
   const grip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.0055, 0.009), new THREE.MeshStandardMaterial({ color: 0x8e949c, metalness: 0.8, roughness: 0.5 })); grip.position.x = -0.03; g.add(grip);
   const sh = new THREE.Shape(); sh.moveTo(0, -0.004); sh.lineTo(0.03, -0.003); sh.quadraticCurveTo(0.042, 0.0, 0.034, 0.006); sh.lineTo(0, 0.005); sh.closePath();
   const b = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.0006, bevelEnabled: false }), blade); b.rotation.x = Math.PI / 2; b.position.set(0.035, 0, 0); g.add(b);
+  return g;
+}
+
+/** Diathermy (electrosurgical) pen: white pencil body, yellow CUT and blue COAG buttons, steel blade electrode at +x. */
+function diathermyPen() {
+  const g = new THREE.Group();
+  const body = new THREE.MeshStandardMaterial({ color: 0xf1f3f5, roughness: 0.45 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: 0.95, roughness: 0.25 });
+  const pen = new THREE.Mesh(new THREE.CylinderGeometry(0.0058, 0.0066, 0.13, 16).rotateZ(-Math.PI / 2), body); pen.position.x = -0.03; g.add(pen);
+  const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0058, 0.02, 14).rotateZ(-Math.PI / 2), body); nose.position.x = 0.045; g.add(nose);
+  const tipM = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.0008, 0.0024), steel); tipM.position.x = 0.068; g.add(tipM);
+  const cut = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.003, 0.005), new THREE.MeshStandardMaterial({ color: 0xf2c230, roughness: 0.4 })); cut.position.set(0.008, 0.0062, 0); g.add(cut);
+  const coag = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.003, 0.005), new THREE.MeshStandardMaterial({ color: 0x2f6fd6, roughness: 0.4 })); coag.position.set(-0.008, 0.0062, 0); g.add(coag);
+  const strain = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.0045, 0.02, 10).rotateZ(Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x8a9098, roughness: 0.6 })); strain.position.x = -0.104; g.add(strain);
   return g;
 }
 
@@ -174,7 +199,7 @@ function mergeByMaterial(src: THREE.Group): THREE.Group {
 }
 
 function buildInstrument(id: InstrumentId) {
-  const g = mergeByMaterial(id === 'scalpel' ? scalpel() : makeToolModel(id).group);
+  const g = mergeByMaterial(id === 'scalpel' ? scalpel() : id === 'diathermy' ? diathermyPen() : makeToolModel(id).group);
   g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.userData.instrument = id; } });
   const box = new THREE.Box3().setFromObject(g);
   const tip = new THREE.Vector3(box.max.x, (box.min.y + box.max.y) / 2, (box.min.z + box.max.z) / 2);
@@ -182,7 +207,7 @@ function buildInstrument(id: InstrumentId) {
   const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
   const hit = new THREE.Mesh(new THREE.BoxGeometry(size.x + 0.012, Math.max(size.y, 0.012) + 0.006, Math.max(size.z, 0.014) + 0.012), new THREE.MeshBasicMaterial({ visible: false }));
   hit.position.copy(c); hit.name = `instrument-${id}`; g.add(hit);
-  g.position.set(...SLOT[id]); g.quaternion.copy(REST_Q); g.name = `tool-${id}`;
+  g.position.set(...SLOT[id]); g.quaternion.copy(restQ(id)); g.name = `tool-${id}`;
   // where the scrub nurse holds it when she hands it over: near the working end, so the handle faces the learner
   const hold = new THREE.Vector3(box.max.x - size.x * 0.3, c.y, c.z);
   return { group: g, tip, hold };
@@ -226,6 +251,14 @@ export function Instruments({ active }: { active: boolean }) {
   const chestSegs = useRef<THREE.InstancedMesh>(null);
   const chestDots = useRef<THREE.InstancedMesh>(null);
   const chestMark = useRef<THREE.Mesh>(null);
+  // the diathermy pen: when it last touched the cut line (it buzzes and smokes while it cuts), its cable, the
+  // generator's display and the smoke puffs
+  const dia = useRef({ last: -1, on: false, smokeAt: 0, cablePos: new THREE.Vector3(1e9, 0, 0) });
+  const cable = useRef<THREE.Mesh>(null);
+  const esu = useMemo(() => { const c = document.createElement('canvas'); c.width = 256; c.height = 80; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return { c, t }; }, []);
+  const smoke = useRef<THREE.Group>(null);
+  const smokeTex = useMemo(() => { const c = document.createElement('canvas'); c.width = c.height = 64; const g = c.getContext('2d')!; const gr = g.createRadialGradient(32, 32, 2, 32, 32, 30); gr.addColorStop(0, 'rgba(235,235,235,0.9)'); gr.addColorStop(1, 'rgba(235,235,235,0)'); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); const t = new THREE.CanvasTexture(c); return t; }, []);
+  useEffect(() => () => { esu.t.dispose(); smokeTex.dispose(); buzz(false); }, [esu, smokeTex]);
   const clearVisuals = () => {
     cutSegs.current.fill(false); placed.current.clear(); hplaced.current.clear();
     for (let k = 0; k < SEGS; k++) setSeg(k, false); sutures.current.forEach((g) => { g.visible = false; g.userData.cut = false; });
@@ -245,7 +278,7 @@ export function Instruments({ active }: { active: boolean }) {
   const mode = useSkills((k) => k.mode);
   const chestPhase = useAnatomy((a) => a.level < 4) && mode === 'heart';
   // oxlint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { clearVisuals(); if (mode !== 'pad') useAnatomy.getState().set(0); if (mode === 'heart' && active) useSuite.getState().sayLine('heart.intro'); }, [mode]); // oxlint-disable-line react/exhaustive-effect-dependencies
+  useEffect(() => { clearVisuals(); if (mode !== 'pad') useAnatomy.getState().set(0); if (mode === 'heart' && active) { useSuite.getState().sayLine('heart.intro'); useSuite.getState().startTimeout(); } }, [mode]); // oxlint-disable-line react/exhaustive-effect-dependencies
   // the anatomy level and the chest steps stay in step: a layer opened or closed another way (the examination's buttons)
   // moves the task to that layer's first step
   useEffect(() => useAnatomy.subscribe((a, b) => {
@@ -317,7 +350,7 @@ export function Instruments({ active }: { active: boolean }) {
     if (n === 2) startDemo();
   };
   const startDemo = () => {
-    const k = useSkills.getState(); const st = stepsFor(k.mode)[k.step]; const r = examHeart.root; if (!st) return;
+    const k = useSkills.getState(); const st = stepsFor(k.mode)[k.step]; const r = examHeart.root; if (!st || assessment()) return;
     log({ type: 'skills.demo', payload: { step: st.short ?? st.act } });
     useSuite.getState().sayLine('heart.demo');
     const W = (v: THREE.Vector3) => (heartFx.current ? v.clone().applyMatrix4(heartFx.current.matrix) : v.clone());
@@ -343,6 +376,11 @@ export function Instruments({ active }: { active: boolean }) {
 
   const pick = (id: InstrumentId, hand: Hand) => {
     const st = current();
+    if (st && st.act === 'pick' && useSkills.getState().mode !== 'pad' && timeoutPending()) {
+      log({ type: 'skills.pick', payload: { tool: INSTRUMENT_NAME[id], hand, correct: false } });
+      useSkills.getState().set({ held: id, hint: 'Finish the time-out with the team first.' }); return;
+    }
+    if (voiceRequest.tool === id) voiceRequest.tool = null;
     const correct = !st || st.tool === id;
     log({ type: 'skills.pick', payload: { tool: INSTRUMENT_NAME[id], hand, correct } });
     useSkills.getState().set({ held: id, hint: correct || !st ? null : `This step needs the ${INSTRUMENT_NAME[st.tool]}.` });
@@ -504,17 +542,18 @@ export function Instruments({ active }: { active: boolean }) {
       return;
     }
     c.offStroke = false;
+    if (h.id === 'diathermy') dia.current.last = t;
     const segOf = (x: number) => Math.round(((x - L.x0) / (L.x1 - L.x0)) * (SEGS - 1));
     const k1 = segOf(xIn), k0 = prevTip.current ? segOf(THREE.MathUtils.clamp(prevTip.current.x, Math.min(L.x0, L.x1), Math.max(L.x0, L.x1))) : k1;
     prevTip.current = tipW.clone();
     let changed = false;
     for (let i = Math.max(0, Math.min(k0, k1)); i <= Math.min(SEGS - 1, Math.max(k0, k1)); i++) if (!c.segs[i]) { c.segs[i] = true; changed = true; }
     if (!changed) return;
-    pulse(hand, 0.2, 12);
+    pulse(hand, h.id === 'diathermy' ? 0.4 : 0.2, h.id === 'diathermy' ? 30 : 12);
     const n = c.segs.filter(Boolean).length; k.set({ cut: n, hint: null }); layoutChest(true);
     if (n >= Math.ceil(SEGS * 0.85)) {
       k.set({ cut: SEGS });
-      chestDone(st, st.cut === 'skin' ? 'cut through the skin along the breastbone (scalpel)' : st.cut === 'deep' ? 'cut down to the breastbone (scalpel, standing in for the cautery pen)' : 'opened the pericardium (scissors)', h.hand);
+      chestDone(st, st.cut === 'skin' ? 'cut through the skin along the breastbone (scalpel)' : st.cut === 'deep' ? 'cut down to the breastbone (diathermy pen)' : 'opened the pericardium (scissors)', h.hand);
     }
   };
   /** Place the chest visuals for the current step: the marker dots and the cut so far along its line, or the mark. */
@@ -565,7 +604,8 @@ export function Instruments({ active }: { active: boolean }) {
     const st = current();
     // the team: the instrument this step needs (the scrub nurse hands it over), and where the learner works (the
     // surgeon's hands assist there)
-    const pres = active && st && st.act === 'pick' && held.current?.id !== st.tool ? st.tool : null;
+    const req = voiceRequest.tool && held.current?.id !== voiceRequest.tool ? voiceRequest.tool : null;
+    const pres = !active || (useSkills.getState().mode !== 'pad' && timeoutPending()) ? null : req ?? (st && st.act === 'pick' && held.current?.id !== st.tool ? st.tool : null);
     if (!pres) teamCue.present = null;
     else if (teamCue.present?.tool !== pres) teamCue.present = { tool: pres, slot: new THREE.Vector3(...SLOT[pres]) };
     teamCue.work = active ? workPoint(st) : null;
@@ -581,16 +621,44 @@ export function Instruments({ active }: { active: boolean }) {
         g.position.lerp(p, k); g.quaternion.slerp(q, k);
         continue;
       }
-      g.position.lerp(new THREE.Vector3(...SLOT[id]), k); g.quaternion.slerp(REST_Q, k);
+      g.position.lerp(new THREE.Vector3(...SLOT[id]), k); g.quaternion.slerp(restQ(id), k);
     }
     // a glowing ring under the instrument the step needs
     if (ring.current) {
-      ring.current.visible = active && !!st && st.act === 'pick';
+      ring.current.visible = active && !!st && st.act === 'pick' && !teamCue.nurseHolding && !assessment();   // the tray slot glows until the nurse has it
       if (st) ring.current.position.set(SLOT[st.tool][0], TRAY.y + 0.002, SLOT[st.tool][2]);
       (ring.current.material as THREE.MeshBasicMaterial).opacity = 0.45 + 0.35 * Math.sin(t * 5);
     }
     sutures.current.forEach((g) => { if (g.visible) (g.children[1] as THREE.Mesh).visible = !g.userData.cut; });
     layoutChest();
+    // diathermy: buzz, smoke and the generator's display while the pen touches the line; its cable follows it
+    const D = dia.current, nowS = performance.now() / 1000, on = active && held.current?.id === 'diathermy' && nowS - D.last < 0.2;
+    if (on !== D.on) {
+      D.on = on; buzz(on);
+      const g = esu.c.getContext('2d')!; g.fillStyle = '#0c1014'; g.fillRect(0, 0, 256, 80);
+      g.font = '700 34px Inter Variable, system-ui, sans-serif'; g.textBaseline = 'middle';
+      g.fillStyle = on ? '#ffd23f' : '#5d6670'; g.fillText('CUT', 14, 40); g.fillStyle = '#3d6fb0'; g.fillText('COAG', 120, 40);
+      if (on) { g.fillStyle = '#ffd23f'; g.fillRect(14, 62, 80, 6); }
+      esu.t.needsUpdate = true;
+    }
+    if (on && nowS - D.smokeAt > 0.09 && smoke.current) {
+      D.smokeAt = nowS; const sp = smoke.current.children.find((x) => !x.visible) as THREE.Sprite | undefined;
+      if (sp) { tools.diathermy.group.localToWorld(sp.position.copy(tools.diathermy.tip)); sp.userData.t0 = nowS; sp.visible = true; }
+    }
+    smoke.current?.children.forEach((x) => {
+      if (!x.visible) return; const a = (nowS - (x.userData.t0 as number)) / 1.3;
+      if (a >= 1) { x.visible = false; return; }
+      x.position.y += dt * 0.05; x.position.x += dt * 0.01; x.scale.setScalar(0.012 + a * 0.05);
+      ((x as THREE.Sprite).material as THREE.SpriteMaterial).opacity = 0.55 * (1 - a);
+    });
+    if (cable.current) {
+      const pg = tools.diathermy.group; const end = pg.localToWorld(new THREE.Vector3(-0.112, 0, 0));
+      if (end.distanceTo(D.cablePos) > 0.003) {
+        D.cablePos.copy(end); const anchor = new THREE.Vector3(0.27, 0.972, -0.045);
+        const mid = end.clone().lerp(anchor, 0.5); mid.y = Math.min(end.y, anchor.y) - 0.08 - end.distanceTo(anchor) * 0.12;
+        cable.current.geometry.dispose(); cable.current.geometry = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([end, end.clone().lerp(mid, 0.5), mid, anchor]), 28, 0.0022, 5);
+      }
+    }
     if (chestMark.current?.visible) chestMark.current.scale.setScalar(1 + 0.25 * Math.sin(t * 6));
     const heartMode = useSkills.getState().mode === 'heart';
     const root = examHeart.root;
@@ -669,6 +737,10 @@ export function Instruments({ active }: { active: boolean }) {
         <mesh ref={hring} visible={false} position={MITRAL.toArray()}><torusGeometry args={[0.012, 0.0014, 8, 40]} /><meshStandardMaterial color="#f2f2ee" roughness={0.5} /></mesh>
       </group>
       <group ref={ghost} name="demo-ghost" />
+      {/* the diathermy pen's cable (to its clip on the tray, then to the generator), the generator's display, smoke */}
+      <mesh ref={cable} raycast={() => null}><meshStandardMaterial color="#8a9098" roughness={0.6} /></mesh>
+      <mesh position={[1.99, 1.01, -0.146]} raycast={() => null}><planeGeometry args={[0.2, 0.0625]} /><meshBasicMaterial map={esu.t} toneMapped={false} /></mesh>
+      <group ref={smoke}>{Array.from({ length: 14 }, (_, i) => <sprite key={i} visible={false} raycast={() => null}><spriteMaterial map={smokeTex} transparent depthWrite={false} opacity={0} /></sprite>)}</group>
       {/* chest opening: skin-marker dots along the line to cut, the cut so far, and the mark for the retractor or forceps */}
       <instancedMesh ref={chestDots} args={[undefined, undefined, 15]} visible={false} frustumCulled={false} raycast={() => null}><sphereGeometry args={[0.0024, 8, 6]} /><meshBasicMaterial color="#5b2a86" /></instancedMesh>
       <instancedMesh ref={chestSegs} args={[undefined, undefined, SEGS]} visible={false} frustumCulled={false} raycast={() => null}><boxGeometry args={[1, 0.003, 0.0045]} /><meshStandardMaterial color="#6e1d1d" roughness={0.5} /></instancedMesh>

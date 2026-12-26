@@ -44,6 +44,7 @@ async def main():
         check('vr_look_updated', fp == [True, True, True], str(fp))
         await pg.screenshot(path='/tmp/skills/prep_done.png')
         await pg.get_by_role('button', name='Start the examination').click(); await pg.wait_for_timeout(1500)
+        await pg.get_by_role('button', name='Skip the time-out').click(); await pg.wait_for_timeout(600)
         for _ in range(4): await pg.get_by_role('button', name='Open the next layer').click(); await pg.wait_for_timeout(800)
         await pg.get_by_role('button', name='Finish the examination').click()
         await wait_js(pg, "window.__suite.useSuite.getState().stage === 'REPORT'")
