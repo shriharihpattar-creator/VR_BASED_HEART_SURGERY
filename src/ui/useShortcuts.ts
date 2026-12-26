@@ -4,7 +4,7 @@ import { bus } from '../app/bus';
 import { session } from '../procedures/session';
 
 /** Procedure keys: arrows move or turn the device, Space holds, Enter presses, 1-4 answer a question. */
-function procKey(e: KeyboardEvent, down: boolean): boolean {
+export function procKey(e: KeyboardEvent, down: boolean): boolean {
   const s = useApp.getState(); const p = s.proc;
   if (!p || p.done || !session.run || s.sheet) return false;
   const k = e.key;
@@ -57,15 +57,13 @@ export function useShortcuts(enabled = true) {
       }
       const speeds = [0.25, 1, 2] as const; const si = speeds.indexOf(s.speed);
       const map: Record<string, () => void> = {
-        x: () => s.toggleView('xray'), c: () => s.toggleView('slice'), v: () => s.toggleView('cut'), u: () => s.toggleView('explode'), e: () => s.toggleView('elec'), b: () => s.toggleView('flow'), l: () => s.toggleView('labels'),
-        '1': () => bus.emit({ type: 'inside', id: 'RA' }), '2': () => bus.emit({ type: 'inside', id: 'RV' }),
-        '3': () => bus.emit({ type: 'inside', id: 'LA' }), '4': () => bus.emit({ type: 'inside', id: 'LV' }),
-        t: () => { if (s.tour) bus.emit({ type: 'outside' }); else { useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); } },
+        // X-ray, slice, cutaway, exploded, going inside and the operations moved to the Surgical Suite's heart workstation
+        e: () => s.toggleView('elec'), b: () => s.toggleView('flow'), l: () => s.toggleView('labels'),
         o: () => bus.emit({ type: 'outside' }),
         ' ': () => s.togglePause(), m: () => s.toggleSound(), r: () => bus.emit({ type: 'resetView' }),
         '[': () => s.setSpeed(speeds[Math.max(0, si - 1)]), ']': () => s.setSpeed(speeds[Math.min(2, si + 1)]),
         '+': () => s.setHr(6), '=': () => s.setHr(6), '-': () => s.setHr(-6),
-        n: () => s.setSheet('newcase'), h: () => s.setCoach(!s.coach), d: () => s.openDiagnosis(), '?': () => s.setSheet('help'),
+        h: () => s.setCoach(!s.coach), '?': () => s.setSheet('help'),
         k: () => { if (s.pick) s.quizPart(); else useApp.setState({ quiz: null, sheet: 'quiz' }); },
         pageup: () => bus.emit({ type: 'zoom', factor: 1.15 }), pagedown: () => bus.emit({ type: 'zoom', factor: 1 / 1.15 }),
       };

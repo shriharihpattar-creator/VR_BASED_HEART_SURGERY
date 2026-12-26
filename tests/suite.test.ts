@@ -446,9 +446,9 @@ describe('time-out, voice requests and assessment mode', () => {
     const { TIMEOUT_ITEMS } = await import('../src/surgical-suite/dialogue/timeout');
     const { lineById } = await import('../src/surgical-suite/dialogue/lines');
     expect(TIMEOUT_ITEMS).toHaveLength(5);
-    for (const it of TIMEOUT_ITEMS) expect(lineById(it.line)).toBeTruthy();
+    for (const ti of TIMEOUT_ITEMS) expect(lineById(ti.line)).toBeTruthy();
     const { summariseTasks } = await import('../src/surgical-suite/reporting/report');
-    const done = summariseTasks(TIMEOUT_ITEMS.map((it, i) => ({ t: i + 1, type: 'timeout', payload: { item: i, text: it.item } })) as never[]);
+    const done = summariseTasks(TIMEOUT_ITEMS.map((ti, i) => ({ t: i + 1, type: 'timeout', payload: { item: i, text: ti.item } })) as never[]);
     expect(done.completed.map((c) => c.name)).toContain('WHO time-out');
     const skipped = summariseTasks([{ t: 1, type: 'timeout', payload: { item: 0, text: 'x' } }, { t: 2, type: 'timeout', payload: { item: -1, text: 'time out skipped', skipped: true } }] as never[]);
     expect(skipped.missed).toContain('WHO time-out');

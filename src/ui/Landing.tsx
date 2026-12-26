@@ -5,13 +5,13 @@ import {
   MousePointerClick, Move3d, Scissors, X, Zap,
 } from 'lucide-react';
 import { useApp, type ViewKey } from '../app/store';
-import { bus } from '../app/bus';
 import { world } from '../app/world';
 import { useVRSupport } from '../vr/useVRSupport';
 import { canonicalUrl } from './canonical';
 import { OPEN_SURGERY, PROCEDURES, TOOLS, TRAY } from '../procedures/defs';
 import { CASES, CONDITIONS, TREATMENT_FOR, type TreatmentId } from '../engine/conditions';
 import { SURPRISE_FOR } from '../procedures/surprises';
+import { openStation } from '../surgical-suite/station/stationRequest';
 import { engine } from '../engine/engine';
 import { EcgStrip } from './EcgStrip';
 import { QUESTIONS } from '../data/quiz';
@@ -68,9 +68,10 @@ export function launch() {
     body: () => enter(),
     anatomy: () => toHeart(() => useApp.setState({ view: { ...s().view, labels: true } })),
     keepView: () => toHeart(undefined, true),
-    tour: () => toHeart(() => { useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); }),
-    practise: (id: TreatmentId, surprise = false) => toHeart(() => { if (s().mode !== 'case') s().practise(id, { surprise }); }),
-    newCase: () => toHeart(() => s().setSheet('newcase')),
+    // the blood tour, the operations and patient cases now live on the Surgical Suite's heart workstation
+    tour: () => openStation({ kind: 'tour' }),
+    practise: (id: TreatmentId, surprise = false) => openStation({ kind: 'proc', id, surprise }),
+    newCase: () => openStation({ kind: 'case' }),
   };
 }
 

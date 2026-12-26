@@ -28,9 +28,10 @@ async def main():
         await pg.evaluate("document.querySelector('#experience').scrollIntoView()"); await pg.wait_for_timeout(1500)
         await pg.screenshot(path=f'{OUT}/audit_bento.jpg', type='jpeg', quality=85)
         res['spelling'] = [w for w in ['Practise', 'Recognise', 'centred', 'labelled', 'colour'] if w in await L.inner_text()]
-        # deep link opens the exact procedure
-        await pg.goto(URL + '#practice/occluder'); await pg.reload(); await pg.wait_for_function('!!(window.__sim && window.__sim.world.body)', timeout=180000)
-        await pg.wait_for_function("window.__sim.useApp.getState().proc && window.__sim.session.run && window.__sim.session.run.id === 'occluder'", timeout=60000)
+        # deep link opens the exact procedure: on the Surgical Suite's heart workstation (operations moved there)
+        await pg.goto(URL + '#practice/occluder'); await pg.reload()
+        await pg.wait_for_function("!!(window.__suite && window.__sim && window.__sim.useApp.getState().station)", timeout=240000)
+        await pg.wait_for_function("window.__sim.useApp.getState().proc && window.__sim.session.run && window.__sim.session.run.id === 'occluder'", timeout=120000)
         res['deep_link'] = await pg.evaluate("window.__sim.session.run.id")
         # coach: H opens it; it answers from the state
         await pg.keyboard.press('h'); await pg.wait_for_timeout(800)

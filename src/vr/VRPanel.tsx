@@ -52,8 +52,8 @@ export function VRPanel() {
     items.push({ label: 'Open the heart', primary: true, act: () => s.setSpace('heart') });
     for (const [k, l] of LAYER_LABELS) items.push({ label: l, on: s.layers[k], act: () => s.toggleLayer(k) });
   } else if (tab === 'view') {
-    items.push({ label: 'Back to body', act: () => s.setSpace('body') });
-    items.push({ label: 'X-ray', on: s.view.xray, act: () => s.toggleView('xray') }, { label: 'Slice', on: s.view.slice, act: () => s.toggleView('slice') },
+    items.push(s.station ? { label: 'Put the heart back', act: () => useApp.setState({ station: false }) } : { label: 'Back to body', act: () => s.setSpace('body') });
+    if (s.station) items.push({ label: 'X-ray', on: s.view.xray, act: () => s.toggleView('xray') }, { label: 'Slice', on: s.view.slice, act: () => s.toggleView('slice') },
       { label: 'Cutaway', on: s.view.cut, act: () => s.toggleView('cut') }, { label: 'Exploded', on: s.view.explode, act: () => s.toggleView('explode') });
     // with the slice on: the echo views and moving the cut in and out
     if (s.view.slice) items.push(...([['a4c', 'Four-chamber'], ['plax', 'Long axis'], ['saxMid', 'Short axis'], ['saxAv', 'Valve level']] as const).map(([id, l]) => ({ label: l, on: s.sliceView === id, act: () => s.setSliceView(id) })),
@@ -89,7 +89,8 @@ export function VRPanel() {
   const bw = cols === 3 ? cw : (PW - 0.044 - (cols - 1) * gap) / cols;
   const bh = Math.min(ch, (y0 - msgTop - (rows - 1) * gap) / Math.max(1, rows));
   const pos = grid(items.length, cols, bw, bh, x0, y0, gap);
-  const tabs: [Tab, string][] = [['view', 'View'], ['inside', 'Go inside'], ['condition', 'Condition'], ['training', 'Training']];
+  // going inside and the training (operations) tabs live on the Surgical Suite's heart workstation
+  const tabs: [Tab, string][] = s.station ? [['view', 'View'], ['inside', 'Go inside'], ['condition', 'Condition'], ['training', 'Training']] : [['view', 'View'], ['condition', 'Condition']];
   const msgY = -PH / 2 + 0.085;
   if (s.proc && s.cs?.stage === 'proc') return <group ref={ref} name="vr-panel"><VRProcPanel /></group>;
   if (s.quiz) return <group ref={ref} name="vr-panel"><VRQuizPanel /></group>;

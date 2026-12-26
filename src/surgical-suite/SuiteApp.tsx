@@ -28,6 +28,14 @@ import type { Variant } from './environment/theatre';
 import { Monitor3D, lookAtMonitor } from './monitoring/Monitor3D';
 import { ExamHeart } from './anatomy/ExamHeart';
 import { TIMEOUT_ITEMS } from './dialogue/timeout';
+import { HeartStation, XrayScreen, setStation } from './station/HeartStation';
+import { stationRequest } from './station/stationRequest';
+import { useApp } from '../app/store';
+import { bus } from '../app/bus';
+import { HeartWorkbench, InfoCard } from '../ui/SimScreen';
+import { PartCard } from '../ui/PartCard';
+import { CoachPanel } from '../coach/CoachPanel';
+import { ProcRail, ToolTray, ImagingCards, StrokeBanner, NewCaseSheet, Debrief } from '../ui/ProcUI';
 import { Instruments, useSkills, stepsFor, skillsDone, INSTRUMENT_NAME, examHeart, pressStep, CHEST_STEPS, cutPoint, SPREAD_AT, PERI_MARK, voiceRequest } from './procedures/Instruments';
 import { Patient } from './anatomy/Patient';
 import { AnatomyLayers, useAnatomy, LEVELS } from './anatomy/AnatomyLayers';
@@ -163,10 +171,10 @@ function AssessmentClock() {
 function useHints() {
   const stage = useSuite((s) => s.stage);
   useEffect(() => {
-    if (stage !== 'ANATOMY_EXAM' || useSuite.getState().mode === 'assessment') return;
+    if (stage !== 'ANATOMY_EXAM' || useSuite.getState().mode === 'assessment') return;   // (and not while the heart is on the workstation: see below)
     let t0 = physio.t; let step = 0;
     const id = setInterval(() => {
-      const s = useSuite.getState(); if (s.heldOnce || s.paused) return;
+      const s = useSuite.getState(); if (s.heldOnce || s.paused || useApp.getState().station) return;
       if (useAnatomy.getState().level < LEVELS.length - 1) { t0 = physio.t; return; }   // hints start once the heart is exposed
       const dt = physio.t - t0;
       if (step === 0 && dt > 20) { step = 1; useSuite.setState({ highlight: 'heart' }); }
@@ -174,6 +182,27 @@ function useHints() {
     }, 1000);
     return () => clearInterval(id);
   }, [stage]);
+}
+
+/** On-screen joystick (desktop and touch): push to walk, push sideways to turn. */
+function Joystick() {
+  const [k, setK] = useState({ x: 0, y: 0 });
+  const base = useRef<HTMLDivElement>(null);
+  const set = (x: number, y: number) => { nav.joy.x = x; nav.joy.y = y; setK({ x, y }); };
+  const move = (e: React.PointerEvent) => {
+    const r = base.current!.getBoundingClientRect(); const R = r.width / 2;
+    let dx = (e.clientX - r.left - R) / R, dy = (e.clientY - r.top - R) / R; const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+    set(dx, -dy);
+  };
+  return (
+    <div ref={base} className="pointer-events-auto fixed bottom-6 right-6 z-30 h-28 w-28 touch-none select-none rounded-full border border-[#e6e8eb] bg-white/80 shadow-[0_10px_30px_-18px_rgba(16,18,22,0.5)]"
+      role="application" aria-label="Walk: drag the knob (or use W A S D and the arrow keys)"
+      onPointerDown={(e) => { (e.target as HTMLElement).setPointerCapture(e.pointerId); move(e); }} onPointerMove={(e) => { if (e.buttons) move(e); }}
+      onPointerUp={() => set(0, 0)} onPointerCancel={() => set(0, 0)}>
+      <div className="pointer-events-none absolute left-1/2 top-1/2 h-11 w-11 rounded-full bg-[#111] shadow" style={{ transform: `translate(calc(-50% + ${k.x * 36}px), calc(-50% + ${-k.y * 36}px))` }} />
+      <span className="pointer-events-none absolute inset-x-0 -top-5 text-center text-[11px] font-semibold text-[#5d626b]">Walk</span>
+    </div>
+  );
 }
 
 /** Voice requests: ask the scrub nurse for an instrument, confirm time-out items, check the monitor (where the browser
@@ -229,6 +258,11 @@ function Overlay({ onExit }: { onExit: () => void }) {
   const held = s.events.filter((e) => e.type === 'exam.grab').length;
   const named = new Set(s.events.flatMap((e) => (e.type === 'exam.inspect' ? [e.payload.part] : []))).size;
   const canStop = !['ENTRY', 'REPORT', 'COMPLETE', 'ABORTED'].includes(s.stage);
+  const station = useApp((a) => a.station);
+  const inProc = useApp((a) => !!a.proc && a.cs?.stage === 'proc');
+  const pick = useApp((a) => a.pick);
+  // the heart workstation can open once the heart is exposed (and the time-out, if started, is done)
+  const stationReady = lvl >= LEVELS.length - 1 && (!s.timeout || s.timeout.done) && (exam || (s.stage === 'SKILLS' && k.mode === 'heart' && skillsDone(k)));
   return (
     <>
       <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-3 px-4">
@@ -248,7 +282,19 @@ function Overlay({ onExit }: { onExit: () => void }) {
         </button>
       </header>
 
-      {s.stage !== 'REPORT' && (
+      {station && s.stage !== 'REPORT' && (
+        <div className="pointer-events-none fixed inset-0 z-20" aria-label="Heart workstation">
+          {inProc ? <div className="pointer-events-none absolute inset-0 [&>aside]:!top-16"><ProcRail /></div> : <HeartWorkbench onBack={() => setStation(false)} />}
+          <ToolTray />
+          <ImagingCards />
+          <StrokeBanner />
+          <NewCaseSheet />
+          <Debrief />
+          <CoachPanel />
+          <div className="pointer-events-none absolute right-4 top-16 z-20 flex w-[320px] flex-col gap-4 max-md:hidden">{pick ? <PartCard /> : <InfoCard />}</div>
+        </div>
+      )}
+      {!station && s.stage !== 'REPORT' && (
         <section className="fixed bottom-4 left-4 z-30 w-[min(340px,calc(100vw-32px))] rounded-[20px] border border-[#e6e8eb] bg-white/[0.96] p-4 shadow-[0_18px_40px_-20px_rgba(16,18,22,0.35)]" aria-label="Current stage">
           <p className="text-[12px] font-semibold text-[#ce1126]">{LABEL}</p>
           <h1 className="mt-1 text-[20px] font-semibold tracking-[-0.01em] text-[#111]">{STAGE_NAME[s.stage] ?? s.stage}</h1>
@@ -307,9 +353,11 @@ function Overlay({ onExit }: { onExit: () => void }) {
           {s.lastBlocked && <p className="mt-2 text-[13px] text-[#b3261e]" role="alert">{s.lastBlocked}</p>}
           {action && <button className="pill pill-primary mt-4 w-full justify-center" onClick={action.run} disabled={s.paused}>{action.label}</button>}
           {alt && <button className="pill mt-2 w-full justify-center border border-[#e6e8eb] !bg-white" onClick={alt.run} disabled={s.paused}>{alt.label}</button>}
+          {stationReady && <button className="pill mt-2 w-full justify-center border border-[#111] !bg-white font-semibold" onClick={() => setStation(true)} disabled={s.paused}>Take the heart to the workstation</button>}
         </section>
       )}
 
+      {s.stage !== 'REPORT' && s.stage !== 'ENTRY' && !station && <Joystick />}
       {s.subtitle && s.stage !== 'REPORT' && (
         <div className="pointer-events-none fixed bottom-6 left-1/2 z-30 w-[min(640px,calc(100vw-32px))] -translate-x-1/2 max-md:bottom-auto max-md:top-16" aria-live="polite" role="status">
           <div className="rounded-[16px] bg-[#111]/[0.86] px-4 py-3 text-white md:ml-[220px]">
@@ -335,6 +383,7 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
   const examLevel = useAnatomy((a) => a.level);
   // the chest is opened with the instruments in the examination and at the start of the heart operation
   const level = stage === 'ANATOMY_EXAM' || (stage === 'SKILLS' && skillMode === 'heart') ? examLevel : 0;
+  const station = useApp((a) => a.station);
   useEffect(() => {
     if (stage === 'ANATOMY_EXAM') { useSkills.getState().reset('chest'); useAnatomy.getState().set(0); useSuite.getState().startTimeout(); }
     else if (stage === 'SKILLS' && useSkills.getState().mode === 'chest') useSkills.getState().reset('pad');
@@ -357,7 +406,26 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
     };
     window.addEventListener('keydown', onKey);
     useFirstPerson.getState().set({ suite: true });
-    return () => { window.removeEventListener('keydown', onKey); useSuite.getState().resetAll(); useFirstPerson.getState().set({ suite: false, gloves: false, gown: false }); };
+    // opened from the simulator's procedure library or a deep link: straight to the heart workstation
+    const req = stationRequest.pending; stationRequest.pending = null;
+    const timers: number[] = [];
+    if (req) {
+      walkIn(); useSuite.getState().enter();
+      timers.push(window.setTimeout(() => {
+        useSuite.getState().skipPrep(); useSuite.getState().chooseScenario(SCENARIOS[0]); useSuite.getState().go('ANATOMY_EXAM');
+        timers.push(window.setTimeout(() => {
+          useSuite.getState().skipTimeout(); useAnatomy.getState().set(LEVELS.length - 1); setStation(true);
+          const run = () => {
+            if (useApp.getState().heartLoad.state !== 'ready' || !useApp.getState().station) { timers.push(window.setTimeout(run, 300)); return; }
+            if (req.kind === 'proc') useApp.getState().practise(req.id, { surprise: req.surprise });
+            else if (req.kind === 'tour') { useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); }
+            else if (req.kind === 'case') useApp.getState().setSheet('newcase');
+          };
+          timers.push(window.setTimeout(run, 1500));
+        }, 900));
+      }, 700));
+    }
+    return () => { timers.forEach((t) => window.clearTimeout(t)); window.removeEventListener('keydown', onKey); useSuite.getState().resetAll(); useFirstPerson.getState().set({ suite: false, gloves: false, gown: false }); };
   }, []);
   const exit = () => { void xrStore.getState().session?.end(); onExit(); };
   return (
@@ -380,11 +448,13 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
               <Team />
               <Monitor3D />
               <PrepStation />
-              <ExamHeart active={stage === 'ANATOMY_EXAM' && level >= LEVELS.length - 1} op={stage === 'SKILLS' && skillMode === 'heart'} />
-              <Instruments active={stage === 'SKILLS' || stage === 'ANATOMY_EXAM'} />
+              <group visible={!station}><ExamHeart active={!station && stage === 'ANATOMY_EXAM' && level >= LEVELS.length - 1} op={stage === 'SKILLS' && skillMode === 'heart'} /></group>
+              <Instruments active={!station && (stage === 'SKILLS' || stage === 'ANATOMY_EXAM')} />
+              <HeartStation />
+              <XrayScreen />
               <Patient chestOpen={level >= 1} />
               <AnatomyLayers level={level} interactive={stage === 'ANATOMY_EXAM'} />
-              <IfInSessionMode allow={['immersive-vr']}><XRStagePanel /><GownBody /></IfInSessionMode>
+              <IfInSessionMode allow={['immersive-vr']}>{!station && <XRStagePanel />}<GownBody /></IfInSessionMode>
             </XR>
           </Canvas>
         </SceneBoundary>

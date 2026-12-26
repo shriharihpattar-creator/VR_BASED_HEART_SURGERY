@@ -15,6 +15,7 @@ import type { SliceId } from '../heart/HeartSim';
 import { ProcRail, ToolTray, ImagingCards, StrokeBanner, NewCaseSheet, Debrief } from './ProcUI';
 import { CoachPanel } from '../coach/CoachPanel';
 import { GLASS } from './style';
+import { useSuiteRoute } from '../surgical-suite/route';
 import { LayerPills, HeartHotspot, VitalsCard } from './BodyUI';
 
 type Icon = typeof ScanLine;
@@ -137,69 +138,108 @@ function SlicePanel() {
   );
 }
 
-type Tab = 'explore' | 'learn' | 'practice';
-const TABS: [Tab, string][] = [['explore', 'Explore'], ['learn', 'Learn'], ['practice', 'Practice']];
+
+/** What moved to the Surgical Suite: the main simulator keeps the body, the beating heart, its electrical and flow
+ *  views, labels, conditions, guided scenes and the quiz. */
+const MAIN_VIEWS = VIEWS.filter(([k]) => k === 'elec' || k === 'flow' || k === 'labels');
+
+/** The Surgical Suite's heart workstation: every view (X-ray, slice with echo views, cutaway, exploded, electrical,
+ *  flow, labels), going inside the chambers, the operations (open-heart, catheter, rhythm and emergency), the
+ *  complication drills and patient cases. Used inside the Suite only. */
+export function HeartWorkbench({ onBack }: { onBack: () => void }) {
+  const s = useApp();
+  const groups = ['Open-heart surgery', 'Catheter', 'Rhythm and emergency'];
+  const caseSub = s.cs ? `${s.cs.tm === 'learn' ? 'Learn mode' : s.cs.tm === 'practice' ? 'Practice mode' : 'Exam mode'}${s.cs.level ? `, level ${s.cs.level}` : ''}` : '';
+  return (
+    <aside className={`${PANEL} !max-h-[calc(100%-5rem)]`} aria-label="Heart workstation">
+      <PanelHead title="Heart workstation" sub={s.cs ? caseSub : 'The heart, out of the chest. Educational model.'} back={{ label: 'Put the heart back in the chest', onClick: onBack }} />
+      <div className="flex-1 overflow-y-auto px-4 pb-4 pt-1">
+        {s.cs && (
+          <Section title={s.cs.stage === 'diag' ? 'Your diagnosis' : s.cs.stage === 'treat' ? 'Choose the treatment' : 'Case'} grid={false}>
+            {s.cs.stage === 'explore' && <Row icon={ClipboardCheck} label="Diagnose" onClick={s.openDiagnosis} />}
+            {s.cs.stage === 'diag' && DIAGNOSES.map(([id, l]) => <Row key={id} icon={Stethoscope} label={l} onClick={() => s.diagnose(id)} />)}
+            {s.cs.stage === 'treat' && TREATMENTS.map(([id, l]) => <Row key={id} icon={Syringe} label={l} onClick={() => s.treat(id)} />)}
+            {s.cs.stage !== 'done' && s.cs.tm !== 'exam' && <Row icon={Lightbulb} label={s.cs.tm === 'learn' ? 'Hint' : 'Hint (−8)'} onClick={s.hint} />}
+            {s.cs.stage === 'done' && <Row icon={FileText} label="Debrief" onClick={() => s.setSheet('debrief')} />}
+            <Row icon={LogOut} label="Stop the operation" onClick={s.exitCase} />
+          </Section>
+        )}
+        <Section title="View">
+          {VIEWS.map(([k, l, , I]) => <Tile key={k} icon={I} label={l} on={s.view[k]} onClick={() => s.toggleView(k)} />)}
+          {s.view.slice && !s.proc && !s.inside && <SlicePanel />}
+        </Section>
+        <Section title="Go inside" aside={s.inside ? <button className="text-[12px] font-medium text-[#111111] hover:underline" onClick={() => bus.emit({ type: 'outside' })}>Back outside</button> : null}>
+          {STOPS.map(([id, l]) => <Tile key={id} label={l} on={s.inside === id} onClick={() => bus.emit({ type: 'inside', id })} />)}
+          <Tile wide icon={Route} label="Blood tour" on={s.tour} onClick={() => { if (s.tour) bus.emit({ type: 'outside' }); else { useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); } }} />
+        </Section>
+        {!s.cs && (
+          <>
+            {groups.map((g) => (
+              <Section key={g} title={g === 'Catheter' ? 'Catheter procedures (live X-ray)' : g} grid={false}>
+                {TREATMENTS.filter(([id]) => GROUP_OF(id) === g).map(([id]) => <Row key={id} icon={g === 'Open-heart surgery' ? Scissors : g === 'Catheter' ? Cable : Zap} label={PROCEDURES[id].name} onClick={() => s.practise(id)} />)}
+              </Section>
+            ))}
+            <Section title="Complication drills" grid={false} aside={<span className="text-[#c4161c]">emergency</span>}>
+              {SURPRISES.map((x) => <Row key={x.proc} icon={TriangleAlert} label={`${PROCEDURES[x.proc].name} · ${KIND_NAME[x.kind]}`} hint={x.name} onClick={() => s.practise(x.proc, { surprise: true })} />)}
+            </Section>
+            <button className="pill pill-primary mb-2 w-full" onClick={() => s.setSheet('newcase')}><Stethoscope size={16} aria-hidden /> Start a patient case</button>
+          </>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+/** Where the operations, X-ray, slices and the inside of the heart went. */
+function MovedCard() {
+  return (
+    <div className="mb-4 rounded-[14px] bg-[#f2f2f4] p-3 text-[12.5px] leading-relaxed text-[#3c4047]">
+      <p className="font-semibold text-[#111111]">Operations, X-ray, slices and the inside of the heart</p>
+      <p className="mt-1">These are now in the Surgical Suite: open the chest in the operating theatre, then take the heart to the heart workstation.</p>
+      <button className="pill pill-primary mt-2 w-full" onClick={() => useSuiteRoute.getState().openSuite()}>Open the Surgical Suite</button>
+    </div>
+  );
+}
+
+type Tab = 'explore' | 'learn';
+const TABS: [Tab, string][] = [['explore', 'Explore'], ['learn', 'Learn']];
 const tabKey = 'cv.railTab';
-function readTab(): Tab { try { const t = sessionStorage.getItem(tabKey); return t === 'learn' || t === 'practice' ? t : 'explore'; } catch { return 'explore'; } }
+function readTab(): Tab { try { const t = sessionStorage.getItem(tabKey); return t === 'learn' ? t : 'explore'; } catch { return 'explore'; } }
 
 function Rail() {
   const s = useApp();
-  const explore = s.mode === 'explore';
-  const groups = ['Catheter', 'Open-heart surgery', 'Rhythm and emergency'];
   const [tab, setTab] = useState<Tab>(readTab);
   const pick = (t: Tab) => { setTab(t); try { sessionStorage.setItem(tabKey, t); } catch { /* private mode */ } };
   // a guided scene that is running belongs to the Learn tab: show it there
   useEffect(() => { if (s.scene && tab !== 'learn') pick('learn'); }, [s.scene]); // eslint-disable-line react-hooks/exhaustive-deps
-  const caseSub = s.cs ? `${s.cs.tm === 'learn' ? 'Learn mode' : s.cs.tm === 'practice' ? 'Practice mode' : 'Exam mode'}${s.cs.level ? `, level ${s.cs.level}` : ''}${s.cs.timeLimit ? `, ${Math.round(s.cs.timeLimit / 60)} min limit` : ''}${s.cs.seed != null ? `, seed ${s.cs.seed}` : ''}` : '';
-  const viewAndInside = (
-    <>
-      <Section title="View">
-        {VIEWS.map(([k, l, key, I]) => <Tile key={k} icon={I} label={l} k={key} on={s.view[k]} onClick={() => s.toggleView(k)} />)}
-        {s.view.slice && !s.proc && !s.inside && <SlicePanel />}
-      </Section>
-      <Section title="Go inside" aside={s.inside ? <button className="text-[12px] font-medium text-[#111111] hover:underline" onClick={() => bus.emit({ type: 'outside' })}>Back outside</button> : null}>
-        {STOPS.map(([id, l, , k]) => <Tile key={id} label={l} k={k} on={s.inside === id} onClick={() => bus.emit({ type: 'inside', id })} />)}
-        <Tile wide icon={Route} label="Blood tour" k="T" on={s.tour} onClick={() => { if (s.tour) bus.emit({ type: 'outside' }); else { useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); } }} />
-      </Section>
-    </>
-  );
   return (
     <aside className={PANEL} aria-label="Controls">
-      <PanelHead title={explore ? 'The heart' : 'Training case'} sub={explore ? 'Live and beating. Click any part.' : caseSub}
-        back={{ label: 'Back to the body', onClick: () => s.setSpace('body') }} />
-      {explore && (
-        <div className="px-4 pb-3">
-          <SearchBox />
-          <div role="tablist" aria-label="Panel" className="mt-3 grid grid-cols-3 rounded-[11px] bg-[#f2f2f4] p-1">
-            {TABS.map(([id, l]) => (
-              <button key={id} role="tab" aria-selected={tab === id} onClick={() => pick(id)}
-                className={`relative h-8 rounded-[8px] text-[13px] font-medium transition-colors ${tab === id ? 'text-[#111111]' : 'text-[#5f636b] hover:text-[#111111]'}`}>
-                {tab === id && <motion.span layoutId="rail-tab" aria-hidden className="absolute inset-0 -z-0 rounded-[8px] bg-white shadow-[0_1px_2px_rgba(16,18,22,.12)]" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
-                <span className="relative">{l}</span>
-              </button>
-            ))}
-          </div>
+      <PanelHead title="The heart" sub="Live and beating. Click any part." back={{ label: 'Back to the body', onClick: () => s.setSpace('body') }} />
+      <div className="px-4 pb-3">
+        <SearchBox />
+        <div role="tablist" aria-label="Panel" className="mt-3 grid grid-cols-2 rounded-[11px] bg-[#f2f2f4] p-1">
+          {TABS.map(([id, l]) => (
+            <button key={id} role="tab" aria-selected={tab === id} onClick={() => pick(id)}
+              className={`relative h-8 rounded-[8px] text-[13px] font-medium transition-colors ${tab === id ? 'text-[#111111]' : 'text-[#5f636b] hover:text-[#111111]'}`}>
+              {tab === id && <motion.span layoutId="rail-tab" aria-hidden className="absolute inset-0 -z-0 rounded-[8px] bg-white shadow-[0_1px_2px_rgba(16,18,22,.12)]" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+              <span className="relative">{l}</span>
+            </button>
+          ))}
         </div>
-      )}
+      </div>
       <div className="flex-1 overflow-y-auto px-4 pb-4 pt-1">
-        {!explore && s.cs && (
-          <Section title={s.cs.stage === 'diag' ? 'Your diagnosis' : s.cs.stage === 'treat' ? 'Choose the treatment' : 'Case'} grid={false}>
-            {s.cs.stage === 'explore' && <Row icon={ClipboardCheck} label="Diagnose" onClick={s.openDiagnosis} hint="D" />}
-            {s.cs.stage === 'diag' && DIAGNOSES.map(([id, l]) => <Row key={id} icon={Stethoscope} label={l} onClick={() => s.diagnose(id)} />)}
-            {s.cs.stage === 'treat' && TREATMENTS.map(([id, l]) => <Row key={id} icon={Syringe} label={l} onClick={() => s.treat(id)} />)}
-            {s.cs.stage !== 'done' && s.cs.tm !== 'exam' && <Row icon={Lightbulb} label={s.cs.tm === 'learn' ? 'Hint' : 'Hint (−8)'} onClick={s.hint} hint="H" />}
-            {s.cs.stage === 'done' && <Row icon={FileText} label="Debrief" onClick={() => s.setSheet('debrief')} />}
-            <Row icon={Stethoscope} label="New case" onClick={() => s.setSheet('newcase')} hint="N" />
-            <Row icon={LogOut} label="Exit training" onClick={s.exitCase} />
-          </Section>
+        {tab === 'explore' && (
+          <>
+            <MovedCard />
+            <Section title="View">
+              {MAIN_VIEWS.map(([k, l, key, I]) => <Tile key={k} icon={I} label={l} k={key} on={s.view[k]} onClick={() => s.toggleView(k)} />)}
+            </Section>
+            <Section title="Condition" aside={<span className="text-[#5f636b]">{CONDITIONS[s.cond].short}</span>}>
+              {(Object.keys(CONDITIONS) as ConditionId[]).map((c) => <Tile key={c} label={CONDITIONS[c].short} on={s.cond === c} onClick={() => s.setCond(c)} />)}
+            </Section>
+          </>
         )}
-        {(!explore || tab === 'explore') && viewAndInside}
-        {explore && tab === 'explore' && (
-          <Section title="Condition" aside={<span className="text-[#5f636b]">{CONDITIONS[s.cond].short}</span>}>
-            {(Object.keys(CONDITIONS) as ConditionId[]).map((c) => <Tile key={c} label={CONDITIONS[c].short} on={s.cond === c} onClick={() => s.setCond(c)} />)}
-          </Section>
-        )}
-        {explore && tab === 'learn' && (
+        {tab === 'learn' && (
           <>
             <Section title="Guided scenes" grid={false}>
               {SCENES.map((sc) => <Row key={sc.id} icon={Waypoints} label={sc.title} on={s.scene?.id === sc.id} onClick={() => (s.scene?.id === sc.id ? s.endScene() : s.startScene(sc.id))} />)}
@@ -208,19 +248,6 @@ function Rail() {
               <Tile icon={BookOpenCheck} label="Quiz" k="K" onClick={() => { useApp.setState({ quiz: null }); s.setSheet('quiz'); }} />
               <Tile icon={ChartLine} label="Progress" k="P" onClick={() => s.setSheet('progress')} />
             </Section>
-          </>
-        )}
-        {explore && tab === 'practice' && (
-          <>
-            <button className="pill pill-primary mb-4 w-full" onClick={() => s.setSheet('newcase')} title="Start a patient case (N)" aria-keyshortcuts="N"><Stethoscope size={16} aria-hidden /> Start a patient case</button>
-            <Section title="Complication drills" grid={false} aside={<span className="text-[#c4161c]">emergency</span>}>
-              {SURPRISES.map((x) => <Row key={x.proc} icon={TriangleAlert} label={`${PROCEDURES[x.proc].name} · ${KIND_NAME[x.kind]}`} hint={x.name} onClick={() => s.practise(x.proc, { surprise: true })} />)}
-            </Section>
-            {groups.map((g) => (
-              <Section key={g} title={g === 'Catheter' ? 'Catheter procedures' : g === 'Open-heart surgery' ? 'Open-heart surgery' : 'Rhythm and emergency'} grid={false}>
-                {TREATMENTS.filter(([id]) => GROUP_OF(id) === g).map(([id]) => <Row key={id} icon={g === 'Open-heart surgery' ? Scissors : g === 'Catheter' ? Cable : Zap} label={PROCEDURES[id].name} onClick={() => s.practise(id)} />)}
-              </Section>
-            ))}
           </>
         )}
       </div>
@@ -273,7 +300,7 @@ function SceneSteps() {
   );
 }
 
-function InfoCard() {
+export function InfoCard() {
   const msg = useApp((s) => s.msg); const scene = useApp((s) => s.scene);
   // can be folded to its title to give the heart more room; new information unfolds it again
   const [open, setOpen] = useState(true);

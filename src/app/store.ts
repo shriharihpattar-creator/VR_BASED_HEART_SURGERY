@@ -100,6 +100,8 @@ interface AppState {
   guide: number | null;
   quality: 'auto' | 'high' | 'quest';
   xr: boolean;
+  /** The heart is on the Surgical Suite's heart workstation: operations, X-ray, slices and going inside live there now. */
+  station: boolean;
   space: Space;
   layers: Record<LayerKey, boolean>;
   /** Body view: every system at once (see-through muscles and skin, brain shown). */
@@ -335,7 +337,7 @@ export const useApp = create<AppState>((set, get) => ({
   cond: 'normal', treated: false, fxStent: 0, clotGone: false, stroke: false,
   mode: 'explore', cs: null, proc: null,
   msg: { t: 'The body', b: 'Drag to turn, scroll to zoom. Click any muscle, bone, organ or vessel for details. Pick what to show along the top, or click the heart to open it.' },
-  sheet: null, quality: savedQuality(), xr: false, quiz: null, guide: null, toolCard: null,
+  sheet: null, quality: savedQuality(), xr: false, station: false, quiz: null, guide: null, toolCard: null,
   openToolCard: (id) => { useApp.setState({ toolCard: id }); useApp.getState().setSheet('tools'); },
   space: 'body', layers: { ...DEFAULT_LAYERS }, seeThrough: false, pick: null,
 

@@ -1,6 +1,7 @@
-// Getting around. Desktop: W A S D (Shift to walk faster) moves you, drag looks around, double-click the floor to
-// step there; walls and equipment stop you. VR: teleport (point at the floor), snap turn (angle and seated height
-// from the comfort settings). "Enter the theatre" walks you in from the scrub area: a short guided walk on desktop
+// Getting around. Desktop: W A S D or the arrow keys (Shift to walk faster) and the on-screen joystick move you;
+// ← → and the joystick's sides turn you; drag looks around; double-click the floor to step there; walls and equipment
+// stop you. VR: left thumbstick walks (walls stop you), right thumbstick snap-turns (angle and seated height from the
+// comfort settings), point at the floor and pull the trigger to teleport. "Enter the theatre" walks you in from the scrub area: a short guided walk on desktop
 // (a cut with reduced motion), an instant move in VR (no forced camera motion in the headset).
 import { useEffect, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
@@ -28,6 +29,8 @@ export const nav = {
   controls: null as Controls,
   /** world position of the learner's eyes (desktop camera or VR head) */
   eye: new THREE.Vector3(),
+  /** the on-screen joystick: x right, y forward, each -1..1 (desktop) */
+  joy: { x: 0, y: 0 },
   doorOpen() { return Math.hypot(nav.eye.x + 1.6, nav.eye.z - 3.5) < 1.7 || !!nav.glide; },
 };
 
@@ -79,8 +82,15 @@ export function DesktopNav({ start }: { start: 'scrub' | 'theatre' }) {
       if (g.t >= 1) { nav.glide = null; from.current = null; g.done?.(); }
       return;
     }
-    const k = keys.current; if (!k.size) return;
-    const f = (k.has('w') ? 1 : 0) - (k.has('s') ? 1 : 0), r = (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0);
+    const k = keys.current, J = nav.joy;
+    // turning: ← → keys, or the joystick pushed mostly sideways (the view swings round you)
+    const turn = (k.has('arrowright') ? 1 : 0) - (k.has('arrowleft') ? 1 : 0) + (Math.abs(J.x) > 0.6 && Math.abs(J.y) < 0.35 ? Math.sign(J.x) * (Math.abs(J.x) - 0.6) / 0.4 : 0);
+    if (turn && controls) {
+      const off = controls.target.clone().sub(camera.position).applyAxisAngle(new THREE.Vector3(0, 1, 0), -turn * 1.4 * dt);
+      controls.target.copy(camera.position).add(off); controls.update();
+    }
+    const f = (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0) + (Math.abs(J.y) > 0.15 ? J.y : 0);
+    const r = (k.has('d') ? 1 : 0) - (k.has('a') ? 1 : 0) + (Math.abs(J.x) > 0.15 && Math.abs(J.y) >= 0.35 ? J.x : 0);
     if (!f && !r) return;
     const speed = (k.has('shift') ? 2.2 : 1.2) * dt;
     const fwd = new THREE.Vector3(); camera.getWorldDirection(fwd); fwd.y = 0; fwd.normalize();
@@ -107,8 +117,20 @@ export function XRNav({ start }: { start: 'scrub' | 'theatre' }) {
   const origin = useRef<THREE.Group>(null);
   const comfort = useComfort();
   const seatedY = comfort.seated ? comfort.seatedOffset : 0;
-  useXRControllerLocomotion(origin, false, { type: 'snap', degrees: comfort.snapDeg, deadZone: 0.6 }, 'left');
   const { gl, camera } = useThree();
+  // left stick walks (sliding along walls and equipment), right stick snap-turns about the head
+  useXRControllerLocomotion((vel, rotY, dt) => {
+    const o = origin.current; if (!o) return;
+    const head = camera.getWorldPosition(new THREE.Vector3());
+    if (dt && (vel.x || vel.z)) {
+      const [nx, nz] = slide(head.x, head.z, vel.x * dt * 0.6, vel.z * dt * 0.6, nav.colliders, nav.doorOpen());
+      o.position.x += nx - head.x; o.position.z += nz - head.z;
+    }
+    if (rotY) {
+      const off = o.position.clone().sub(head).applyAxisAngle(new THREE.Vector3(0, 1, 0), rotY);
+      o.position.set(head.x + off.x, o.position.y, head.z + off.z); o.rotation.y += rotY;
+    }
+  }, { speed: 2 }, { type: 'snap', degrees: comfort.snapDeg, deadZone: 0.6 }, 'left');
   useEffect(() => { const o = origin.current; if (!o) return; nav.xrOrigin = o; const s = SPAWN[start]; o.position.set(s[0], seatedY, s[2]); o.rotation.y = 0; return () => { nav.xrOrigin = null; }; }, [start, seatedY]);
   useFrame(() => { const o = origin.current; if (!o) return; o.userData.presenting = gl.xr.isPresenting; if (gl.xr.isPresenting) camera.getWorldPosition(nav.eye); });
   return (
