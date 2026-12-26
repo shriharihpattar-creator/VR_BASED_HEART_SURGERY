@@ -31,11 +31,26 @@ function skinMaterial() {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBody;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBody = position;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', `#include <common>
-        varying vec3 vBody; uniform float uOpen;`)
+        varying vec3 vBody; uniform float uOpen; float gPrep = 0.0;`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         if (uOpen > 0.01 && vBody.z > 0.0) { vec2 d = (vBody.xy - vec2(${WINDOW.x}, ${WINDOW.y})) / (vec2(${WINDOW.ax}, ${WINDOW.ay}) * uOpen); if (dot(d, d) < 1.0) discard; }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.42, 0.1, 0.09);   // inside of the chest wall`);
+        // the surgical field painted with antiseptic (povidone-iodine): chest and upper abdomen, brushed, uneven edge
+        if (vBody.z > -0.02) {
+          float n = 0.5 + 0.25 * sin(vBody.x * 173.0 + 2.0 * sin(vBody.y * 61.0)) + 0.25 * sin(vBody.y * 211.0 + 1.7 * sin(vBody.x * 97.0));
+          float edge = 0.012 * sin(vBody.y * 90.0) + 0.008 * sin(vBody.x * 140.0 + 1.3);
+          vec2 q = (vBody.xy - vec2(0.015, 1.27)) / vec2(0.19 + edge, 0.25 + edge);
+          float prep = (1.0 - smoothstep(0.85, 1.0, dot(q, q))) * (0.8 + 0.2 * n);
+          gPrep = prep;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.13, 0.02), prep * 0.88);
+        }
+        // the cut edge of the skin around the opening: raw tissue
+        if (uOpen > 0.01 && vBody.z > 0.0) {
+          vec2 dw = (vBody.xy - vec2(${WINDOW.x}, ${WINDOW.y})) / (vec2(${WINDOW.ax}, ${WINDOW.ay}) * uOpen);
+          float r = dot(dw, dw); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.55, 0.12, 0.1), (1.0 - smoothstep(1.0, 1.22, r)) * 0.85);
+        }
+        if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.42, 0.1, 0.09);   // inside of the chest wall`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.32, gPrep);   // the antiseptic is wet and shiny');
   };
   return { mat, u };
 }

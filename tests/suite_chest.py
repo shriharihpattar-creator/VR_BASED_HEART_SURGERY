@@ -21,8 +21,17 @@ async def settle(pg):
         e = await pg.evaluate('window.__suite.stats().eye')
         if e == last: return
         last = e; await pg.wait_for_timeout(700)
+async def tool_at(pg, tool):
+    # the scrub nurse hands the instrument the step needs over: take it wherever it is once it has stopped moving
+    last = None
+    for _ in range(40):
+        p = await pg.evaluate(f"window.__suite.objectPos('instrument-{tool}')")
+        if last and max(abs(a - b) for a, b in zip(p, last)) < 0.002: return p
+        last = p; await pg.wait_for_timeout(700)
+    return last
 async def drag(pg, slot, pts):
     await settle(pg)
+    if isinstance(slot, str): slot = await tool_at(pg, slot)
     sx, sy = await pg.evaluate(f'window.__suite.project({slot[0]},{slot[1]},{slot[2]})')
     await pg.mouse.move(sx, sy); await pg.mouse.down(); await pg.wait_for_timeout(1500)
     for p in pts:
@@ -48,25 +57,25 @@ async def main():
         sk = [await cp('skin', u) for u in (0, 0.25, 0.5, 0.75, 1)]
         # a stroke away from the line first: a mistake, the skin stays closed
         off = [sk[1][0], sk[1][1], sk[1][2] + 0.035]; off2 = [sk[2][0], sk[2][1], sk[2][2] + 0.035]
-        await drag(pg, (-0.24, y0, z), [off, off2] + sk)
+        await drag(pg, 'scalpel', [off, off2] + sk)
         await settle(pg)
         if SHOTS: await pg.screenshot(path=f'{SHOTS}/chest1.jpg', type='jpeg', quality=85)
         ev = await pg.evaluate("window.__suite.useSuite.getState().events.filter(e => e.type === 'skills.error').map(e => e.payload.kind)")
         check('off_line_logged_once', len([e for e in ev if 'away from the line' in e]) == 1, str(ev))
         check('skin_cut_opens_layer_1', await pg.evaluate(LEVEL) == 1, str(await pg.evaluate(LEVEL)))
         dp = [await cp('deep', u) for u in (0, 0.25, 0.5, 0.75, 1)]
-        await drag(pg, (-0.24, y0, z), dp)
+        await drag(pg, 'scalpel', dp)
         check('deep_cut_opens_layer_2', await pg.evaluate(LEVEL) == 2, str(await pg.evaluate(LEVEL)))
         if SHOTS: await pg.screenshot(path=f'{SHOTS}/chest2.jpg', type='jpeg', quality=85)
-        await drag(pg, (-0.14, y0, z), [await cp('spread')])
+        await drag(pg, 'retractor', [await cp('spread')])
         check('retractor_opens_layer_3', await pg.evaluate(LEVEL) == 3, str(await pg.evaluate(LEVEL)))
         await settle(pg)
         if SHOTS: await pg.screenshot(path=f'{SHOTS}/chest3.jpg', type='jpeg', quality=85)
-        await drag(pg, (-0.19, y0, z), [await cp('phold')])
+        await drag(pg, 'forceps', [await cp('phold')])
         st = await pg.evaluate(STEPS)
         check('forceps_lift_pericardium', any('lifted the pericardium' in s for s in st), str(st[-1:]))
         pp = [await cp('peri', u) for u in (0, 0.25, 0.5, 0.75, 1)]
-        await drag(pg, (0.24, y0, z), pp)
+        await drag(pg, 'scissors', pp)
         check('scissors_open_pericardium', await pg.evaluate(LEVEL) == 4, str(await pg.evaluate(LEVEL)))
         st = await pg.evaluate(STEPS)
         check('all_chest_steps_logged', len([s for s in st if s.startswith('chest:')]) == 5, str(st))

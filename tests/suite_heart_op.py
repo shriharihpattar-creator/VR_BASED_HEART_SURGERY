@@ -21,8 +21,17 @@ async def settle(pg):
         e = await pg.evaluate('window.__suite.stats().eye')
         if e == last: return
         last = e; await pg.wait_for_timeout(700)
+async def tool_at(pg, tool):
+    # the scrub nurse hands the instrument the step needs over: take it wherever it is once it has stopped moving
+    last = None
+    for _ in range(40):
+        p = await pg.evaluate(f"window.__suite.objectPos('instrument-{tool}')")
+        if last and max(abs(a - b) for a, b in zip(p, last)) < 0.002: return p
+        last = p; await pg.wait_for_timeout(700)
+    return last
 async def drag(pg, slot, pts):
     await settle(pg)
+    if isinstance(slot, str): slot = await tool_at(pg, slot)
     sx, sy = await pg.evaluate(f'window.__suite.project({slot[0]},{slot[1]},{slot[2]})')
     await pg.mouse.move(sx, sy); await pg.mouse.down(); await pg.wait_for_timeout(1500)
     for p in pts:
@@ -44,23 +53,23 @@ async def main():
         await pg.get_by_role('button', name='Skip preparation').click()
         await pg.get_by_role('button', name='Surgical instruments').click(); await pg.wait_for_timeout(2500)
         z = -0.22; y0 = 0.995; pad = 1.021
-        await drag(pg, (-0.24, y0, z), [(-0.075, pad, z), (-0.03, pad, z), (0.03, pad, z), (0.075, pad, z)])
+        await drag(pg, 'scalpel', [(-0.075, pad, z), (-0.03, pad, z), (0.03, pad, z), (0.075, pad, z)])
         cut = await pg.evaluate("document.body.innerText.match(/Incision \\d+%/)?.[0]")
         check('pad_incision', cut and int(cut.split()[1][:-1]) >= 85, str(cut))
         await pg.get_by_role('button', name='Heart operation').click(); await pg.wait_for_timeout(2500)
         # the chest is opened with the instruments, layer by layer
         cp = lambda n, u=0.5: pg.evaluate(f"window.__suite.chestPoint('{n}', {u})")
         U = (0, 0.25, 0.5, 0.75, 1)
-        await drag(pg, (-0.24, y0, z), [await cp('skin', u) for u in U])
-        await drag(pg, (-0.24, y0, z), [await cp('deep', u) for u in U])
-        await drag(pg, (-0.14, y0, z), [await cp('spread')])
-        await drag(pg, (-0.19, y0, z), [await cp('phold')])
-        await drag(pg, (0.24, y0, z), [await cp('peri', u) for u in U])
+        await drag(pg, 'scalpel', [await cp('skin', u) for u in U])
+        await drag(pg, 'scalpel', [await cp('deep', u) for u in U])
+        await drag(pg, 'retractor', [await cp('spread')])
+        await drag(pg, 'forceps', [await cp('phold')])
+        await drag(pg, 'scissors', [await cp('peri', u) for u in U])
         lvl = await pg.evaluate('window.__suite.useAnatomy.getState().level')
         st = await pg.evaluate(STEPS)
         check('chest_opened_with_instruments', lvl == 4 and len([x for x in st if 'heart:' in x]) == 5, f'level {lvl} {st}')
         await settle(pg)
-        await drag(pg, (-0.14, y0, z), [tuple(await pg.evaluate('window.__suite.heartPoint(0, 0, 0)'))])
+        await drag(pg, 'retractor', [tuple(await pg.evaluate('window.__suite.heartPoint(0, 0, 0)'))])
         await pg.wait_for_timeout(2500)
         st = await pg.evaluate(STEPS)
         check('atrium_opened', any('opened the left atrium' in s for s in st), str(st[-1:]))
@@ -75,12 +84,12 @@ async def main():
         await click_at(pg, await hp(*M))
         st = await pg.evaluate(STEPS)
         check('mitral_identified', any('identified the mitral valve' in s for s in st), str(st[-2:]))
-        await drag(pg, (-0.19, y0, z), [await hp(M[0], M[1] - 0.009, M[2] + 0.002)])
+        await drag(pg, 'forceps', [await hp(M[0], M[1] - 0.009, M[2] + 0.002)])
         dirs = [(math.cos(math.radians(a)), math.sin(math.radians(a))) for a in (90, 210, 330)]
         ent = [await hp(M[0] + 0.019 * c, M[1] + 0.019 * s_, M[2]) for c, s_ in dirs]
         ext = [await hp(M[0] + 0.007 * c, M[1] + 0.007 * s_, M[2]) for c, s_ in dirs]
-        await drag(pg, (0.14, y0, z), [ent[0], ext[0], ent[1], ext[1], ent[2], ext[2]])
-        await drag(pg, (0.19, y0, z), [await hp(*M)])
+        await drag(pg, 'needleHolder', [ent[0], ext[0], ent[1], ext[1], ent[2], ext[2]])
+        await drag(pg, 'ring', [await hp(*M)])
         # the simulated complication starts when the ring is seated: atrial fibrillation on the monitor
         await wait_js(pg, "window.__suite.useSuite.getState().events.some(e => e.type === 'complication' && e.payload.phase === 'start')", 30000)
         await pg.wait_for_timeout(6000)
@@ -89,7 +98,12 @@ async def main():
         await pg.keyboard.press('m'); await pg.wait_for_timeout(1500)
         ack = await pg.evaluate("window.__suite.useSuite.getState().events.some(e => e.type === 'complication' && e.payload.phase === 'ack')")
         check('complication_acknowledged', ack)
-        await drag(pg, (0.24, y0, z), [ent[0]])
+        if len(sys.argv) > 2:
+            import base64
+            await pg.wait_for_timeout(3000)
+            d = await pg.evaluate("window.__suite.snap([-0.3, 1.6, 0.9], [-1.1, 1.1, -0.1], 50)")
+            open(sys.argv[2] + '/anaes_treat.jpg', 'wb').write(base64.b64decode(d.split(',')[1]))
+        await drag(pg, 'scissors', [ent[0]])
         await settle(pg)
         await pg.get_by_role('button', name='Test the valve').click(); await pg.wait_for_timeout(1500)
         st = await pg.evaluate(STEPS)

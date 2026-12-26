@@ -7,6 +7,7 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { create } from 'zustand';
 import { computeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { loadBodyIndex, loadLayer, loadLayerLo, type BodyIndex, type PartInfo } from '../../body/bodyData';
 import { PATIENT_MATRIX, HEART_BODY } from './Patient';
 import { useSuite } from '../app/store';
@@ -42,7 +43,9 @@ function layerMaterial(color: string, win: { ax: number; ay: number }, opts: THR
       .replace('#include <common>', '#include <common>\nvarying vec3 vBody; uniform float uOpen;')
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
         if (uOpen > 0.01 && vBody.z > 0.0) { vec2 d = (vBody.xy - vec2(${WIN_C.x}, ${WIN_C.y})) / (vec2(${win.ax}, ${win.ay}) * uOpen); if (dot(d, d) < 1.0) discard; }`)
-      .replace('#include <color_fragment>', '#include <color_fragment>\nif (!gl_FrontFacing) diffuseColor.rgb *= 0.55;');
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        if (uOpen > 0.01 && vBody.z > 0.0) { vec2 e = (vBody.xy - vec2(${WIN_C.x}, ${WIN_C.y})) / (vec2(${win.ax}, ${win.ay}) * uOpen); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.5, 0.1, 0.08), (1.0 - smoothstep(1.0, 1.15, dot(e, e))) * 0.7); }
+        if (!gl_FrontFacing) diffuseColor.rgb *= 0.55;`);
   };
   mat.customProgramCacheKey = () => `layer-${win.ax}-${win.ay}`;
   return { mat, u };
@@ -75,6 +78,48 @@ function subset(g: THREE.BufferGeometry, parts: PartInfo[], re: RegExp): THREE.B
   s.computeBoundingSphere(); s.computeBoundingBox();
   (s as unknown as { computeBoundsTree: () => void }).computeBoundsTree();
   return s;
+}
+
+/** What stays in the open chest (body coordinates): once the breastbone is spread, a sternal retractor holds it open
+ *  (blades on the two edges, a toothed rack across the lower end, a crank); once the pericardium is opened, stay
+ *  sutures hold its edges up. Simplified shapes. */
+function SurgicalHardware({ level }: { level: number }) {
+  const steel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#c9ced4', metalness: 0.85, roughness: 0.3 }), []);
+  const thread = useMemo(() => new THREE.MeshStandardMaterial({ color: '#2f5f3a', roughness: 0.6 }), []);
+  const parts = useMemo(() => {
+    const cx = WIN_C.x, cy = WIN_C.y, zs = 0.118;                 // skin over the sternum at body z ≈ 0.118
+    const box = (w: number, h: number, d: number, x: number, y: number, z: number) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+    const g: THREE.BufferGeometry[] = [];
+    const by = cy - 0.03;                                            // blades on the lower half of the incision
+    for (const s of [-1, 1]) {
+      const bx = cx + s * 0.074;
+      g.push(box(0.003, 0.07, 0.03, bx, by, zs - 0.012));              // blade inside the incision, on the sternal edge
+      g.push(box(0.01, 0.07, 0.003, bx + s * 0.005, by, zs + 0.004));  // lip hooked over the edge
+      g.push(box(0.008, 0.06, 0.006, bx + s * 0.009, by - 0.055, zs + 0.01)); // arm down to the rack
+    }
+    g.push(box(0.24, 0.009, 0.007, cx + 0.03, by - 0.088, zs + 0.012)); // toothed rack across the lower end
+    for (let i = 0; i < 18; i++) g.push(box(0.0025, 0.003, 0.003, cx - 0.07 + i * 0.01, by - 0.083, zs + 0.012));
+    g.push(new THREE.CylinderGeometry(0.007, 0.007, 0.025, 12).rotateX(Math.PI / 2).translate(cx + 0.14, by - 0.088, zs + 0.022));   // crank
+    g.push(box(0.04, 0.007, 0.007, cx + 0.14, by - 0.1, zs + 0.034));
+    const retractor = mergeGeometries(g)!;
+    // stay sutures: from the opened pericardium's rim up and out to the wound edge
+    const pc = new THREE.Vector3(HEART_BODY.x, HEART_BODY.y + 0.01, HEART_BODY.z), R = [0.068, 0.082, 0.064];
+    const stays = mergeGeometries([40, 140, 220, 320].map((a) => {
+      const r = 0.92, x = Math.cos(a * Math.PI / 180) * r, y = Math.sin(a * Math.PI / 180) * r;
+      const rim = new THREE.Vector3(pc.x + x * R[0], pc.y + y * R[1], pc.z - 0.4 * R[2] + 0.012);
+      const out = new THREE.Vector3(cx + Math.sign(x) * 0.09, rim.y + Math.sign(y) * 0.02, zs + 0.004);
+      const mid = rim.clone().lerp(out, 0.5).add(new THREE.Vector3(0, 0, 0.03));
+      return new THREE.TubeGeometry(new THREE.CatmullRomCurve3([rim, mid, out]), 20, 0.0007, 5);
+    }))!;
+    return { retractor, stays };
+  }, []);
+  useEffect(() => () => { parts.retractor.dispose(); parts.stays.dispose(); steel.dispose(); thread.dispose(); }, [parts, steel, thread]);
+  return (
+    <>
+      <mesh name="sternal-retractor" geometry={parts.retractor} material={steel} visible={level >= 3} castShadow raycast={() => null} />
+      <mesh name="stay-sutures" geometry={parts.stays} material={thread} visible={level >= 4} raycast={() => null} />
+    </>
+  );
 }
 
 export function AnatomyLayers({ level, interactive }: { level: number; interactive: boolean }) {
@@ -155,6 +200,7 @@ export function AnatomyLayers({ level, interactive }: { level: number; interacti
           <mesh key={l.key} name={`layer-${l.key}`} geometry={l.geo} material={l.mat.mat} visible={level >= l.depth}
             onPointerDown={pick(l)} ref={(m) => { if (m) m.raycast = acceleratedRaycast; }} />
         ))}
+        <SurgicalHardware level={level} />
         {/* the pericardium: a fibrous sac around the heart (approximate educational shape) */}
         <mesh name="layer-pericardium" geometry={periGeo} material={peri.mat} visible={level >= 3}
           position={[HEART_BODY.x, HEART_BODY.y + 0.01, HEART_BODY.z]} scale={[0.068, 0.082, 0.064]} onPointerDown={pick(null)} />

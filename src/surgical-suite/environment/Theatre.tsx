@@ -44,6 +44,46 @@ function Clock() {
   );
 }
 
+/** The wall display of the light-handle camera: the operative field seen from above, live (a small render every few
+ *  frames; less often on the Quest). */
+function FieldCamera() {
+  const { gl, scene } = useThree();
+  const rt = useMemo(() => new THREE.WebGLRenderTarget(QUEST ? 256 : 448, QUEST ? 150 : 256, { colorSpace: THREE.SRGBColorSpace }), []);
+  const cam = useMemo(() => { const c = new THREE.PerspectiveCamera(34, 448 / 256, 0.05, 6); c.position.set(-0.6, 1.98, -0.78); c.lookAt(-0.62, 1.1, -0.93); return c; }, []);
+  const n = useRef(0);
+  useFrame(() => {
+    if (n.current++ % (QUEST ? 12 : 4) !== 0) return;
+    const xr = gl.xr.enabled, sh = gl.shadowMap.autoUpdate, prev = gl.getRenderTarget();
+    gl.xr.enabled = false; gl.shadowMap.autoUpdate = false;
+    gl.setRenderTarget(rt); gl.render(scene, cam); gl.setRenderTarget(prev);
+    gl.xr.enabled = xr; gl.shadowMap.autoUpdate = sh;
+  });
+  useEffect(() => () => rt.dispose(), [rt]);
+  return (
+    <group position={[0.95, 1.85, -3.442]}>
+      <mesh name="field-camera-display"><planeGeometry args={[1.2, 0.69]} /><meshBasicMaterial map={rt.texture} toneMapped={false} /></mesh>
+      <Sign text="Field camera" position={[-0.42, 0.42, 0]} rotation={[0, 0, 0]} />
+    </group>
+  );
+}
+
+/** The count board on the wall: the safety checklist steps; the swab, needle and instrument counts are left blank (not simulated). */
+function CountBoard() {
+  const tex = useMemo(() => {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 360; const g = c.getContext('2d')!;
+    g.fillStyle = '#f7f8f9'; g.fillRect(0, 0, 512, 360);
+    g.fillStyle = '#1d2a3a'; g.font = '700 30px Inter Variable, system-ui, sans-serif'; g.fillText('Theatre 1 · count board', 24, 46);
+    g.font = '500 22px Inter Variable, system-ui, sans-serif'; g.fillStyle = '#3d4148';
+    g.fillText('Patient: simulated patient (training)', 24, 86);
+    const rows: [string, string][] = [['Sign in', '✓'], ['Time out', '✓'], ['Sign out', '—'], ['Swabs', '—'], ['Needles', '—'], ['Instruments', '—']];
+    rows.forEach(([a, b], i) => { g.fillStyle = '#3d4148'; g.fillText(a, 24, 132 + i * 36); g.fillStyle = '#1f7a45'; g.fillText(b, 300, 132 + i * 36); });
+    g.strokeStyle = '#c6cbd1'; g.lineWidth = 2; g.strokeRect(10, 10, 492, 340);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  }, []);
+  useEffect(() => () => tex.dispose(), [tex]);
+  return <mesh position={[-2.4, 1.6, -3.46]}><planeGeometry args={[0.96, 0.68]} /><meshStandardMaterial map={tex} roughness={0.6} /></mesh>;
+}
+
 function Sign({ text, position, rotation }: { text: string; position: [number, number, number]; rotation: [number, number, number] }) {
   const tex = useMemo(() => {
     const c = document.createElement('canvas'); c.width = 512; c.height = 128; const g = c.getContext('2d')!;
@@ -134,6 +174,8 @@ export function Theatre({ variant, doorOpen, onColliders, onFloorDoubleClick, tr
       ))}
       <SlidingDoor open={doorOpen} />
       <Clock />
+      <FieldCamera />
+      <CountBoard />
       <Sign text="Scrub area" position={[-3.44, 2.05, 4.15]} rotation={[0, Math.PI / 2, 0]} />
       <Sign text="Theatre 1" position={[-0.2, 2.25, 3.52]} rotation={[0, 0, 0]} />
       <TheatreLights />

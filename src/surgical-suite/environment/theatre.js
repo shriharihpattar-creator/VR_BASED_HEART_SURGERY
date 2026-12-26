@@ -308,6 +308,15 @@ function anaesthesia(b) {
   // breathing circuit hoses towards the head of the table
   b.tube('blueAccent', [P(0.1, 1.0, 0.3), [x + 0.55, 1.15, z + 0.05], [x + 0.95, 1.08, z + 0.02]], 0.014);
   b.tube('blueAccent', [P(0.18, 1.0, 0.3), [x + 0.55, 1.1, z - 0.08], [x + 0.95, 1.05, z - 0.02]], 0.014);
+  // breathing system: CO2 absorber canister, APL valve, reservoir bag on its arm, vaporiser dials, oxygen flush
+  b.cyl('glass', 0.07, 0.07, 0.2, P(0.25, 0.68, 0.33), [0, 0, 0], 24);
+  b.cyl('blueAccent', 0.062, 0.062, 0.16, P(0.25, 0.68, 0.33), [0, 0, 0], 20);
+  b.cyl('graphite', 0.075, 0.075, 0.03, P(0.25, 0.8, 0.33), [0, 0, 0], 24);
+  b.cyl('graphite', 0.02, 0.02, 0.05, P(0.3, 0.86, 0.36), [0, 0, 0], 12);
+  b.rod('steel', P(0.3, 0.86, 0.38), P(0.3, 0.86, 0.5), 0.008);
+  b.lathe('black', [[0, 0], [0.02, 0.01], [0.075, 0.07], [0.085, 0.15], [0.06, 0.22], [0.015, 0.25], [0, 0.25]], P(0.3, 0.61, 0.5), [0, 0, 0], 24);
+  for (const dx of [-0.17, 0.17]) b.cyl('white', 0.03, 0.03, 0.02, P(dx, 1.19, 0.19), [Math.PI / 2, 0, ry], 20);
+  b.cyl('graphite', 0.035, 0.035, 0.012, P(0.05, 1.05, 0.36), [Math.PI / 2, 0, 0], 16);
   b.collide(x - 0.4, z - 0.4, x + 0.45, z + 0.4);
 }
 
@@ -339,7 +348,7 @@ function backTable(b) {
 }
 
 function kickBucket(b) {
-  const x = 0.95, z = 0.15;
+  const x = 1.2, z = 0.5;
   b.torus('steel', 0.2, 0.012, [x, 0.06, z], [Math.PI / 2, 0, 0], Math.PI * 2, 32);
   for (let i = 0; i < 3; i++) { const a = (i / 3) * Math.PI * 2; b.sphere('rubber', 0.02, [x + Math.cos(a) * 0.2, 0.02, z + Math.sin(a) * 0.2], 8); }
   b.lathe('steel', [[0, 0.07], [0.15, 0.07], [0.18, 0.34], [0.185, 0.35]], [x, 0, z], [0, 0, 0], 28);
@@ -447,6 +456,37 @@ function hybridSuite(b) {
   for (let i = 0; i < 4; i++) b.rbox('apron', [0.14, 0.95, 0.42], 0.05, [-3.32 + i * 0.22, 1.25, 3.2], [0, Math.PI / 2, 0.04 * (i - 1.5)]);
 }
 
+/** Forced-air warming unit at the foot of the table, its hose under the drape. */
+function warmer(b) {
+  const x = 1.25, z = -1.25;
+  b.rod('steel', [x, 0.06, z], [x, 0.95, z], 0.014);
+  for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.3; b.rod('steel', [x, 0.06, z], [x + Math.cos(a) * 0.22, 0.04, z + Math.sin(a) * 0.22], 0.01); b.sphere('rubber', 0.022, [x + Math.cos(a) * 0.22, 0.022, z + Math.sin(a) * 0.22], 8); }
+  b.rbox('offWhite', [0.3, 0.26, 0.24], 0.03, [x, 0.92, z]);
+  b.rbox('screen', [0.1, 0.05, 0.004], 0.004, [x - 0.06, 0.98, z + 0.122]);
+  b.tube('white', [[x - 0.05, 0.86, z + 0.1], [x - 0.3, 0.72, z + 0.25], [x - 0.5, 0.86, z + 0.35], [0.98, 0.95, -0.95]], 0.03, false, 40);
+  b.collide(x - 0.25, z - 0.25, x + 0.25, z + 0.25);
+}
+
+/** Swab counting rack (pockets for used swabs) behind the scrub nurse. */
+function swabRack(b) {
+  const x = 1.45, z = 0.05;
+  b.rod('steel', [x - 0.25, 0.05, z], [x - 0.25, 1.4, z], 0.012); b.rod('steel', [x + 0.25, 0.05, z], [x + 0.25, 1.4, z], 0.012);
+  b.rod('steel', [x - 0.25, 1.4, z], [x + 0.25, 1.4, z], 0.012);
+  for (const dx of [-0.25, 0.25]) b.rod('steel', [x + dx, 0.05, z - 0.18], [x + dx, 0.05, z + 0.18], 0.012);
+  for (let r = 0; r < 2; r++) for (let c = 0; c < 5; c++) b.rbox('bag', [0.085, 0.16, 0.02], 0.008, [x - 0.2 + c * 0.1, 1.25 - r * 0.2, z]);
+  b.collide(x - 0.3, z - 0.22, x + 0.3, z + 0.22);
+}
+
+/** Wall items: the field-camera display and the count board (both drawn live by the app), the theatre control panel by
+ *  the door, medical gas outlets. */
+function wallItems(b) {
+  b.rbox('graphite', [1.26, 0.76, 0.05], 0.015, [0.95, 1.85, -3.47]);                        // field-camera display frame
+  b.rbox('offWhite', [1.0, 0.72, 0.03], 0.01, [-2.4, 1.6, -3.48]);                            // count board
+  b.rbox('graphite', [0.5, 0.34, 0.03], 0.01, [0.4, 1.45, 3.47]);                             // control panel by the door
+  for (let i = 0; i < 6; i++) b.rbox(i % 3 === 1 ? 'screen' : 'grey', [0.12, 0.08, 0.004], 0.006, [0.24 + (i % 3) * 0.16, 1.52 - Math.floor(i / 3) * 0.13, 3.453]);
+  for (const [i, k] of ['white', 'blueAccent', 'black', 'grey'].entries()) b.cyl(k, 0.02, 0.02, 0.03, [3.47, 1.45, -1.2 + i * 0.12], [0, 0, Math.PI / 2], 12);
+}
+
 // ───────────────────────────── scrub area ─────────────────────────────
 function scrubArea(b) {
   const x = 0.5, cz = 5.0, ry = -Math.PI / 2;      // sink along the east wall, facing −x
@@ -480,6 +520,8 @@ function linesAndSuction(b) {
   b.rbox('offWhite', [0.1, 0.12, 0.07], 0.015, [sx, 1.12, sz]);
   b.cyl('screen', 0.03, 0.03, 0.01, [sx, 1.13, sz + 0.04], [Math.PI / 2, 0, 0], 20);
   b.tube('bag', [[sx + 0.1, 1.06, sz], [sx + 0.3, 1.25, sz + 0.25], [-0.55, 1.24, -1.12], [-0.45, 1.21, -1.0]], 0.006, false, 48);
+  // Yankauer suction tip resting on the drape beside the field
+  b.tube('glass', [[-0.45, 1.21, -1.0], [-0.4, 1.205, -1.045], [-0.34, 1.2, -1.07], [-0.31, 1.19, -1.065]], 0.0055, false, 24);
   // ECG leads and the pulse-oximeter cable: from under the drape at the shoulders to the monitor boom
   for (const [dz, k] of [[-0.12, 'graphite'], [0.0, 'white'], [0.12, 'red']]) b.tube(k, [[-0.93, 1.1, -0.9 + dz], [-1.0, 1.35, -1.05 + dz * 0.3], [-1.05, 1.55, -1.25]], 0.004, false, 32);
   b.tube('grey', [[-0.6, 1.08, -0.62], [-0.9, 1.0, -0.5], [-1.3, 0.98, -0.8]], 0.004, false, 32);
@@ -515,6 +557,7 @@ export function buildSuite(variant = 'cardiac') {
   const b = new Builder();
   shell(b); canopy(b); table(b); mayoStand(b); surgicalLights(b); anaesthesia(b); anaesthesiaBoom(b);
   backTable(b); kickBucket(b); esuCart(b); ivPole(b, -1.05, 0.25); defibCart(b); cabinets(b); monitorsAndBoomScreens(b); scrubArea(b); linesAndSuction(b); backTableSet(b); prepTrolley(b);
+  warmer(b); swabRack(b); wallItems(b);
   if (variant === 'cardiac') heartLungMachine(b); else hybridSuite(b);
   return { parts: b.parts, colliders: b.colliders };
 }

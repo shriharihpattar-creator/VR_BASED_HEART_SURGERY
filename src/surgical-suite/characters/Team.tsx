@@ -11,11 +11,12 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { useSuite } from '../app/store';
 import type { Speaker } from '../types';
 import { SPEAKER_NAME } from '../dialogue/lines';
+import { teamCue } from './teamCue';
 
 export interface Member { role: Speaker; file: string; pos: [number, number, number]; yaw: number; scrubbed: boolean }
 export const TEAM: Member[] = [
   { role: 'SURGEON', file: 'surgeon.glb', pos: [-0.6, 0, -1.52], yaw: 0, scrubbed: true },               // across the table, at the chest
-  { role: 'SCRUB_NURSE', file: 'scrubnurse.glb', pos: [0.82, 0, -0.32], yaw: -2.0, scrubbed: true },      // by the instrument trolley
+  { role: 'SCRUB_NURSE', file: 'scrubnurse.glb', pos: [0.72, 0, 0.0], yaw: -1.87, scrubbed: true },        // at the instrument tray, facing it
   { role: 'ANAESTHETIST', file: 'anaesthetist.glb', pos: [-1.2, 0, -0.25], yaw: 1.2, scrubbed: false },    // at the head end
 ];
 const LOOK = {
@@ -48,6 +49,44 @@ function aim(bone: THREE.Bone, child: THREE.Object3D, dir: THREE.Vector3, k = 1)
   bone.quaternion.slerp(local, k);
 }
 
+/** Two-bone arm IK: put the hand at `target` (world), the elbow bending towards `pole`, blended by `k`. */
+function reach(up: THREE.Bone, lo: THREE.Bone, hand: THREE.Bone, target: THREE.Vector3, pole: THREE.Vector3, k: number) {
+  if (k <= 0.001) return;
+  up.updateWorldMatrix(true, true);
+  const S = up.getWorldPosition(new THREE.Vector3()), E0 = lo.getWorldPosition(new THREE.Vector3()), H0 = hand.getWorldPosition(new THREE.Vector3());
+  const a = S.distanceTo(E0), b = E0.distanceTo(H0);
+  const toT = target.clone().sub(S); const d = THREE.MathUtils.clamp(toT.length(), Math.abs(a - b) + 0.01, a + b - 0.005);
+  const u = toT.normalize();
+  const p = pole.clone().sub(u.clone().multiplyScalar(pole.dot(u))).normalize();
+  const ca = THREE.MathUtils.clamp((a * a + d * d - b * b) / (2 * a * d), -1, 1), sa = Math.sqrt(1 - ca * ca);
+  const E = S.clone().addScaledVector(u, a * ca).addScaledVector(p, a * sa);
+  const T = S.clone().addScaledVector(u, d);
+  aim(up, lo, E.clone().sub(S), k); up.updateWorldMatrix(false, true);
+  aim(lo, hand, T.sub(lo.getWorldPosition(new THREE.Vector3())), k);
+}
+/** Curl a hand's fingers towards the palm by `k` (0 open … 1 a firm grip); returns the palm centre (world). */
+function grip(B: Record<string, THREE.Bone>, s: 'l' | 'r', k: number): THREE.Vector3 | null {
+  const hand = B[`hand_${s}`], mid = B[`middle_01_${s}`], ix = B[`index_01_${s}`], pk = B[`pinky_01_${s}`];
+  if (!hand || !mid || !ix || !pk) return null;
+  hand.updateWorldMatrix(true, true);
+  const h = hand.getWorldPosition(new THREE.Vector3()), f = mid.getWorldPosition(new THREE.Vector3()).sub(h).normalize();
+  const l = pk.getWorldPosition(new THREE.Vector3()).sub(ix.getWorldPosition(new THREE.Vector3())).normalize();
+  if (s === 'l') l.negate();
+  const n = new THREE.Vector3().crossVectors(l, f).normalize();                       // palm side
+  const palm = h.clone().lerp(mid.getWorldPosition(new THREE.Vector3()), 0.6).addScaledVector(n, 0.012);
+  if (k > 0.01) for (const fin of ['index', 'middle', 'ring', 'pinky']) [0.9, 1.0, 0.6].forEach((a, i) => {
+    const b = B[`${fin}_0${i + 1}_${s}`]; if (!b) return;
+    b.updateWorldMatrix(true, false);
+    const wq = new THREE.Quaternion().setFromAxisAngle(l, a * k).multiply(b.getWorldQuaternion(new THREE.Quaternion()));
+    b.quaternion.copy(b.parent!.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(wq));
+  });
+  return palm;
+}
+/** Where the scrub nurse holds out an instrument for the learner: above the front of the tray, towards the learner. */
+const HANDOVER = new THREE.Vector3(0.1, 1.17, -0.02);
+/** The syringe pump on the IV pole (theatre.js ivPole at -1.05, 0.25). */
+const PUMP = new THREE.Vector3(-0.93, 1.25, 0.31);
+
 interface Lid { pivot: THREE.Object3D }
 interface Rig { root: THREE.Group; bones: Record<string, THREE.Bone>; rest: Map<THREE.Bone, THREE.Quaternion>; mask: THREE.Object3D | null; head0: THREE.Quaternion; lids: Lid[] }
 
@@ -63,6 +102,34 @@ function bindLoose(scene: THREE.Group, bones: Record<string, THREE.Bone>) {
   holder.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh && !(me as THREE.SkinnedMesh).isSkinnedMesh && !(o.parent as THREE.Bone)?.isBone) loose.push(me); });
   const face = loose.filter((me) => /eyebrow|eyelash|high-poly/i.test(me.name + (me.material as THREE.Material).name));
   if (bones.head) for (const me of face) bones.head.attach(me);
+}
+
+/** One character's scrub top has no skinning; another character wears the same top (same garment, same vertex order)
+ *  with skinning weights. Copy those weights, by vertex and by bone name, so the top follows the arms and the body. */
+function borrowSkin(dst: THREE.Group, src: THREE.Group) {
+  const skinned: THREE.SkinnedMesh[] = []; src.traverse((o) => { if ((o as THREE.SkinnedMesh).isSkinnedMesh) skinned.push(o as THREE.SkinnedMesh); });
+  let body: THREE.SkinnedMesh | null = null; const loose: THREE.Mesh[] = [];
+  dst.traverse((o) => {
+    const me = o as THREE.SkinnedMesh; if (!me.isMesh) return;
+    if (me.isSkinnedMesh) { if (!body && /body/i.test((me.material as THREE.Material).name)) body = me; }
+    else if (/casualsuit/i.test(me.name)) loose.push(me);
+  });
+  const b = body as THREE.SkinnedMesh | null; if (!b) return;
+  for (const me of loose) {
+    const n = me.geometry.getAttribute('position').count;
+    const from = skinned.find((x) => /casualsuit/i.test(x.name) && x.geometry.getAttribute('position').count === n); if (!from) continue;
+    const map = from.skeleton.bones.map((bn) => b.skeleton.bones.findIndex((d) => d.name === bn.name));
+    if (map.some((i) => i < 0)) continue;
+    const g = me.geometry.clone(); g.applyMatrix4(b.matrix.clone().invert().multiply(me.matrix));
+    const si = from.geometry.getAttribute('skinIndex'), sw = from.geometry.getAttribute('skinWeight');
+    const idx = new Uint16Array(n * 4), wt = new Float32Array(n * 4);
+    for (let k = 0; k < n; k++) for (let c = 0; c < 4; c++) { idx[k * 4 + c] = map[si.getComponent(k, c)]; wt[k * 4 + c] = sw.getComponent(k, c); }
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(idx, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(wt, 4));
+    const sk = new THREE.SkinnedMesh(g, me.material); sk.name = me.name; sk.castShadow = true; sk.frustumCulled = false;
+    sk.position.copy(b.position); sk.quaternion.copy(b.quaternion); sk.scale.copy(b.scale);
+    b.parent!.add(sk); sk.bind(b.skeleton, b.bindMatrix);
+    me.removeFromParent(); me.geometry.dispose();
+  }
 }
 
 /** Eyelids for blinking (the models have no shape keys): a thin skin-coloured shell over the upper-back of each eyeball,
@@ -170,9 +237,11 @@ function dressSterile(scene: THREE.Group) {
         sh.fragmentShader = sh.fragmentShader
           .replace('#include <common>', `#include <common>\nvarying float vGlove; varying float vSleeve;`)
           .replace('#include <color_fragment>', `#include <color_fragment>
-            float gl = smoothstep(0.35, 0.6, vGlove), sl = smoothstep(0.35, 0.6, vSleeve) * (1.0 - gl);
+            float gl = smoothstep(0.3, 0.42, vGlove), sl = smoothstep(0.35, 0.6, vSleeve) * (1.0 - gl);
+            float cuff = smoothstep(0.3, 0.36, vGlove) * (1.0 - smoothstep(0.42, 0.5, vGlove));   // the glove's cuff rolled over the sleeve
             diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${GLOVE.r.toFixed(3)}, ${GLOVE.g.toFixed(3)}, ${GLOVE.b.toFixed(3)}), gl);
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${GOWN.r.toFixed(3)}, ${GOWN.g.toFixed(3)}, ${GOWN.b.toFixed(3)}) * 0.92, sl);`);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(${GOWN.r.toFixed(3)}, ${GOWN.g.toFixed(3)}, ${GOWN.b.toFixed(3)}) * 0.92, sl);
+            diffuseColor.rgb *= 1.0 - 0.12 * cuff;`);
       };
       mat.customProgramCacheKey = () => 'sterile-dress';
       mat.needsUpdate = true;
@@ -186,6 +255,10 @@ function Person({ m, rig, seed }: { m: Member; rig: Rig; seed: number }) {
   const lastWord = useRef(0);
   const look = useRef(new THREE.Quaternion());
   const blink = useRef({ next: 1.5 + seed * 1.3, t0: -1 });
+  const grp = useRef<THREE.Group>(null);
+  // the team's jobs: the nurse's hand-over (reach to the tray, then hold the instrument out), the surgeon's assisting
+  // hands, the anaesthetist at the syringe pump; k* ease each pose in and out
+  const job = useRef({ phase: 'idle' as 'idle' | 'reach' | 'hold', tool: null as string | null, t0: 0, k: 0, shift: new THREE.Vector3(), yaw: 0 });
   useEffect(() => useSuite.subscribe((s, p) => {
     if (s.subtitle?.speaker === m.role && s.speaking !== p.speaking) lastWord.current = performance.now();
   }), [m.role]);
@@ -211,8 +284,58 @@ function Person({ m, rig, seed }: { m: Member; rig: Rig; seed: number }) {
       const cur = B.hand_r.getWorldPosition(new THREE.Vector3()).sub(B.lowerarm_r.getWorldPosition(new THREE.Vector3())).normalize();
       aim(B.lowerarm_r, B.hand_r, cur.add(up.multiplyScalar(0.6 * g)));
     }
-    // task movements: the scrub nurse reaches to the instrument tray now and then; the surgeon leans over the field
-    if (m.role === 'SCRUB_NURSE' && B.upperarm_r && B.lowerarm_r && B.hand_r) {
+    // the team's jobs
+    const J = job.current, nowS = performance.now() / 1000;
+    const side = new THREE.Vector3(Math.cos(m.yaw), 0, -Math.sin(m.yaw));          // the character's left (local +x) in world
+    const down = new THREE.Vector3(0, -1, 0);
+    let lookAt: THREE.Vector3 | null = null, goal = new THREE.Vector3(), shiftTo = new THREE.Vector3(), yawTo = 0, active = false;
+    if (m.role === 'SCRUB_NURSE') {
+      const P = teamCue.present;
+      if (P && J.tool !== P.tool) { J.tool = P.tool; J.phase = 'reach'; J.t0 = nowS; teamCue.nurseHolding = false; }
+      if (!P && J.phase !== 'idle') { J.phase = 'idle'; J.tool = null; teamCue.nurseHolding = false; }
+      if (J.phase === 'reach' && nowS - J.t0 > 0.9) { J.phase = 'hold'; teamCue.nurseHolding = true; }
+      if (P && J.phase !== 'idle') {
+        active = true;
+        goal = J.phase === 'reach' ? P.slot.clone().add(new THREE.Vector3(0, 0.03, 0)) : HANDOVER.clone();
+        // a small step towards the instrument while reaching for it (feet stay planted otherwise)
+        const flat = new THREE.Vector3(goal.x - m.pos[0], 0, goal.z - m.pos[2]);
+        if (J.phase === 'reach') shiftTo = flat.clone().setLength(Math.max(0, Math.min(0.22, flat.length() - 0.5)));
+        lookAt = J.phase === 'reach' ? goal : camera.getWorldPosition(new THREE.Vector3());
+      }
+    } else if (m.role === 'SURGEON') {
+      const w = teamCue.work;
+      if (w && Math.hypot(w.x - m.pos[0], w.z - m.pos[2]) < 0.9) { active = true; goal = w.clone(); lookAt = w; }
+    } else if (m.role === 'ANAESTHETIST') {
+      const c = useSuite.getState().complication;
+      if (c && c.phase === 'acked') {
+        active = true; goal = PUMP.clone().add(new THREE.Vector3(0, Math.max(0, Math.sin(nowS * 3)) * -0.01, 0)); lookAt = PUMP;
+        const flat = new THREE.Vector3(PUMP.x - m.pos[0], 0, PUMP.z - m.pos[2]);
+        shiftTo = flat.clone().setLength(Math.max(0, flat.length() - 0.45));
+        yawTo = Math.atan2(flat.x, flat.z) - m.yaw; yawTo = Math.atan2(Math.sin(yawTo), Math.cos(yawTo));
+      }
+    }
+    J.k = THREE.MathUtils.damp(J.k, active ? 1 : 0, 5, dt);
+    J.shift.x = THREE.MathUtils.damp(J.shift.x, shiftTo.x, 4, dt); J.shift.z = THREE.MathUtils.damp(J.shift.z, shiftTo.z, 4, dt);
+    J.yaw = THREE.MathUtils.damp(J.yaw, yawTo, 3, dt);
+    if (grp.current) { grp.current.position.set(m.pos[0] + J.shift.x, m.pos[1], m.pos[2] + J.shift.z); grp.current.rotation.y = m.yaw + J.yaw; grp.current.updateMatrixWorld(true); }
+    if (J.k > 0.01 && B.upperarm_r && B.lowerarm_r && B.hand_r) {
+      // lean the trunk towards the work, then reach with the arm(s)
+      if (B.spine_02) B.spine_02.rotateX(0.22 * J.k * (m.role === 'ANAESTHETIST' ? 0.4 : 1));
+      rig.root.updateMatrixWorld(true);
+      const sideNow = side.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), J.yaw);
+      if (m.role === 'SURGEON' && B.upperarm_l && B.lowerarm_l && B.hand_l) {
+        // both hands either side of the work, a little above it and towards himself: holding the tissue open
+        // both hands on the near edge of the wound (his side of the table), either side of the work: holding it open
+        const gx = THREE.MathUtils.clamp(goal.x, -0.8, -0.46), gy = Math.max(goal.y, 1.15) + 0.03;
+        reach(B.upperarm_l, B.lowerarm_l, B.hand_l, new THREE.Vector3(gx + 0.065, gy, -1.035), sideNow.clone().add(down.clone().multiplyScalar(0.7)), J.k);
+        reach(B.upperarm_r, B.lowerarm_r, B.hand_r, new THREE.Vector3(gx - 0.065, gy, -1.035), sideNow.clone().negate().add(down.clone().multiplyScalar(0.7)), J.k);
+      } else reach(B.upperarm_r, B.lowerarm_r, B.hand_r, goal, sideNow.clone().negate().add(down.clone().multiplyScalar(0.8)), J.k);
+    }
+    // hands: the nurse grips the instrument she holds out; the surgeon's hands half-close on the tissue
+    if (m.role === 'SCRUB_NURSE') { const palm = grip(B, 'r', J.phase === 'hold' ? J.k * 0.75 : 0); if (palm) teamCue.nurseHand.copy(palm); }
+    else if (m.role === 'SURGEON' && J.k > 0.01) { grip(B, 'l', 0.45 * J.k); grip(B, 'r', 0.45 * J.k); }
+    // idle task movement: the scrub nurse reaches to the instrument tray now and then; the surgeon leans over the field
+    if (m.role === 'SCRUB_NURSE' && J.k < 0.05 && B.upperarm_r && B.lowerarm_r && B.hand_r) {
       const ph = (t % 11) / 11, k = ph < 0.18 ? Math.sin((ph / 0.18) * Math.PI) : 0;
       if (k > 0.01) {
         rig.root.updateMatrixWorld(true);
@@ -230,13 +353,13 @@ function Person({ m, rig, seed }: { m: Member; rig: Rig; seed: number }) {
       const hp = head.getWorldPosition(new THREE.Vector3());
       // speaking: towards the learner; otherwise at their own work (the surgeon at the heart above the field, the scrub
       // nurse at the instruments, the anaesthetist between the monitor and the patient's head)
-      const target = s > 0.2 ? camera.getWorldPosition(new THREE.Vector3()) : idleLook(m.role, t);
+      const target = s > 0.2 ? camera.getWorldPosition(new THREE.Vector3()) : lookAt ? lookAt.clone() : idleLook(m.role, t);
       const toT = target.sub(hp);
-      const yawWorld = Math.atan2(toT.x, toT.z) - m.yaw;
+      const yawWorld = Math.atan2(toT.x, toT.z) - m.yaw - J.yaw;
       const yaw = THREE.MathUtils.clamp(Math.atan2(Math.sin(yawWorld), Math.cos(yawWorld)), -1.05, 1.05);
       const pitch = THREE.MathUtils.clamp(-Math.atan2(toT.y, Math.hypot(toT.x, toT.z)), -0.45, 0.45) + Math.sin(t * 5.3) * 0.05 * s;
       const Y = new THREE.Vector3(0, 1, 0);
-      const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(Y, m.yaw + yaw * 0.7);
+      const right = new THREE.Vector3(1, 0, 0).applyAxisAngle(Y, m.yaw + J.yaw + yaw * 0.7);
       const want = new THREE.Quaternion().setFromAxisAngle(right, pitch * 0.8).multiply(new THREE.Quaternion().setFromAxisAngle(Y, yaw * 0.7));
       look.current.slerp(want, 1 - Math.exp(-dt * 3));
       const parentQ = head.parent!.getWorldQuaternion(new THREE.Quaternion());
@@ -260,7 +383,7 @@ function Person({ m, rig, seed }: { m: Member; rig: Rig; seed: number }) {
     }
   });
   return (
-    <group position={m.pos} rotation-y={m.yaw} name={`team-${m.role.toLowerCase()}`}>
+    <group ref={grp} position={m.pos} rotation-y={m.yaw} name={`team-${m.role.toLowerCase()}`}>
       <primitive object={rig.root} />
       <NameTag role={m.role} />
     </group>
@@ -298,6 +421,9 @@ export function Team() {
     });
     return () => { alive = false; };
   }, []);
+  // the scrub nurse's top borrows its skinning from the anaesthetist's identical top
+  const borrowed = useRef(false);
+  useEffect(() => { if (!borrowed.current && rigs[1] && rigs[2]) { borrowed.current = true; borrowSkin(rigs[1].root, rigs[2].root); } }, [rigs]);
   useEffect(() => () => {
     for (const r of rigs) r?.root.traverse((o) => { const me = o as THREE.Mesh; if (me.isMesh) { me.geometry.dispose(); const ms = Array.isArray(me.material) ? me.material : [me.material]; for (const x of ms) { for (const v of Object.values(x)) if ((v as THREE.Texture)?.isTexture) (v as THREE.Texture).dispose(); x.dispose(); } } });
   }, [rigs]);

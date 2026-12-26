@@ -18,6 +18,7 @@ import type { Hand } from '../types';
 import { useAnatomy, CHEST_VIEW } from '../anatomy/AnatomyLayers';
 import { HEART_BODY } from '../anatomy/Patient';
 import { MIDLINE_SKIN } from '../environment/drapeHeight.js';
+import { teamCue } from '../characters/teamCue';
 
 export type InstrumentId = 'scalpel' | 'forceps' | 'retractor' | 'needleHolder' | 'ring' | 'scissors';
 export const INSTRUMENT_NAME: Record<InstrumentId, string> = { scalpel: 'scalpel', forceps: 'forceps', retractor: 'retractor', needleHolder: 'needle holder', ring: 'annuloplasty ring', scissors: 'scissors' };
@@ -182,7 +183,9 @@ function buildInstrument(id: InstrumentId) {
   const hit = new THREE.Mesh(new THREE.BoxGeometry(size.x + 0.012, Math.max(size.y, 0.012) + 0.006, Math.max(size.z, 0.014) + 0.012), new THREE.MeshBasicMaterial({ visible: false }));
   hit.position.copy(c); hit.name = `instrument-${id}`; g.add(hit);
   g.position.set(...SLOT[id]); g.quaternion.copy(REST_Q); g.name = `tool-${id}`;
-  return { group: g, tip };
+  // where the scrub nurse holds it when she hands it over: near the working end, so the handle faces the learner
+  const hold = new THREE.Vector3(box.max.x - size.x * 0.3, c.y, c.z);
+  return { group: g, tip, hold };
 }
 
 type PointerPose = { pointerPosition: THREE.Vector3; pointerQuaternion: THREE.Quaternion };
@@ -301,7 +304,7 @@ export function Instruments({ active }: { active: boolean }) {
     if (st.act === 'lcut') say(st.cut === 'skin' ? 'chest.skin' : st.cut === 'deep' ? 'chest.deep' : 'chest.peri');
     else if (st.act === 'spread') say('chest.spread');
     else if (st.act === 'identify') say('heart.identify');
-    else if (st.act === 'pick') say('heart.select');
+    else if (st.act === 'pick') say(`give.${st.tool}`);
     else if (st.act === 'hstitch' && st.n === 0) say('heart.stitch');
     else if (st.act === 'press') say('heart.test');
   };
@@ -543,16 +546,41 @@ export function Instruments({ active }: { active: boolean }) {
       (chestMark.current.material as THREE.MeshBasicMaterial).color.set(st?.act === 'phold' ? '#ffcf33' : '#ffb547');
     }
   };
+  /** Where the learner is working in this step (the surgeon assists there), or null. */
+  const workPoint = (st: Step | undefined): THREE.Vector3 | null => {
+    if (!st) return null;
+    if (st.act === 'lcut' && st.cut) return cutPoint(st.cut, Math.min(1, chest.current.segs.filter(Boolean).length / SEGS + 0.15));
+    if (st.act === 'spread') return SPREAD_AT;
+    if (st.act === 'phold' || (st.act === 'pick' && st.layer === 3)) return PERI_MARK;
+    if (st.act === 'pick' && st.layer !== undefined) return null;
+    const r = examHeart.root;
+    if (useSkills.getState().mode === 'heart' && r && st.layer === undefined && st.act !== 'press') return r.getWorldPosition(new THREE.Vector3());
+    return null;
+  };
   // the task: watch the held instrument's tip against the pad
   const tipW = new THREE.Vector3();
   let lastBuzz = 0;
   useFrame((state, dt) => {
     const t = state.clock.elapsedTime;
     const st = current();
-    // instruments not in hand ease back to their places on the tray
+    // the team: the instrument this step needs (the scrub nurse hands it over), and where the learner works (the
+    // surgeon's hands assist there)
+    const pres = active && st && st.act === 'pick' && held.current?.id !== st.tool ? st.tool : null;
+    if (!pres) teamCue.present = null;
+    else if (teamCue.present?.tool !== pres) teamCue.present = { tool: pres, slot: new THREE.Vector3(...SLOT[pres]) };
+    teamCue.work = active ? workPoint(st) : null;
+    // instruments not in hand ease back to their places on the tray, except the one in the scrub nurse's hand
     for (const id of ORDER) {
       if (held.current?.id === id) continue;
       const g = tools[id].group; const k = 1 - Math.exp(-dt * 10);
+      if (pres === id && teamCue.nurseHolding) {
+        // handle towards the learner, working end towards the nurse, the hold point in her hand
+        const to = new THREE.Vector3(teamCue.nurseHand.x - camera.position.x, 0, teamCue.nurseHand.z - camera.position.z).normalize();
+        const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(1, 0, 0), to.add(new THREE.Vector3(0, -0.25, 0)).normalize());
+        const p = teamCue.nurseHand.clone().sub(tools[id].hold.clone().applyQuaternion(q));
+        g.position.lerp(p, k); g.quaternion.slerp(q, k);
+        continue;
+      }
       g.position.lerp(new THREE.Vector3(...SLOT[id]), k); g.quaternion.slerp(REST_Q, k);
     }
     // a glowing ring under the instrument the step needs
