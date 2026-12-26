@@ -222,3 +222,16 @@ See PROGRESS.md "Decisions". Main limitations:
 | `tests/suite_prep.py` | ALL PASS |
 | Main simulator | not re-run (no main-simulator files changed) |
 | Headset | 🥽 not tried on a Quest |
+
+## Verification — theatre, team and reference features (26 Dec 2026, branch `feature/or-team`, not deployed)
+| Check | Result |
+|---|---|
+| `npm test` | 225/225 passed (new: voice-command parsing, WHO time-out items and report, assessment-mode label; chest steps with the diathermy pen) |
+| lint · tsc · production build | clean · clean · exit 0 (SuiteApp chunk 241.8 kB / 71.2 kB gzip) |
+| `tests/suite_chest.py` | ALL PASS: time-out first (nurse holds nothing out), five items confirmed, instruments taken from the scrub nurse, diathermy deep cut, all layers, report incl. "WHO time-out: 5 of 5" |
+| `tests/suite_heart_op.py` | ALL PASS: pad (scalpel from the nurse), time-out skipped, chest opening incl. diathermy, left atrium, identification + demonstration, stitches, ring, AF acknowledged (anaesthetist at the syringe pump), 14 of 14, report, replay |
+| `tests/suite_smoke.py` | ALL PASS (theatre 109 draw calls) |
+| `tests/suite_prep.py` | ALL PASS |
+| After the E2E runs | syringe-pump screens turned towards the anaesthetist (baked geometry only); re-baked; unit tests and build re-run |
+| Voice requests | 🧪 parsing unit-tested; speech recognition itself not exercised in the headless browser (needs a microphone) |
+| Headset | 🥽 not tried on a Quest |

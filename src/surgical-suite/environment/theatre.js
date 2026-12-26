@@ -371,7 +371,7 @@ function ivPole(b, x, z) {
   for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.4; b.rod('steel', [x, 2.0, z], [x + Math.cos(a) * 0.1, 2.06, z + Math.sin(a) * 0.1], 0.005); }
   b.rbox('bag', [0.12, 0.2, 0.04], 0.02, [x + 0.08, 1.85, z]);
   b.rbox('bag', [0.1, 0.17, 0.035], 0.02, [x - 0.07, 1.87, z + 0.05]);
-  for (const y of [1.25, 1.05]) { b.rbox('offWhite', [0.2, 0.16, 0.12], 0.02, [x + 0.12, y, z]); b.rbox('screen', [0.1, 0.05, 0.004], 0.004, [x + 0.12, y + 0.03, z + 0.062]); }
+  for (const y of [1.25, 1.05]) { b.rbox('offWhite', [0.2, 0.16, 0.12], 0.02, [x + 0.12, y, z]); b.rbox('screen', [0.1, 0.05, 0.004], 0.004, [x + 0.12, y + 0.03, z - 0.062]); }   // syringe pumps, screens towards the anaesthetist
   b.tube('bag', [[x + 0.08, 1.75, z], [x + 0.2, 1.4, z + 0.05], [x + 0.12, 1.15, z + 0.06]], 0.004, false, 24);
   b.collide(x - 0.3, z - 0.3, x + 0.3, z + 0.3);
 }
