@@ -137,8 +137,10 @@
 @keyframes lp-progress { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
 /* The logo reveal that opens the starting page (ui/Intro.tsx). Each part shows its own area of one picture. */
-.intro { position: fixed; inset: 0; z-index: 65; display: grid; place-items: center; overflow: hidden; background: #000; cursor: pointer; transition: opacity .7s ease; }
+.intro { position: fixed; inset: 0; z-index: 65; display: grid; place-items: center; overflow: hidden; background: #000; cursor: pointer; transition: opacity .9s cubic-bezier(.4,0,.2,1) .2s; }
 .intro-out { opacity: 0; pointer-events: none; }
+.intro-out .intro-name, .intro-out .intro-sub, .intro-out .intro-shine, .intro-out .intro-skip { translate: 0 -18px; filter: blur(6px); opacity: 0 !important; animation: none !important; transition: all .35s ease-in; }
+.intro-still > .intro-heart { opacity: 1; }
 .intro-stage { position: relative; aspect-ratio: 16 / 9; width: min(100vw, 177.8vh); }
 .intro-stage > * { position: absolute; inset: 0; opacity: 0; background-size: 100% 100%; }
 .intro-heart, .intro-name, .intro-sub { mix-blend-mode: screen; }
@@ -151,8 +153,8 @@
 .intro-shine { clip-path: inset(42% 11% 37% 41%); mix-blend-mode: screen; filter: brightness(1.5); -webkit-mask: linear-gradient(105deg, transparent 42%, #000 50%, transparent 58%) no-repeat 100% 0 / 300% 100%; mask: linear-gradient(105deg, transparent 42%, #000 50%, transparent 58%) no-repeat 100% 0 / 300% 100%; }
 .intro-skip { position: absolute; right: 24px; bottom: 24px; border-radius: 999px; padding: 8px 18px; font-size: 13px; font-weight: 600; color: #fff; background: rgba(255,255,255,.12); }
 .intro-skip:hover { background: rgba(255,255,255,.22); }
-.intro-run .intro-heart { animation: intro-heart 1.5s cubic-bezier(.2,.7,.2,1) both, intro-beat .95s ease-in-out 1.5s 3; }
-.intro-run .intro-glow { animation: intro-glow 1.5s ease-out .2s both, intro-pulse .95s ease-in-out 1.7s 3; }
+.intro-run .intro-heart { animation: intro-heart 1.5s cubic-bezier(.2,.7,.2,1) both, intro-beat .95s ease-in-out 1.5s infinite; }
+.intro-run .intro-glow { animation: intro-glow 1.5s ease-out .2s both, intro-pulse .95s ease-in-out 1.7s infinite; }
 .intro-run .intro-line { animation: intro-fade 1.1s linear 1.05s both; }
 .intro-run .intro-line path { animation: intro-line 1.1s cubic-bezier(.5,0,.3,1) 1.05s both; }
 .intro-run .intro-name { animation: intro-name .95s cubic-bezier(.6,0,.2,1) 1.55s both; }
@@ -172,3 +174,14 @@
   .intro-run .intro-name { clip-path: inset(42% 11% 44.6% 41%); } .intro-run .intro-sub { clip-path: inset(55.4% 11% 37% 41%); }
   .intro-run .intro-stage > .intro-line, .intro-run .intro-stage > .intro-shine { opacity: 0; }
 }
+
+/* The procedure library as an index: one line per operation; the line under the pointer fills with red from the left. */
+.lp-row { position: relative; isolation: isolate; display: grid; width: 100%; align-items: center; gap: 2px 24px; padding: 20px 4px; text-align: left; border-bottom: 1px solid #e4e6ea; grid-template-columns: 1fr 24px; transition: color .3s ease, padding .45s cubic-bezier(.22,1,.36,1); }
+.lp-row::before { content: ''; position: absolute; inset: -1px 0; z-index: -1; background: #ce1126; border-radius: 16px; transform: scaleX(0); transform-origin: 0 50%; transition: transform .5s cubic-bezier(.22,1,.36,1); }
+.lp-row-name { font-size: clamp(21px, 2.5vw, 34px); font-weight: 500; letter-spacing: -.03em; line-height: 1.15; }
+.lp-row-for, .lp-row-n { font-size: 14px; color: #5f636b; transition: color .3s ease; grid-column: 1; }
+.lp-row-go { grid-column: 2; grid-row: 1 / span 3; color: #ce1126; transition: transform .45s cubic-bezier(.22,1,.36,1), color .3s ease; }
+@media (min-width: 900px) { .lp-row { grid-template-columns: minmax(0, 1.25fr) minmax(0, .9fr) 170px 24px; } .lp-row-for, .lp-row-n { grid-column: auto; } .lp-row-go { grid-column: 4; grid-row: 1; } }
+@media (hover: hover) { .lp-row:hover { color: #fff; padding-left: 28px; padding-right: 24px; } .lp-row:hover::before { transform: none; } .lp-row:hover .lp-row-for, .lp-row:hover .lp-row-n { color: rgba(255,255,255,.85); } .lp-row:hover .lp-row-go { color: #fff; transform: translateX(4px); } }
+.lp-row:focus-visible { outline: 2px solid #111; outline-offset: 2px; border-radius: 16px; }
+@media (prefers-reduced-motion: reduce) { .lp-row, .lp-row::before { transition: none; } }

@@ -1,10 +1,15 @@
 // The opening of the starting page: the logo appears out of the dark. The heart lights up and beats twice, a pulse line
-// runs across to the name, the name is wiped in with a passing shine, and the page opens underneath. Shown when the
+// runs across to the name, the name is wiped in with a passing shine. It keeps beating until the live 3D heart is drawing,
+// then the name leaves and the live heart takes over in the same place. Shown when the
 // site is opened at its starting page (not for links straight to an operation); a click, a key or Skip ends it.
 import { useCallback, useEffect, useState } from 'react';
+import { useApp } from '../app/store';
+import { world } from '../app/world';
 
 const SRC = `${import.meta.env.BASE_URL}landing/logo-reveal.webp`;
-const LENGTH = 4300, OUT = 700;
+const LENGTH = 3700, LATEST = 11000, OUT = 1100;
+/** The live heart is drawing (or will not come): the page behind is ready to be shown. */
+const pageReady = () => { const s = useApp.getState(); return s.heartLoad.state === 'error' || s.landingStill || (s.heartLoad.state === 'ready' && !!world.sim && world.frames > 12); };
 const wanted = () => location.hash.length < 2 && !new URLSearchParams(location.search).has('nointro');
 
 export function Intro() {
@@ -18,8 +23,8 @@ export function Intro() {
   }, [on, ready]);
   useEffect(() => {
     if (!on || !ready) return;
-    const id = window.setTimeout(end, LENGTH); window.addEventListener('keydown', end);
-    return () => { window.clearTimeout(id); window.removeEventListener('keydown', end); };
+    const t0 = performance.now(); const id = window.setInterval(() => { const t = performance.now() - t0; if (t > LATEST || (t > LENGTH && pageReady())) end(); }, 100); window.addEventListener('keydown', end);
+    return () => { window.clearInterval(id); window.removeEventListener('keydown', end); };
   }, [on, ready, end]);
   useEffect(() => { if (!out) return; const id = window.setTimeout(() => setOn(false), OUT); return () => window.clearTimeout(id); }, [out]);
   if (!on) return null;

@@ -12,6 +12,7 @@ import { VRRig } from './vr/VRRig';
 import { Lab, HeadLamp } from './heart/Lab';
 import { GlobalBar } from './ui/GlobalBar';
 import { Landing } from './ui/Landing';
+import { LandingStage } from './app/LandingStage';
 import { LandingCamera, CameraFraming } from './app/LandingCamera';
 import { AnimatePresence, MotionConfig } from 'framer-motion';
 import { SimScreen } from './ui/SimScreen';
@@ -113,6 +114,7 @@ function Main() {
             <Suspense fallback={null}><BodyView /></Suspense>
             <Director />
             <LandingCamera />
+            <LandingStage />
             <VRRig />
             <ComfortRig />
           </XR>

@@ -114,6 +114,10 @@ interface AppState {
   notify(t: string, b: string): void;
   /** The landing page has scrolled past its opening: the 3D view is hidden, so it stops drawing. */
   landingCovered: boolean;
+  /** The dark opening (or the dark end) of the starting page is on screen. */
+  landingDark: boolean;
+  /** Which part of the opening's story is showing: 0 the heart, 1 see-through, 2 close up. */
+  landingAct: number;
   /** The landing page shows a still picture instead of drawing the live heart (slow GPU or network). */
   landingStill: boolean;
   /** Loading the 3D heart: progress 0..1 (null = unknown size), error text, and a counter that retries. */
@@ -344,7 +348,7 @@ export const useApp = create<AppState>((set, get) => ({
   space: 'body', layers: { ...DEFAULT_LAYERS }, seeThrough: false, pick: null,
 
   go: (screen) => set({ screen, ...(screen === 'start' ? {} : { toast: null, landingCovered: false }) }),
-  toast: null, landingCovered: false, landingStill: false, landingSection: 'top',
+  toast: null, landingCovered: false, landingDark: true, landingAct: 0, landingStill: false, landingSection: 'top',
   coach: false, setCoach: (on) => set({ coach: on }),
   heartLoad: { state: 'loading', progress: null, attempt: 0 },
   retryHeart: () => set({ heartLoad: { state: 'loading', progress: null, attempt: get().heartLoad.attempt + 1 } }),
