@@ -2,18 +2,19 @@
 // Each model can animate itself "in action" (jaws closing, a balloon inflating, a plug opening...).
 import * as THREE from 'three';
 import type { ToolId } from './defs';
+import { pbr } from '../app/pbr';
 
 export interface ToolModel { group: THREE.Group; animate: (t: number) => void }
 
 const M = {
-  steel: new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: 0.95, roughness: 0.22 }),
-  dark: new THREE.MeshStandardMaterial({ color: 0x5b6068, metalness: 0.8, roughness: 0.35 }),
-  gold: new THREE.MeshStandardMaterial({ color: 0xd8b36a, metalness: 0.9, roughness: 0.3 }),
-  blue: new THREE.MeshStandardMaterial({ color: 0x2f6fb5, roughness: 0.45 }),
-  white: new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.6 }),
+  steel: new THREE.MeshStandardMaterial({ color: 0xd2d7dd, metalness: 1, ...pbr('polished'), roughness: 1 }),
+  dark: new THREE.MeshStandardMaterial({ color: 0x6b7078, metalness: 1, ...pbr('brushed'), roughness: 1 }),
+  gold: new THREE.MeshStandardMaterial({ color: 0xd8b36a, metalness: 1, ...pbr('polished'), roughness: 1 }),
+  blue: new THREE.MeshStandardMaterial({ color: 0x2f6fb5, ...pbr('plastic'), roughness: 1 }),
+  white: new THREE.MeshStandardMaterial({ color: 0xf2f2ee, ...pbr('plastic'), roughness: 1 }),
   clear: new THREE.MeshPhysicalMaterial({ color: 0xe6f2f7, roughness: 0.1, transmission: 0.6, transparent: true, opacity: 0.6, thickness: 0.002 }),
   balloon: new THREE.MeshPhysicalMaterial({ color: 0x9ad0ff, roughness: 0.15, transparent: true, opacity: 0.7 }),
-  fabric: new THREE.MeshStandardMaterial({ color: 0xece6da, roughness: 0.9, side: THREE.DoubleSide }),
+  fabric: new THREE.MeshStandardMaterial({ color: 0xece6da, ...pbr('cloth'), roughness: 1, side: THREE.DoubleSide }),
   tissue: new THREE.MeshStandardMaterial({ color: 0xe8dcc8, roughness: 0.7, side: THREE.DoubleSide }),
   pad: new THREE.MeshStandardMaterial({ color: 0xf5f5f5, roughness: 0.8 }),
   gel: new THREE.MeshStandardMaterial({ color: 0x8fb6d9, roughness: 0.3 }),

@@ -3,6 +3,7 @@
 // woven drape fabric, perforated canopy diffuser and the LED field of the surgical lights.
 // Every material reads the per-vertex bake (AO + ceiling light) through `aBake`.
 import * as THREE from 'three';
+import { pbr, type Maps } from '../../app/pbr';
 import { mulberry32 } from '../physiology/prng';
 
 type Tex = { map?: THREE.Texture; normalMap?: THREE.Texture; roughnessMap?: THREE.Texture };
@@ -23,17 +24,11 @@ function normalFrom(h: Float32Array, size: number, strength: number) {
   }
   g.putImageData(img, 0, 0); return c;
 }
-function noise(size: number, seed: number, blur = 0) {
-  const r = mulberry32(seed); const h = new Float32Array(size * size); for (let i = 0; i < h.length; i++) h[i] = r();
-  for (let b = 0; b < blur; b++) { const o = new Float32Array(h.length); for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) { let s = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) s += h[((y + dy + size) % size) * size + ((x + dx + size) % size)]; o[y * size + x] = s / 9; } h.set(o); }
-  return h;
-}
-
 function vinyl(): Tex {   // speckled homogeneous sheet vinyl, about 1 m per tile of texture
   const S = 256, { c, g } = canvas(S); const r = mulberry32(11);
   g.fillStyle = '#c6cfd3'; g.fillRect(0, 0, S, S);
   for (let i = 0; i < 2600; i++) { const v = r(); g.fillStyle = v < 0.5 ? 'rgba(120,135,145,0.35)' : v < 0.8 ? 'rgba(235,240,242,0.5)' : 'rgba(80,110,130,0.35)'; const s = 0.6 + r() * 1.6; g.fillRect(r() * S, r() * S, s, s); }
-  const h = noise(S, 12, 2); return { map: tex(c, true), normalMap: tex(normalFrom(h, S, 1.2), false) };
+  return { map: tex(c, true) };
 }
 function hpl(): Tex {     // HPL wall cladding: near-white with a faint fibre texture
   const S = 128, { c, g } = canvas(S); const r = mulberry32(21);
@@ -46,17 +41,6 @@ function ceilingTiles(): Tex {   // 600 mm clean-room ceiling tiles
   g.fillStyle = '#f1f3f4'; g.fillRect(0, 0, S, S);
   g.strokeStyle = '#c9cfd4'; g.lineWidth = 3; g.strokeRect(0, 0, S, S);
   const t = tex(c, true); t.repeat.set(1 / 0.6, 1 / 0.6); return { map: t };
-}
-function brushed(): Tex {        // brushed stainless: streaks along one axis
-  const S = 256; const r = mulberry32(31); const h = new Float32Array(S * S);
-  const rows = Array.from({ length: S }, () => r());
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) h[y * S + x] = rows[y] * 0.7 + r() * 0.3;
-  const { c, g } = canvas(S); const img = g.createImageData(S, S);
-  for (let i = 0; i < S * S; i++) { const v = 150 + h[i] * 70; img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255; }
-  g.putImageData(img, 0, 0);
-  const n = tex(normalFrom(h, S, 0.8), false); n.repeat.set(4, 4);
-  const rough = tex(c, false); rough.repeat.set(4, 4);
-  return { normalMap: n, roughnessMap: rough };
 }
 function weave(): Tex {          // drape fabric weave
   const S = 64, h = new Float32Array(S * S);
@@ -102,33 +86,35 @@ export interface TheatreMaterials { byKey: Record<string, THREE.Material>; bakeG
 
 export function theatreMaterials(): TheatreMaterials {
   const bakeGI = { value: 2.0 }; // giRange from the bake manifest
-  const t = { floor: vinyl(), wall: hpl(), ceiling: ceilingTiles(), steel: brushed(), drape: weave(), canopy: perforated(), led: ledField() };
+  const t = { floor: vinyl(), wall: hpl(), ceiling: ceilingTiles(), drape: weave(), canopy: perforated(), led: ledField() };
   const phys = (o: THREE.MeshPhysicalMaterialParameters) => withBake(new THREE.MeshPhysicalMaterial(o), bakeGI);
   const std = (o: THREE.MeshStandardMaterialParameters) => withBake(new THREE.MeshStandardMaterial(o), bakeGI);
   const D = THREE.DoubleSide;
+  // relief and roughness maps on every surface (roughness 1 × the map); `n`: how strong the relief is
+  const S = (k: Parameters<typeof pbr>[0], n = 0.4): Maps & { roughness: number; normalScale: THREE.Vector2 } => ({ ...pbr(k), roughness: 1, normalScale: new THREE.Vector2(n, n) });
   const byKey: Record<string, THREE.Material> = {
-    floor: phys({ color: '#ffffff', ...t.floor, roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.3, normalScale: new THREE.Vector2(0.25, 0.25) }),
-    wall: std({ color: '#ffffff', ...t.wall, roughness: 0.62 }),
-    ceiling: std({ color: '#ffffff', ...t.ceiling, roughness: 0.9, side: D }),
+    floor: phys({ color: '#ffffff', map: t.floor.map, ...S('vinyl', 0.3), clearcoat: 0.3, clearcoatRoughness: 0.28 }),
+    wall: std({ color: '#ffffff', ...t.wall, ...S('wall', 0.3) }),
+    ceiling: std({ color: '#ffffff', ...t.ceiling, ...S('cloth', 0.25), side: D }),
     canopy: std({ color: '#ffffff', ...t.canopy, emissive: '#f4f8ff', emissiveIntensity: 1.15, roughness: 0.9, side: D }),
     lampFace: std({ color: '#ffffff', ...t.led, emissive: '#fff6ea', emissiveMap: t.led.map, emissiveIntensity: 2.4, roughness: 0.3 }),
-    steel: phys({ color: '#d3d8dc', metalness: 1, roughness: 0.32, ...t.steel, anisotropy: 0.7, side: D }),
-    steelDark: phys({ color: '#9aa1a8', metalness: 0.9, roughness: 0.42, side: D }),
-    white: phys({ color: '#f3f4f5', roughness: 0.42, clearcoat: 0.25, clearcoatRoughness: 0.35, side: D }),
-    offWhite: phys({ color: '#e3e6e9', roughness: 0.5, clearcoat: 0.15, side: D }),
-    grey: std({ color: '#a9afb5', roughness: 0.5, side: D }),
-    graphite: std({ color: '#3d434a', roughness: 0.45, metalness: 0.1, side: D }),
-    black: std({ color: '#151719', roughness: 0.35 }),
-    rubber: std({ color: '#222426', roughness: 0.9 }),
-    drape: phys({ color: '#4d7a93', roughness: 0.97, sheen: 0.5, sheenRoughness: 0.7, sheenColor: new THREE.Color('#9cc3dc'), ...t.drape, normalScale: new THREE.Vector2(0.18, 0.18), side: D }),
-    gelPad: phys({ color: '#2b3036', roughness: 0.55, clearcoat: 0.4 }),
-    screen: phys({ color: '#0a0c0f', roughness: 0.12, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.05, side: D }),
-    red: phys({ color: '#b3261e', roughness: 0.4, clearcoat: 0.3 }),
-    blueAccent: std({ color: '#2f6fb0', roughness: 0.45, side: D }),
+    steel: phys({ color: '#d3d8dc', metalness: 1, ...S('brushed', 0.35), anisotropy: 0.7, side: D }),
+    steelDark: phys({ color: '#9aa1a8', metalness: 1, ...S('brushed', 0.45), anisotropy: 0.4, side: D }),
+    white: phys({ color: '#f3f4f5', ...S('powderCoat'), clearcoat: 0.25, clearcoatRoughness: 0.35, side: D }),
+    offWhite: phys({ color: '#e3e6e9', ...S('plastic'), clearcoat: 0.1, side: D }),
+    grey: std({ color: '#a9afb5', ...S('plastic', 0.55), side: D }),
+    graphite: std({ color: '#3d434a', ...S('plastic', 0.6), side: D }),
+    black: std({ color: '#151719', ...S('plastic', 0.4) }),
+    rubber: std({ color: '#222426', ...S('rubber', 0.8) }),
+    drape: phys({ color: '#4d7a93', roughness: 1, roughnessMap: pbr('cloth').roughnessMap, sheen: 0.5, sheenRoughness: 0.7, sheenColor: new THREE.Color('#9cc3dc'), ...t.drape, normalScale: new THREE.Vector2(0.18, 0.18), side: D }),
+    gelPad: phys({ color: '#2b3036', ...S('rubber', 0.35), clearcoat: 0.3, clearcoatRoughness: 0.5 }),
+    screen: phys({ color: '#0a0c0f', ...S('glassFront', 0.1), clearcoat: 1, clearcoatRoughness: 0.05, side: D }),
+    red: phys({ color: '#b3261e', ...S('powderCoat'), clearcoat: 0.3, clearcoatRoughness: 0.3 }),
+    blueAccent: std({ color: '#2f6fb0', ...S('plastic', 0.5), side: D }),
     tubeRed: phys({ color: '#b2322a', roughness: 0.25, clearcoat: 0.6 }),
     tubeBlue: phys({ color: '#2c5aa0', roughness: 0.25, clearcoat: 0.6 }),
     apron: phys({ color: '#355e7d', roughness: 0.8, sheen: 0.4, sheenColor: new THREE.Color('#8fb3cc') }),
-    wood: std({ color: '#9a7b5a', roughness: 0.6 }),
+    wood: std({ color: '#9a7b5a', ...S('wood', 0.7) }),
     glass: phys({ color: '#dfeef5', roughness: 0.05, metalness: 0, transparent: true, opacity: 0.18, depthWrite: false, side: D }),
     bag: phys({ color: '#f2f6f8', roughness: 0.2, transparent: true, opacity: 0.45, depthWrite: false, side: D }),
   };

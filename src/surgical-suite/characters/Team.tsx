@@ -12,6 +12,7 @@ import { useSuite } from '../app/store';
 import type { Speaker } from '../types';
 import { SPEAKER_NAME } from '../dialogue/lines';
 import { teamCue } from './teamCue';
+import { pbr } from '../../app/pbr';
 import { loaded } from '../../ui/curtain';
 import { capAndMask, gown } from './dress';
 
@@ -461,6 +462,8 @@ function NameTag({ role }: { role: Speaker }) {
 }
 
 const gloveHands = new Map<number, Promise<THREE.Object3D>>();
+/** A copy of the hand that never takes a pointer (a copy does not keep the original's switched-off raycast). */
+export const copyHand = (o: THREE.Object3D) => { const c = o.clone(); c.traverse((x) => { x.raycast = () => {}; }); return c; };
 /** The learner's own right hand holding an instrument: the surgeon's gloved hand, closed in a grip, as a still model.
  *  Origin in the palm; the instrument lies along x, its working end towards +x. `curl`: how far the
  *  fingers are closed (1.45 a firm grip). userData.f / .n: finger direction and palm side in the model's own frame. */
@@ -492,12 +495,12 @@ export function loadGloveHand(curl = 1.45): Promise<THREE.Object3D> {
         v.fromBufferAttribute(P, i); sk.applyBoneTransform(i, v); v.applyMatrix4(sk.matrixWorld).applyMatrix4(inv); v.toArray(pos, i * 3);
       }
       const idx: number[] = [], I = sk.geometry.index!; for (let i = 0; i < I.count; i += 3) { const a = I.getX(i), b = I.getX(i + 1), c = I.getX(i + 2); if (keep[a] && keep[b] && keep[c]) idx.push(a, b, c); }
-      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals(); const uv = sk.geometry.getAttribute('uv'); if (uv) geo.setAttribute('uv', uv.clone());
       const out = new THREE.Group(); out.name = 'learner-hand';
-      const glove = new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({ color: '#e3cfa6', roughness: 0.5, clearcoat: 0.25, clearcoatRoughness: 0.5 })); glove.castShadow = true; glove.raycast = () => {}; out.add(glove);
+      const glove = new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({ color: '#e3cfa6', ...pbr('latex'), roughness: 1, clearcoat: 0.2, clearcoatRoughness: 0.5 })); glove.castShadow = true; glove.raycast = () => {}; out.add(glove);
       // the gown's sleeve behind the wrist
       const wr = w('hand_r').applyMatrix4(inv), el = w('lowerarm_r').applyMatrix4(inv), dir = el.clone().sub(wr).normalize();
-      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.036, 0.26, 24, 8, true), new THREE.MeshStandardMaterial({ color: '#4f8fbd', roughness: 0.88, side: THREE.DoubleSide }));
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.036, 0.26, 24, 8, true), new THREE.MeshStandardMaterial({ color: '#4f8fbd', ...pbr('cloth'), roughness: 1, side: THREE.DoubleSide }));
       const sp = sleeve.geometry.getAttribute('position'); for (let i = 0; i < sp.count; i++) { const y0 = sp.getY(i), a = Math.atan2(sp.getZ(i), sp.getX(i)), k = 1 + 0.05 * Math.sin(y0 * 90 + 2 * Math.sin(a)) * (y0 > -0.1 ? 1 : 0); sp.setX(i, sp.getX(i) * k); sp.setZ(i, sp.getZ(i) * k); } sleeve.geometry.computeVertexNormals();
       sleeve.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); sleeve.position.copy(wr).addScaledVector(dir, 0.125); sleeve.raycast = () => {}; sleeve.castShadow = true; out.add(sleeve);
       const rot = new THREE.Matrix4().extractRotation(inv); out.userData = { f: f.clone().transformDirection(rot), n: n.clone().transformDirection(rot) };

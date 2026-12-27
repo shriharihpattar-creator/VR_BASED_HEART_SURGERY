@@ -2,6 +2,7 @@
 // sterile gloves. Take each item (click it, or grip / trigger it in VR) in order; it is "put on" (it moves to you) and
 // the checklist ticks it off. In VR the learner's hands and gown change as they are put on (vr/gloves.tsx).
 // The camera turns to the trolley on the desktop while preparing. Educational simulation.
+import { pbr } from '../../app/pbr';
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -23,13 +24,13 @@ function Item({ item }: { item: PrepItem }) {
   const fly = useRef<number | null>(null);
   const { camera } = useThree();
   const mats = useMemo(() => ({
-    cap: new THREE.MeshStandardMaterial({ color: '#6fa8dc', roughness: 0.95 }),
-    mask: new THREE.MeshStandardMaterial({ color: '#9cc9ec', roughness: 0.9 }),
-    white: new THREE.MeshStandardMaterial({ color: '#f4f6f8', roughness: 0.6 }),
-    red: new THREE.MeshStandardMaterial({ color: '#c62828', roughness: 0.5 }),
-    gown: new THREE.MeshStandardMaterial({ color: '#5f93c4', roughness: 0.92 }),
-    glove: new THREE.MeshStandardMaterial({ color: '#e3cfa6', roughness: 0.5 }),
-    paper: new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.8 }),
+    cap: new THREE.MeshStandardMaterial({ color: '#6fa8dc', ...pbr('cloth'), roughness: 1 }),
+    mask: new THREE.MeshStandardMaterial({ color: '#9cc9ec', ...pbr('cloth'), roughness: 1 }),
+    white: new THREE.MeshStandardMaterial({ color: '#f4f6f8', ...pbr('plastic'), roughness: 1 }),
+    red: new THREE.MeshStandardMaterial({ color: '#c62828', ...pbr('plastic'), roughness: 1 }),
+    gown: new THREE.MeshStandardMaterial({ color: '#5f93c4', ...pbr('cloth'), roughness: 1 }),
+    glove: new THREE.MeshStandardMaterial({ color: '#e3cfa6', ...pbr('latex'), roughness: 1 }),
+    paper: new THREE.MeshStandardMaterial({ color: '#ffffff', ...pbr('cloth'), roughness: 1 }),
   }), []);
   useEffect(() => { if (done && fly.current === null) fly.current = performance.now(); if (!done) { fly.current = null; if (ref.current) { ref.current.visible = true; ref.current.position.set(...SLOT[item]); } } }, [done, item]);
   useFrame(() => {

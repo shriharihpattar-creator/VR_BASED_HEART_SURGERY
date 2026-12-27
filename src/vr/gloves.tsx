@@ -27,10 +27,10 @@ function GloveModel({ side, gown, mat }: { side: 'left' | 'right'; gown: boolean
   const state = useXRInputSourceStateContext();
   useEffect(() => {
     let on = true;
-    void import('../surgical-suite/characters/Team').then((t) => Promise.all([t.loadGloveHand(0.4), t.loadGloveHand(1.3)])).then((m) => {
+    void import('../surgical-suite/characters/Team').then((t) => Promise.all([t.loadGloveHand(0.4), t.loadGloveHand(1.3)]).then((m) => m.map(t.copyHand))).then((m) => {
       if (!on) return;
       setH(m.map((o) => {
-        const c = o.clone(), f = o.userData.f as THREE.Vector3, n = o.userData.n as THREE.Vector3;
+        const c = o, f = o.userData.f as THREE.Vector3, n = o.userData.n as THREE.Vector3;
         // grip space of the right hand: fingers forward and a little down, palm towards the left
         const B = (a: THREE.Vector3, b: THREE.Vector3) => { const x = a.clone().normalize(), z = b.clone().addScaledVector(x, -b.dot(x)).normalize(); return new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(z, x), z); };
         c.quaternion.setFromRotationMatrix(B(new THREE.Vector3(0, -0.35, -1), new THREE.Vector3(-1, 0, 0)).multiply(B(f, n).invert()));

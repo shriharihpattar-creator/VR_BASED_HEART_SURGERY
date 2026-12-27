@@ -15,6 +15,7 @@ import { imaging } from '../../procedures/Imaging';
 import { VRPanel, VRImaging } from '../../vr/VRPanel';
 import { scheduler, useSuite } from '../app/store';
 import { procKey } from '../../ui/useShortcuts';
+import { pbr } from '../../app/pbr';
 import { STATION, STATION_VIEW } from './station';
 import { StationRoom } from './StationRoom';
 import { stopDemo, useDemo } from './demo';
@@ -32,8 +33,8 @@ export function setStation(on: boolean) {
 
 /** The sterile stand: a steel bowl lined with a green towel, on folded towels. */
 function Stand() {
-  const steel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#c9ced4', metalness: 0.85, roughness: 0.3 }), []);
-  const towel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#3f7f6a', roughness: 0.9 }), []);
+  const steel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#d3d8dc', metalness: 1, ...pbr('brushed'), roughness: 1 }), []);
+  const towel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#3f7f6a', ...pbr('cloth'), roughness: 1 }), []);
   useEffect(() => () => { steel.dispose(); towel.dispose(); }, [steel, towel]);
   const y = STATION.p.y - 0.1;
   return (

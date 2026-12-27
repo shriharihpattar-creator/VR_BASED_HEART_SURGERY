@@ -10,6 +10,7 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import { create } from 'zustand';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { pbr } from '../../app/pbr';
 import { makeToolModel } from '../../procedures/toolModels';
 import { TRAY } from '../environment/theatre';
 import { handOf, pulse } from '../../vr/haptics';
@@ -158,10 +159,10 @@ const restQ = (id: InstrumentId) => (id === 'diathermy' ? REST_DIA : REST_Q);
 
 function scalpel() {
   const g = new THREE.Group();
-  const steel = new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: 0.95, roughness: 0.22 });
-  const blade = new THREE.MeshStandardMaterial({ color: 0xe8ecf0, metalness: 1, roughness: 0.12 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0xd2d7dd, metalness: 1, ...pbr('polished'), roughness: 1 });
+  const blade = new THREE.MeshStandardMaterial({ color: 0xe8ecf0, metalness: 1, ...pbr('polished'), roughness: 0.6 });
   const handle = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.005, 0.011), steel); handle.position.x = -0.02; g.add(handle);
-  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.0055, 0.009), new THREE.MeshStandardMaterial({ color: 0x8e949c, metalness: 0.8, roughness: 0.5 })); grip.position.x = -0.03; g.add(grip);
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.0055, 0.009), new THREE.MeshStandardMaterial({ color: 0x8e949c, metalness: 1, ...pbr('brushed'), roughness: 0.5 })); grip.position.x = -0.03; g.add(grip);
   const sh = new THREE.Shape(); sh.moveTo(0, -0.004); sh.lineTo(0.03, -0.003); sh.quadraticCurveTo(0.042, 0.0, 0.034, 0.006); sh.lineTo(0, 0.005); sh.closePath();
   const b = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.0006, bevelEnabled: false }), blade); b.rotation.x = Math.PI / 2; b.position.set(0.035, 0, 0); g.add(b);
   return g;
@@ -170,8 +171,8 @@ function scalpel() {
 /** Diathermy (electrosurgical) pen: white pencil body, yellow CUT and blue COAG buttons, steel blade electrode at +x. */
 function diathermyPen() {
   const g = new THREE.Group();
-  const body = new THREE.MeshStandardMaterial({ color: 0xf1f3f5, roughness: 0.45 });
-  const steel = new THREE.MeshStandardMaterial({ color: 0xc9ced6, metalness: 0.95, roughness: 0.25 });
+  const body = new THREE.MeshStandardMaterial({ color: 0xf1f3f5, ...pbr('plastic'), roughness: 1 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0xd2d7dd, metalness: 1, ...pbr('polished'), roughness: 1 });
   const pen = new THREE.Mesh(new THREE.CylinderGeometry(0.0058, 0.0066, 0.13, 16).rotateZ(-Math.PI / 2), body); pen.position.x = -0.03; g.add(pen);
   const nose = new THREE.Mesh(new THREE.CylinderGeometry(0.0022, 0.0058, 0.02, 14).rotateZ(-Math.PI / 2), body); nose.position.x = 0.045; g.add(nose);
   const tipM = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.0008, 0.0024), steel); tipM.position.x = 0.068; g.add(tipM);

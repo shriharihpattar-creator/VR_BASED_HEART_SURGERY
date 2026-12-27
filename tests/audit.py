@@ -22,7 +22,7 @@ async def main():
         await pg.wait_for_function('!!(window.__sim && window.__sim.world.body)', timeout=180000)
         await pg.wait_for_timeout(2500)
         L = pg.locator('#landing')
-        res['hero_counts'] = await L.locator('dl').first.inner_text()
+        res['hero_counts'] = await pg.get_by_test_id('library-count').inner_text()
         await pg.screenshot(path=f'{OUT}/audit_hero.jpg', type='jpeg', quality=85)
         res['copy_url'] = await pg.locator('#vr-url').inner_text()
         await pg.evaluate("document.querySelector('#experience').scrollIntoView()"); await pg.wait_for_timeout(1500)

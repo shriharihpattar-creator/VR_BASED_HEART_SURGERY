@@ -2,6 +2,7 @@
 // staff), a gathered bouffant cap and a pleated mask with ear loops. The shapes are measured on the character's vertices
 // in the bind pose, so they fit every head and body, and they are skinned to (or carried by) the same skeleton.
 import * as THREE from 'three';
+import { pbr } from '../../app/pbr';
 
 type Bones = Record<string, THREE.Bone>;
 const V = THREE.Vector3;
@@ -38,19 +39,8 @@ function grid(rows: THREE.Vector3[][], closed: boolean, shade: (r: number, c: nu
   return g;
 }
 
-let weave: THREE.Texture | null = null;
-/** Fine non-woven fabric relief (drawn, not an image file), shared by all the cloth. */
-function fabric(): THREE.Texture {
-  if (weave) return weave;
-  const N = 128, c = document.createElement('canvas'); c.width = c.height = N; const g = c.getContext('2d')!; const d = g.createImageData(N, N);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const s = Math.sin((x * 12.9898 + y * 78.233) * 43758.5453), v = 150 + 40 * (s - Math.floor(s)) + 30 * Math.sin(x * Math.PI / 4) * Math.sin(y * Math.PI / 4), i = (y * N + x) * 4;
-    d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 255;
-  }
-  g.putImageData(d, 0, 0); weave = new THREE.CanvasTexture(c); weave.wrapS = weave.wrapT = THREE.RepeatWrapping; weave.repeat.set(14, 14); return weave;
-}
 export const cloth = (color: string, side: THREE.Side = THREE.DoubleSide) =>
-  new THREE.MeshStandardMaterial({ color, roughness: 0.88, metalness: 0, side, vertexColors: true, bumpMap: typeof document === 'undefined' ? null : fabric(), bumpScale: 0.25, envMapIntensity: 0.45 });
+  new THREE.MeshPhysicalMaterial({ color, ...pbr('cloth'), roughness: 1, normalScale: new THREE.Vector2(0.5, 0.5), side, vertexColors: true, sheen: 0.35, sheenRoughness: 0.7, sheenColor: new THREE.Color(color).lerp(new THREE.Color('#ffffff'), 0.5), envMapIntensity: 0.5 });
 
 /** Fill empty angular bins from their neighbours and smooth around the ring. */
 function ringSmooth(a: number[], passes = 2): number[] {
@@ -241,7 +231,7 @@ export function capAndMask(scene: THREE.Group, B: Bones, capColor: string, maskC
   const holder = new THREE.Group(); holder.name = 'fitted-mask'; holder.position.set(0, (yT + yB) / 2, zA + 0.06); scene.add(holder); holder.updateMatrixWorld(true);
   const mg = grid(mr, false, (r, c) => { const v = r / MR; const edge = r < 2 || r > MR - 2 || c < 1 || c > MC - 1; return edge ? 1.05 : 0.86 + 0.16 * (1 - ((v * 4) % 1)); });
   mg.translate(-holder.position.x, -holder.position.y, -holder.position.z);
-  const mmat = cloth(maskColor); mmat.bumpScale = 0.15;
+  const mmat = cloth(maskColor); mmat.normalScale.setScalar(0.3);
   const mask = new THREE.Mesh(mg, mmat); mask.castShadow = true; holder.add(mask);
   const cord = new THREE.MeshStandardMaterial({ color: '#f3f5f7', roughness: 0.8 });
   for (const s of [0, MC]) {

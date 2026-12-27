@@ -14,7 +14,7 @@ import { makeToolModel } from '../../procedures/toolModels';
 import { useFirstPerson, handPos } from '../../vr/gloves';
 import { pulse } from '../../vr/haptics';
 import { teamCue } from '../characters/teamCue';
-import { loadGloveHand } from '../characters/Team';
+import { copyHand, loadGloveHand } from '../characters/Team';
 import { nav, standAt } from '../environment/Navigation';
 import { xrStore } from '../../vr/xrStore';
 import { STATION } from './station';
@@ -81,8 +81,8 @@ function StepMarker() {
 
 /** Where an instrument is held and where it works, along its own x axis. */
 function toolSpan(m: THREE.Object3D) { const b = new THREE.Box3().setFromObject(m); return { tip: b.max.x, grip: Math.min(b.max.x - 0.03, b.min.x + 0.03), c: b.getCenter(new V3()) }; }
-function useTool(id: ToolId | null) {
-  return useMemo(() => { if (!id) return null; const m = makeToolModel(id); m.group.updateMatrixWorld(true); m.group.traverse((o) => { o.castShadow = true; }); return { ...m, ...toolSpan(m.group) }; }, [id]);
+function useTool(id: ToolId | null, still = false) {
+  return useMemo(() => { if (!id) return null; const m = makeToolModel(id); m.group.updateMatrixWorld(true); m.group.traverse((o) => { o.castShadow = true; if (still) o.raycast = () => {}; }); return { ...m, ...toolSpan(m.group) }; }, [id, still]);
 }
 
 /** Heart instruments are long (about 20 cm); the tray models are shorter. */
@@ -95,9 +95,9 @@ function HeldTool() {
   const touch = useRef(0);
   useEffect(() => () => { useFirstPerson.getState().set({ holding: false }); }, []);
   const id = useApp((s) => (s.proc && !s.proc.done && !s.inside ? s.proc.held : null));
-  const tool = useTool(id);
+  const tool = useTool(id, true);
   const [hand, setHand] = useState<THREE.Object3D | null>(null);
-  useEffect(() => { let on = true; loadGloveHand().then((h) => { if (on) setHand(h.clone()); }).catch(() => { /* the instrument is shown without the hand */ }); return () => { on = false; }; }, []);
+  useEffect(() => { let on = true; loadGloveHand().then((h) => { if (on) setHand(copyHand(h)); }).catch(() => { /* the instrument is shown without the hand */ }); return () => { on = false; }; }, []);
   const g = useRef<THREE.Group>(null), tip = useMemo(() => new V3(), []), act = useRef(-9), fresh = useRef(true);
   const T = useMemo(() => ({ ray: new THREE.Raycaster(), a: new V3(), b: new V3(), m: new THREE.Matrix4(), ndc: new V3() }), []);
   const lastId = useRef<ToolId | null>(null);
