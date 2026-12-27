@@ -1,10 +1,10 @@
 # Landing page: the live heart lifted out in the opening, no buttons on the page, the heart beside each section showing
 # its part, the preview views, the top bar, and scrolling to the end entering the simulator; home brings it back.
 # Usage: python3 tests/landing.py   (needs `npx vite preview --port 4173`)
-import asyncio, json
+import asyncio, json, sys
 from playwright.async_api import async_playwright
 
-URL = 'http://localhost:4173/'
+URL = sys.argv[1] if len(sys.argv) > 1 else 'http://localhost:4173/'
 ST = "window.__sim.useApp.getState()"
 
 async def main():
@@ -16,6 +16,8 @@ async def main():
         pg.on('pageerror', lambda e: errs.append(str(e)))
         pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
         await pg.goto(URL)
+        # the logo reveal opens the page, then leaves
+        await pg.get_by_test_id('intro').wait_for(state='visible', timeout=60000); await pg.get_by_test_id('intro').wait_for(state='detached', timeout=60000); res['logo_reveal_opens_and_leaves'] = True
         await pg.wait_for_function('window.__sim && window.__sim.world.body', timeout=120000)
         await pg.wait_for_timeout(4000)
         ev = pg.evaluate

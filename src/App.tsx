@@ -25,6 +25,7 @@ import { bus } from './app/bus';
 import { world } from './app/world';
 import { fadeThen } from './ui/fade';
 import { Curtain } from './ui/Curtain';
+import { Intro } from './ui/Intro';
 import { useSuiteRoute } from './surgical-suite/route';
 
 // the Surgical Suite is a separate route, loaded only when opened
@@ -71,7 +72,7 @@ class GLBoundary extends Component<{ children: ReactNode }, { failed: boolean }>
 function GLMissing(): ReactNode { throw new Error('WebGL unavailable'); }
 const hasWebGL = (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } })();
 
-export default function App() { return <><Main /><Curtain /></>; }
+export default function App() { return <><Main /><Intro /><Curtain /></>; }
 
 function Main() {
   const screen = useApp((s) => s.screen);
