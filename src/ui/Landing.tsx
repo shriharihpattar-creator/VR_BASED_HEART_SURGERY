@@ -619,7 +619,7 @@ function HeroStill() {
     <AnimatePresence>
       {show && (
         <motion.div key="still" aria-hidden={state === 'wait'} className="pointer-events-none absolute inset-0 z-0 grid place-items-center bg-black" initial={{ opacity: 1 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.9, ease: [0.4, 0, 0.2, 1] }}>
-          <div className="intro-stage intro-still" style={{ transform: act === 1 ? 'translateX(47%)' : 'none', transition: 'transform 1s cubic-bezier(.4,0,.2,1)' }}><div className="intro-heart" role="img" aria-label={state === 'still' ? 'A still picture of the heart' : undefined} style={{ backgroundImage: `url(${img('logo-reveal')})` }} /></div>
+          <div className="intro-still" role={state === 'still' ? 'img' : undefined} aria-label={state === 'still' ? 'A still picture of the heart' : undefined} style={{ backgroundImage: `url(${img('heart-still')})`, transform: act === 1 ? 'translateX(46vw)' : 'none', transition: 'transform 1s cubic-bezier(.4,0,.2,1)' }} />
           {/* inside the heart's frame: a quiet progress note after 400 ms, and a retry if the download failed */}
           {load.state !== 'ready' && (slow || load.state === 'error') && (
             <div className="absolute bottom-24 left-[26%] flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/20 bg-black/60 px-3 py-1.5 text-[12px] font-medium text-white/80"
