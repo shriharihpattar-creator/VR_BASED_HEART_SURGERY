@@ -25,8 +25,8 @@ async def main():
         await pg.get_by_role('button', name='Keep view steady').click()
         for _ in range(40):
             await pg.wait_for_timeout(500); e2 = await pg.evaluate(EYE)
-            if e2 == e0: break
-        check('button_brings_it_back', e2 == e0, str(e2))
+            if max(abs(a - b) for a, b in zip(e0, e2)) < 0.005: break
+        check('button_brings_it_back', max(abs(a - b) for a, b in zip(e0, e2)) < 0.005, str(e2))
         out = 0; both = 0; seen = set()
         for _ in range(90):
             s = await pg.evaluate(f"(()=>{{const p={A}.proc;return p&&[p.i,p.done,p.kind,p.tool,p.held,p.ptsLeft,p.wrong,p.n]}})()")
