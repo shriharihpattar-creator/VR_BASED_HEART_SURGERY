@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Pause, Play, RotateCcw, Minus, Plus, Volume2, VolumeX, LocateFixed, ChevronLeft, ChevronRight, X, ScanLine, Slice, SquareDashed, Boxes, Zap, Droplets, Tags, Route, User, BicepsFlexed, Bone, Activity, Brain, CircleDot, Heart, Stethoscope, BookOpenCheck, ChartLine, Waypoints, ClipboardCheck, Syringe, Lightbulb, FileText, LogOut, Scissors, Cable, ArrowLeft, TriangleAlert, ChevronDown, ChevronUp } from 'lucide-react';
+import { Pause, Play, RotateCcw, Minus, Plus, Volume2, VolumeX, LocateFixed, ChevronLeft, ChevronRight, X, ScanLine, Slice, SquareDashed, Boxes, Zap, Droplets, Tags, Route, User, BicepsFlexed, Bone, Activity, Brain, CircleDot, Heart, Stethoscope, BookOpenCheck, ChartLine, Waypoints, ClipboardCheck, Syringe, Lightbulb, FileText, LogOut, Scissors, Cable, ArrowLeft, ArrowRight, TriangleAlert, ChevronDown, ChevronUp } from 'lucide-react';
 import { SURPRISES } from '../procedures/surprises';
 import { SCENES } from '../data/scenes';
 import { SearchBox } from './SearchBox';
@@ -204,13 +204,18 @@ export function HeartWorkbench({ onBack }: { onBack: () => void }) {
   );
 }
 
-/** Where the operations, X-ray, slices and the inside of the heart went. */
-function MovedCard() {
+/** The way into the operating room: a button of its own on the dashboard, with a picture of the room behind the door. */
+function RoomButton() {
   return (
-    <div className="mb-4 rounded-[14px] border border-[#e6e8eb] bg-white p-3 text-[12.5px] leading-relaxed text-[#3c4047]">
-      <p className="font-semibold text-[#111111]">Operate, X-ray and go inside</p>
-      <button className="pill pill-primary mt-2 w-full" onClick={() => useSuiteRoute.getState().openSuite()}>Enter the operating theatre</button>
-    </div>
+    <button onClick={() => useSuiteRoute.getState().openSuite()} data-testid="enter-room"
+      className="group pointer-events-auto relative isolate block h-[132px] w-full shrink-0 overflow-hidden rounded-[20px] bg-[#0d1a24] text-left text-white shadow-[0_18px_40px_-22px_rgba(16,18,22,.6)] outline-offset-4 focus-visible:outline-2 focus-visible:outline-[#ce1126] active:scale-[.985] transition-transform duration-200">
+      <img src={`${import.meta.env.BASE_URL}landing/operating-room.webp`} alt="" className="absolute inset-0 -z-10 h-full w-full object-cover transition-transform duration-700 ease-[cubic-bezier(.22,1,.36,1)] group-hover:scale-[1.07]" />
+      <span aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-t from-black/85 via-black/35 to-black/0" />
+      <span className="absolute inset-x-4 bottom-3.5 flex items-center justify-between gap-3">
+        <span className="text-[17px] font-semibold leading-tight tracking-[-0.01em]">Enter the operating room</span>
+        <span aria-hidden className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#ce1126] transition-transform duration-300 group-hover:translate-x-1"><ArrowRight size={19} /></span>
+      </span>
+    </button>
   );
 }
 
@@ -243,7 +248,6 @@ function Rail() {
       <div className="flex-1 overflow-y-auto px-4 pb-4 pt-1">
         {tab === 'explore' && (
           <>
-            <MovedCard />
             <Section title="View">
               {MAIN_VIEWS.map(([k, l, key, I]) => <Tile key={k} icon={I} label={l} k={key} on={s.view[k]} onClick={() => s.toggleView(k)} />)}
             </Section>
@@ -372,6 +376,7 @@ export function SimScreen() {
       {stage >= 2 && <Slide from="right" delay={0.44}>
         <div className="pointer-events-none absolute right-4 top-16 z-20 flex w-[320px] flex-col gap-4 max-md:hidden">
           {pick ? <PartCard /> : <InfoCard />}
+          {!pick && !inProc && <RoomButton />}
           {space === 'body' && !inProc && <VitalsCard />}
         </div>
         {/* the bedside monitor belongs to the heart view; it stays mounted (VR shows its canvas) */}
