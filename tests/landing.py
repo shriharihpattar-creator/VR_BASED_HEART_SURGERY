@@ -26,17 +26,17 @@ async def main():
             await pg.wait_for_timeout(1800)
 
         res['hero_heart_lifted'] = await ev(f"{ST}.screen === 'start' && window.__sim.world.transition > 0.95")
-        # no buttons on the page itself (only the recovery buttons a slow or failing device may show)
-        res['no_buttons'] = await ev("[...document.querySelectorAll('#landing button, #landing a[href^=\"#\"]')].filter((b) => !/Show the live heart|Try again|Close/.test(b.textContent + (b.getAttribute('aria-label') || ''))).length === 0")
-        # the heart beside each section, showing the part it is about
-        await to('experience'); res['experience_labels'] = await ev(f"{ST}.landingSection === 'experience' && {ST}.view.labels")
+        res['theatre_button'] = await pg.get_by_role('button', name='Enter the operating theatre').first.is_visible()
+        # solid white sections cover the heart (and stop the 3D drawing); the preview shows it again
+        cover = f"{ST}.landingCovered"
+        await to('experience'); res['experience_covers_heart'] = await ev(f"{ST}.landingSection === 'experience' && {cover} && getComputedStyle(document.querySelector('#experience')).backgroundColor === 'rgb(255, 255, 255)'")
         await to('simulation'); res['preview_view'] = await ev(f"{ST}.landingSection === 'simulation' && ({ST}.view.labels || {ST}.view.xray || {ST}.view.explode || {ST}.view.elec || {ST}.view.flow)")
-        await to('procedures'); res['procedures_xray'] = await ev(f"{ST}.landingSection === 'procedures' && {ST}.view.xray")
-        await to('how'); res['how_electrical'] = await ev(f"{ST}.landingSection === 'how' && {ST}.view.elec")
-        # minimal top bar: the wordmark only (it scrolls back to the top)
+        res['preview_uncovered'] = not await ev(cover)
+        await to('procedures'); res['procedures_cover_heart'] = await ev(cover)
+        # top bar: the wordmark scrolls back to the top; the sections and the theatre are one click away
         await ev("document.getElementById('landing').scrollTo(0, 2400)"); await pg.wait_for_timeout(1200)
         nav = pg.get_by_role('navigation', name='Main')
-        only_logo = await nav.get_by_role('button').count() == 1
+        only_logo = await nav.get_by_role('button', name='Operating theatre').count() == 1
         await nav.get_by_role('button', name='CARDIOVERSE home').click(); await pg.wait_for_timeout(2500)
         res['nav_minimal'] = only_logo and await ev("document.getElementById('landing').scrollTop") < 40
         # scrolling to the end enters the simulator; scrolling back up first cancels

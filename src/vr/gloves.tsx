@@ -2,16 +2,16 @@
 // sterile gloves once they are put on) with a gown sleeve, following the real controller grip pose; with hand tracking
 // the tracked hand model is shaded the same way. Outside the Suite the default controller and hand models are used.
 // The hands also notice touching the heart (a haptic tap on contact; vibration only, no force feedback).
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { create } from 'zustand';
 import { DefaultXRController, DefaultXRHand, XRSpace, useXRInputSourceStateContext } from '@react-three/xr';
 import { pulse } from './haptics';
 
-interface Look { suite: boolean; gloves: boolean; gown: boolean; set: (p: Partial<Look>) => void }
+interface Look { suite: boolean; gloves: boolean; gown: boolean; holding: boolean; set: (p: Partial<Look>) => void }
 /** What the learner's own body looks like in VR (set by the Surgical Suite and its preparation). */
-export const useFirstPerson = create<Look>((set) => ({ suite: false, gloves: false, gown: false, set: (p) => set(p) }));
+export const useFirstPerson = create<Look>((set) => ({ suite: false, gloves: false, gown: false, holding: false, set: (p) => set(p) }));
 /** Things a hand can touch (world positions and radii), registered by the Suite each frame. */
 export const touchables: { name: string; pos: THREE.Vector3; r: number }[] = [];
 /** The current world positions of the hands (for tests and touch checks). */
@@ -59,6 +59,34 @@ function HandMesh({ side, mat }: { side: 'left' | 'right'; mat: THREE.Material }
   );
 }
 
+/** The gloved hand of the theatre's characters (relaxed, or closed when the grip or trigger is pulled). Loaded only in the
+ *  Suite; the simple hand is shown until it is there. */
+function GloveModel({ side, gown }: { side: 'left' | 'right'; gown: boolean }) {
+  const [h, setH] = useState<THREE.Object3D[] | null>(null);
+  const state = useXRInputSourceStateContext();
+  useEffect(() => {
+    let on = true;
+    void import('../surgical-suite/characters/Team').then((t) => Promise.all([t.loadGloveHand(0.4), t.loadGloveHand(1.3)])).then((m) => {
+      if (!on) return;
+      setH(m.map((o) => {
+        const c = o.clone(), f = o.userData.f as THREE.Vector3, n = o.userData.n as THREE.Vector3;
+        // grip space of the right hand: fingers forward and a little down, palm towards the left
+        const B = (a: THREE.Vector3, b: THREE.Vector3) => { const x = a.clone().normalize(), z = b.clone().addScaledVector(x, -b.dot(x)).normalize(); return new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(z, x), z); };
+        c.quaternion.setFromRotationMatrix(B(new THREE.Vector3(0, -0.35, -1), new THREE.Vector3(-1, 0, 0)).multiply(B(f, n).invert()));
+        return c;
+      }));
+    }).catch(() => { /* the simple hand stays */ });
+    return () => { on = false; };
+  }, []);
+  useFrame(() => {
+    if (!h) return; const gp = (state as unknown as { inputSource?: XRInputSource }).inputSource?.gamepad;
+    const closed = Math.max(gp?.buttons[1]?.value ?? 0, gp?.buttons[0]?.value ?? 0) > 0.35; h[0].visible = !closed; h[1].visible = closed;
+    for (const o of h) if (o.children[1]) o.children[1].visible = gown;
+  });
+  if (!h) return null;
+  return <group scale={[side === 'left' ? -1 : 1, 1, 1]}>{h.map((o) => <primitive key={o.uuid} object={o} />)}</group>;
+}
+
 function useTouch(side: 'left' | 'right', ref: React.RefObject<THREE.Object3D | null>) {
   const inside = useRef<string | null>(null);
   useFrame(() => {
@@ -75,6 +103,7 @@ export function SuiteController() {
   const suite = useFirstPerson((s) => s.suite);
   const gloves = useFirstPerson((s) => s.gloves);
   const gown = useFirstPerson((s) => s.gown);
+  const holding = useFirstPerson((s) => s.holding);
   const state = useXRInputSourceStateContext('controller');
   const side = state.inputSource.handedness === 'left' ? 'left' : 'right';
   const handMat = useMemo(() => new THREE.MeshStandardMaterial({ roughness: 0.55 }), []);
@@ -89,8 +118,8 @@ export function SuiteController() {
       {state.inputSource.gripSpace && (
         <XRSpace space={state.inputSource.gripSpace}>
           <group ref={anchor} name={`hand-${side}`}>
-            <HandMesh side={side} mat={handMat} />
-            {gown && <mesh material={sleeveMat} position={[0, -0.01, 0.2]} rotation-x={Math.PI / 2}><cylinderGeometry args={[0.042, 0.05, 0.26, 16, 1, true]} /></mesh>}
+            {!(holding && side === 'right') && (gloves ? <GloveModel side={side} gown={gown} /> : <HandMesh side={side} mat={handMat} />)}
+            {gown && !gloves && <mesh material={sleeveMat} position={[0, -0.01, 0.2]} rotation-x={Math.PI / 2}><cylinderGeometry args={[0.042, 0.05, 0.26, 16, 1, true]} /></mesh>}
           </group>
         </XRSpace>
       )}

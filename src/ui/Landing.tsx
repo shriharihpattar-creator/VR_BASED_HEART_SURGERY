@@ -1,15 +1,12 @@
+import { useSuiteRoute } from '../surgical-suite/route';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { AnimatePresence, animate, motion, useInView, useIsPresent, useMotionValueEvent, useReducedMotion, useScroll, useTransform, type MotionValue } from 'framer-motion';
-import {
-  Activity, BookOpenCheck, Box, Glasses, Hand, HeartPulse, Keyboard, Layers, LineChart,
-  MousePointerClick, Move3d, Scissors, X, Zap,
-} from 'lucide-react';
+import { AnimatePresence, animate, motion, useInView, useIsPresent, useMotionValueEvent, useReducedMotion, useScroll, useTransform } from 'framer-motion';
+import { Activity, BookOpenCheck, Box, Glasses, HeartPulse, Layers, LineChart, Scissors, X, Zap, Hospital, ChevronRight } from 'lucide-react';
 import { useApp, type ViewKey } from '../app/store';
 import { world } from '../app/world';
-import { useVRSupport } from '../vr/useVRSupport';
 import { canonicalUrl } from './canonical';
 import { OPEN_SURGERY, PROCEDURES, TOOLS, TRAY } from '../procedures/defs';
-import { CASES, CONDITIONS, TREATMENT_FOR, type TreatmentId } from '../engine/conditions';
+import { CONDITIONS, TREATMENT_FOR, type TreatmentId } from '../engine/conditions';
 import { SURPRISE_FOR } from '../procedures/surprises';
 import { openStation } from '../surgical-suite/station/stationRequest';
 import { engine } from '../engine/engine';
@@ -103,32 +100,14 @@ function Words({ text, silver, now, delay = 0 }: { text: string; silver?: boolea
   );
 }
 
-/** A sentence whose words light up one after another as it scrolls through the view (tied to the scroll, both ways). *word* is bold. */
-function Scrub({ text, className = '' }: { text: string; className?: string }) {
-  const root = useContext(Root); const ref = useRef<HTMLParagraphElement>(null); const reduce = useReducedMotion();
-  const { scrollYProgress } = useScroll({ container: root ?? undefined, target: ref, offset: ['start 0.85', 'end 0.45'] });
-  const words = text.split(' ');
-  return (
-    <p ref={ref} className={`lp-statement ${className}`}>
-      {words.map((w, i) => <ScrubWord key={i} p={scrollYProgress} i={i} n={words.length} w={w} still={!!reduce} />)}
-    </p>
-  );
-}
-function ScrubWord({ p, i, n, w, still }: { p: MotionValue<number>; i: number; n: number; w: string; still: boolean }) {
-  const o = useTransform(p, [i / n, (i + 1) / n], [0.16, 1]);
-  const y = useTransform(p, [i / n, (i + 1) / n], [6, 0]);
-  const bold = w.startsWith('*'); const word = w.replace(/\*/g, '');
-  return <><motion.span className={`inline-block ${bold ? 'font-[650] text-[#ce1126]' : ''}`} style={still ? undefined : { opacity: o, y }}>{word}</motion.span>{' '}</>;
-}
-
 /** A number that is correct on the first paint (no count-up from 0). */
 function Count({ to }: { to: number }) { return <span>{to}</span>; }
 
 const H2 = ({ children, className = '' }: { children: ReactNode; className?: string }) =>
   <h2 className={`lp-display text-[40px] font-semibold leading-[1.02] md:text-[64px] ${className}`}>{children}</h2>;
-const Lead = ({ children, className = '' }: { children: ReactNode; className?: string }) =>
-  <p className={`text-[18px] leading-[1.55] text-[#5d626b] md:text-[20px] ${className}`}>{children}</p>;
-function More(_: { children: ReactNode; onClick: () => void }) { return null; }   // the landing page has no buttons: scrolling to the end enters the simulator
+function More({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+  return <button className="group/more ix inline-flex items-center gap-1.5 rounded-full text-[15px] font-semibold text-[#ce1126] underline-offset-4 hover:underline" onClick={onClick}>{children}<ChevronRight size={16} className="transition-transform duration-300 group-hover/more:translate-x-1" aria-hidden /></button>;
+}
 
 /* ================================================================== top bar */
 
@@ -136,15 +115,19 @@ const NAV: [string, string][] = [['experience', 'Experience'], ['simulation', 'S
 
 /** The landing page's top bar (the simulator has its own). */
 export function LandingNav() {
-  // minimal: the wordmark only (scrolling moves through the page; the end of the page enters the simulator)
+  const section = useApp((a) => a.landingSection);
   return (
-    <header className="lp fixed inset-x-0 top-0 z-30 h-14 bg-white/[0.94]">
+    <header className="lp fixed inset-x-0 top-0 z-30 h-14 bg-white">
       <nav className="relative mx-auto flex h-14 max-w-[1240px] items-center gap-2 px-5 md:px-8" aria-label="Main">
         <button onClick={() => jumpTo('top')} aria-label="CARDIOVERSE home" className="mr-4 flex items-center gap-2.5">
           <span className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[#ce1126]"><HeartPulse size={16} className="text-white" aria-hidden /></span>
           <span className="text-[15px] font-semibold tracking-[0.08em]">CARDIOVERSE</span>
         </button>
         <div className="flex-1" />
+        <div className="hidden items-center gap-1 md:flex">
+          {NAV.map(([id, l]) => <button key={id} onClick={() => jumpTo(id)} aria-current={section === id ? 'true' : undefined} className={`ix rounded-full px-3 py-2 text-[13.5px] font-medium transition-colors duration-300 ${section === id ? 'text-[#ce1126]' : 'text-[#5d626b] hover:text-[#111111]'}`}>{l}</button>)}
+        </div>
+        <button className="pill !min-h-10 !bg-[#ce1126] !px-4 !text-[13px] !text-white" onClick={() => useSuiteRoute.getState().openSuite()}><Hospital size={16} aria-hidden /> Operating theatre</button>
       </nav>
     </header>
   );
@@ -153,10 +136,10 @@ export function LandingNav() {
 /* ================================================================== page */
 
 const STEPS: { key: string; t: string; d: string; view: Partial<Record<ViewKey, boolean>>; icon: typeof Layers }[] = [
-  { key: 'anatomy', t: 'Anatomy', icon: Layers, view: { labels: true }, d: 'Every chamber, valve and great vessel, labeled on the real Z-Anatomy heart. Click any part in the simulator to read what it is and how it works.' },
-  { key: 'flow', t: 'Blood flow', icon: Activity, view: { xray: true, flow: true }, d: 'See through the wall: oxygen-rich blood in red on the left side, oxygen-poor blood in blue on the right, moving with every beat.' },
-  { key: 'structure', t: 'Structure', icon: Box, view: { explode: true, labels: true }, d: 'Pull the heart apart into its chambers and great vessels, each one labeled, then let it click back together.' },
-  { key: 'electrical', t: 'Electrical system', icon: Zap, view: { elec: true }, d: 'Follow the electrical wave from the SA node, through the AV node, down to the ventricles, in step with the ECG.' },
+  { key: 'anatomy', t: 'Anatomy', icon: Layers, view: { labels: true }, d: 'Every chamber, valve and vessel, labeled.' },
+  { key: 'flow', t: 'Blood flow', icon: Activity, view: { xray: true, flow: true }, d: 'Oxygen-rich blood in red, oxygen-poor in blue.' },
+  { key: 'structure', t: 'Structure', icon: Box, view: { explode: true, labels: true }, d: 'The heart pulled apart, piece by piece.' },
+  { key: 'electrical', t: 'Electrical system', icon: Zap, view: { elec: true }, d: 'The signal from the SA node to the ventricles.' },
 ];
 
 const ALL = Object.keys(PROCEDURES) as TreatmentId[];
@@ -176,10 +159,9 @@ export function Landing() {
   const preview = useRef<HTMLElement>(null);
   const present = useIsPresent();
   const go = launch();
-  const vr = useVRSupport();
   const reduce = useReducedMotion();
   const hr = useApp((s) => s.hr); const still = useApp((s) => s.landingStill);
-  const seen = useRef({ hero: true, preview: false });
+  const seen = useRef({ hero: true, preview: false, end: false });
 
   // deep links: #practice/<procedure> and #drill/<procedure> open that procedure (on load, and when the hash changes)
   useEffect(() => {
@@ -217,8 +199,8 @@ export function Landing() {
   useEffect(() => {
     const el = ref.current; if (!el) return;
     const apply = () => {
-      const { preview: p } = seen.current;
-      useApp.setState({ landingCovered: false });   // the heart stays behind the page all the way down
+      const { preview: p, hero: h0, end } = seen.current;
+      useApp.setState({ landingCovered: !h0 && !p && !end });   // hidden behind the white sections: nothing to draw, so scrolling stays smooth
       // the preview counts only while it is the section in the middle of the screen (its edge may still show)
       const sec = useApp.getState().landingSection, inPreview = p && sec === 'simulation';
       world.landingR = inPreview ? 1.2 : (SECTION_HEART[sec]?.r ?? 1.95);
@@ -227,9 +209,10 @@ export function Landing() {
       useApp.setState({ view: inPreview ? { ...CLEAN, ...STEPS[pv.step].view } : { ...CLEAN, ...(SECTION_HEART[sec]?.view ?? {}) } });
     };
     const io = new IntersectionObserver((es) => {
-      for (const e of es) { if (e.target === hero.current) seen.current.hero = e.isIntersecting; if (e.target === preview.current) seen.current.preview = e.isIntersecting; }
+      for (const e of es) { if (e.target === hero.current) seen.current.hero = e.isIntersecting; if (e.target === preview.current) seen.current.preview = e.isIntersecting; if (e.target === last) seen.current.end = e.isIntersecting; }
       apply();
     }, { root: el, threshold: 0 });
+    const last = el.querySelector('#launch'); if (last) io.observe(last);
     if (hero.current) io.observe(hero.current); if (preview.current) io.observe(preview.current);
     const sec = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) useApp.setState({ landingSection: e.target.id }); }, { root: el, rootMargin: '-45% 0px -50% 0px' });
     ['top', 'about', 'instruments', 'launch', ...NAV.map(([id]) => id)].forEach((id) => { const s = el.querySelector(`#${id}`); if (s) sec.observe(s); });
@@ -279,11 +262,11 @@ export function Landing() {
                 className="mt-5 max-w-[440px] text-[17px] leading-[1.5] text-[#3c4047] md:text-[19px]">
                 Heart surgery training on a beating 3D heart, in your browser and in VR.
               </motion.p>
-              <motion.p initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.28, ease: EASE }} className="mt-7 flex items-center gap-3 text-[14px] font-medium text-[#111111]">
-                <span aria-hidden className="relative h-9 w-[22px] rounded-full border-2 border-[#111111]"><span className="absolute left-1/2 top-1.5 h-2 w-[3px] -translate-x-1/2 animate-[nudge_1.6s_ease-in-out_infinite] rounded-full bg-[#ce1126]" /></span>
-                Scroll to step inside<span className="hidden font-normal text-[#5d626b] md:inline">, or press Enter</span>
-              </motion.p>
-              <p className="mt-3 text-[12px] text-[#6b7079]">An educational simulation, not clinically validated and not medical advice.</p>
+              <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.24, ease: EASE }} className="mt-6 flex flex-wrap items-center justify-center gap-3">
+                <button className="pill !min-h-12 !bg-[#ce1126] !px-7 !text-white" onClick={() => useSuiteRoute.getState().openSuite()}><Hospital size={18} aria-hidden /> Enter the operating theatre</button>
+                <button className="pill pill-quiet !min-h-12 !px-6" onClick={() => useApp.getState().go('sim')}>Explore the heart</button>
+              </motion.div>
+              
               {still && (
                 <p className="mt-2 max-w-[460px] text-[13px] text-[#3c4047]" role="status">
                   Showing a still picture: this device draws the live heart slowly.{' '}
@@ -297,7 +280,7 @@ export function Landing() {
           <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 1, delay: 0.55, ease: EASE }}
             exit={reduce ? { opacity: 0 } : { y: 28, opacity: 0, transition: { duration: 0.4, ease: [0.4, 0, 1, 1] } }} className="relative w-full pb-3">
             <div className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-5 md:px-8">
-              <p className="text-[12.5px] text-[#5f636b]"><span className="font-semibold text-[#ce1126]">Lead II</span>, live from the simulated heart. {ALL.length} procedures, {TRAY.length} instruments, {Object.keys(CASES).length} patient cases.</p>
+              <p className="text-[12.5px] text-[#5f636b]"><span className="font-semibold text-[#ce1126]">Lead II</span>, live</p>
               <LiveBadge hr={hr} />
             </div>
             <EcgStrip className="mt-1 !h-[72px]" />
@@ -305,21 +288,16 @@ export function Landing() {
         </section>
 
         <div className="relative">
-          {/* ---------------------------------------------------- statement */}
-          <section id="about" className="relative min-h-[100svh] px-5 pb-6 pt-24 md:px-8 md:pt-28">
-            <Scrub className="mx-auto max-w-[1000px] text-center" text="Meet CARDIOVERSE, a training ground built for the *heart*. Turn it, *slice* it, step *inside* it, then treat it with the *instruments* a cardiac team uses, on a *live* *patient* whose vital signs answer every move." />
-          </section>
           {/* ---------------------------------------------------- experience */}
-          <section id="experience" className="relative px-5 py-20 md:px-8 md:py-24">
+          <section id="experience" className="relative bg-white px-5 py-20 md:px-8 md:py-28">
             <div className="mx-auto max-w-[1240px]">
-              <Reveal className="max-w-[640px] md:w-[58%]">
+              <Reveal className="max-w-[640px]">
                 <H2><Words text="More than observation." /></H2>
-                <Lead className="mt-5 max-w-[560px]">Textbooks show the heart from one side. Here it beats beside you, every part named.</Lead>
               </Reveal>
-              <div className="mt-14 grid gap-4 md:w-[58%] md:grid-cols-6" data-testid="bento">
-                <Feature className="md:col-span-4 md:row-span-2" wide n="01" src="explode" icon={Layers} t="Explore Anatomy" d="Examine the heart's chambers, valves, arteries and veins on a real anatomical model. Click any part to learn what it does." cta="Explore the anatomy" onClick={go.anatomy} delay={0} />
-                <Feature className="md:col-span-2" n="02" src="surgery" icon={Scissors} t="Surgical Interaction" d="Pick up virtual instruments and follow procedural steps on a live patient: catheters, valves, clips, stitches and shocks." cta="Try a guided procedure" onClick={() => go.practise('tavr')} delay={0.07} />
-                <Feature className="md:col-span-2" n="03" src="vr" icon={Glasses} t="Immersive VR" d="Stand beside the heart in a spatial operating room built for the Meta Quest 3, with your hands or controllers." cta="Enter VR" onClick={vr.enter} delay={0.14} />
+              <div className="mt-12 grid gap-4 md:grid-cols-6" data-testid="bento">
+                <Feature className="md:col-span-4 md:row-span-2" wide n="01" src="explode" icon={Layers} t="Explore Anatomy" d="Click any part of the heart to learn it." cta="Explore the anatomy" onClick={go.anatomy} delay={0} />
+                <Feature className="md:col-span-2" n="02" src="surgery" icon={Scissors} t="Surgical Interaction" d="Real steps, real instruments, live vital signs." cta="Try a guided procedure" onClick={() => go.practise('tavr')} delay={0.07} />
+                <Feature className="md:col-span-2" n="03" src="vr" icon={Glasses} t="Immersive VR" d="Operate with your own hands." cta="Enter VR" onClick={() => useSuiteRoute.getState().openSuite()} delay={0.14} />
                 <BentoQuiz className="md:col-span-3" />
                 <BentoProgress className="md:col-span-3" />
               </div>
@@ -333,12 +311,11 @@ export function Landing() {
           <Library onPractise={go.practise} onCase={go.newCase} />
 
           {/* ---------------------------------------------------- instruments */}
-          <section id="instruments" className="relative overflow-hidden py-20 md:py-24">
-            <div className="mx-auto grid max-w-[1240px] items-center gap-10 px-5 md:px-8 md:pr-[42%]">
+          <section id="instruments" className="relative overflow-hidden bg-white py-20 md:py-28">
+            <div className="mx-auto grid max-w-[1240px] items-center gap-10 px-5 md:grid-cols-2 md:px-8">
               <Reveal>
                 <p className="lp-eyebrow mb-4">Instruments</p>
                 <h3 className="lp-display text-[34px] font-semibold leading-[1.05] md:text-[46px]">{TRAY.length} instruments. Each one explained.</h3>
-                <Lead className="mt-5">Every instrument has a card: what it is, how it works and how to use it here, with a 3D close-up you can turn. The probe names any part without costing a mark.</Lead>
                 <div className="mt-7"><More onClick={() => useApp.getState().openToolCard('sheath')}>Open the tool cards</More></div>
               </Reveal>
               <Reveal delay={0.08}>
@@ -349,32 +326,24 @@ export function Landing() {
           </section>
 
           {/* ---------------------------------------------------- how it works */}
-          <section id="how" className="relative px-5 py-24 md:px-8 md:py-32">
-            <div className="mx-auto max-w-[1240px] md:pl-[40%]">
+          <section id="how" className="relative bg-white px-5 py-24 md:px-8 md:py-28">
+            <div className="mx-auto max-w-[1240px]">
               <Reveal className="max-w-[760px]"><p className="lp-eyebrow mb-4">How it works</p><H2><Words text="Three steps to the operating table." /></H2></Reveal>
-              <div className="relative mt-16 grid gap-10 md:gap-8">
+              <div className="relative mt-16 grid gap-10 md:grid-cols-3 md:gap-8">
                 
-                <HowStep n={1} t="Enter the CARDIOVERSE experience" d="Open it in Chrome or Edge on a laptop, or in the Meta Quest Browser. Nothing to install, no account." cta="Enter the Simulation" onClick={go.simulator} delay={0} />
-                <HowStep n={2} t="Explore the heart in 3D or VR" d="Lift the heart out of the body, see through it, slice it, ride the blood through the chambers, or stand beside it in VR." cta="Take the blood tour" onClick={go.tour} delay={0.07} />
-                <HowStep n={3} t="Interact with anatomy and instruments" d="Click any structure to learn it, then take a patient case: diagnose, choose a treatment and carry it out." cta="Start a patient case" onClick={go.newCase} delay={0.14} />
+                <HowStep n={1} t="Enter the CARDIOVERSE experience" d="In your browser or headset. Nothing to install." cta="Enter the operating theatre" onClick={() => useSuiteRoute.getState().openSuite()} delay={0} />
+                <HowStep n={2} t="Explore the heart in 3D or VR" d="Turn it, see through it, go inside it." cta="Take the blood tour" onClick={go.tour} delay={0.07} />
+                <HowStep n={3} t="Interact with anatomy and instruments" d="Diagnose, choose a treatment, carry it out." cta="Start a patient case" onClick={go.newCase} delay={0.14} />
               </div>
-              <div className="mt-16 grid gap-5">
+              <div className="mx-auto mt-16 max-w-[720px]">
                 <Reveal className="lp-card p-7 md:p-9">
                   <p className="flex items-center gap-2 text-[13px] font-semibold text-[#6b7079]"><Glasses size={16} aria-hidden /> In the headset</p>
                   <ol className="mt-5 space-y-5">
                     <Num n={1} t="Open the Meta Quest Browser." />
                     <Num n={2} t="Go to this address:"><CopyLink /></Num>
-                    <Num n={3} t="Scroll to the end of this page (or press Enter), then press Enter VR at the top." />
+                    <Num n={3} t="Press “Enter the operating theatre”, then “Enter in VR”." />
                   </ol>
                   <p className="mt-6 text-[12px] leading-snug text-[#6b7079]">Tested in Meta's WebXR emulator; checks on a real Quest are still to be done.</p>
-                </Reveal>
-                <Reveal delay={0.08} className="lp-card p-7 md:p-9">
-                  <p className="flex items-center gap-2 text-[13px] font-semibold text-[#6b7079]"><Keyboard size={16} aria-hidden /> On a laptop</p>
-                  <dl className="mt-5 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-3 text-[15px]">
-                    {([['X', 'X-ray'], ['C', 'Slice'], ['U', 'Exploded view'], ['E', 'Electrical system'], ['1–4', 'Go inside a chamber'], ['N', 'New patient case']] as const).map(([k, l]) => (
-                      <div key={k} className="contents"><dt><span className="lp-metal inline-flex h-6 min-w-6 items-center justify-center rounded-md px-1.5 text-[12px] font-semibold">{k}</span></dt><dd className="text-[#3c4047]">{l}</dd></div>
-                    ))}
-                  </dl>
                 </Reveal>
               </div>
             </div>
@@ -384,9 +353,9 @@ export function Landing() {
           <section id="launch" className="relative flex min-h-[100svh] flex-col justify-end overflow-hidden px-5 pb-20 pt-10 md:px-8 md:pb-24">
             <div className="relative mx-auto max-w-[860px] text-center">
               <Reveal><H2><Words text="The future of cardiac learning" /> <Words text="is immersive." delay={0.25} /></H2></Reveal>
-              <Reveal delay={0.08}><Lead className="mx-auto mt-5 max-w-[560px]">Keep scrolling: the page ends inside the simulator. It runs in your browser and in the Meta Quest 3.</Lead></Reveal>
+              <Reveal delay={0.08} className="mt-8 flex flex-wrap justify-center gap-3"><button className="pill !min-h-12 !bg-[#ce1126] !px-7 !text-white" onClick={() => useSuiteRoute.getState().openSuite()}><Hospital size={18} aria-hidden /> Enter the operating theatre</button><button className="pill pill-quiet !min-h-12 !px-6" onClick={go.simulator}>Explore the heart</button></Reveal>
 <EnterBar />
-              <p className="mx-auto mt-6 max-w-[640px] text-[11.5px] leading-relaxed text-[#6b7079]">An educational simulation, not clinically validated and not medical advice. Body and heart models: Z-Anatomy by Gauthier Kervyn (CC BY-SA 4.0), built on BodyParts3D by DBCLS (CC BY 4.0); the adapted models are shared under CC BY-SA 4.0. <a className="underline underline-offset-2 hover:text-[#111111]" href="https://github.com/shriharihpattar-creator/VR_BASED_HEART_SURGERY" target="_blank" rel="noreferrer">Source on GitHub</a></p>
+              <p className="mx-auto mt-6 max-w-[640px] text-[11.5px] leading-relaxed text-[#6b7079]">Body and heart models: Z-Anatomy by Gauthier Kervyn (CC BY-SA 4.0), built on BodyParts3D by DBCLS (CC BY 4.0); the adapted models are shared under CC BY-SA 4.0. <a className="underline underline-offset-2 hover:text-[#111111]" href="https://github.com/shriharihpattar-creator/VR_BASED_HEART_SURGERY" target="_blank" rel="noreferrer">Source on GitHub</a></p>
             </div>
           </section>
 
@@ -463,9 +432,9 @@ function Preview({ sref, openView }: { sref: RefObject<HTMLElement | null>; open
         <Reveal className="lp-glass rounded-[28px] p-5 md:p-8">
           <p className="lp-eyebrow">Live simulation preview</p>
           <h2 className="mt-3 text-[26px] font-semibold leading-[1.08] tracking-[-0.03em] md:text-[36px]">The real simulator, running behind this page.</h2>
-          <div className="mt-5 space-y-1" role="list" aria-label="Preview views">
+          <div className="mt-5 space-y-1" role="group" aria-label="Preview views">
             {STEPS.map((st, i) => (
-              <div key={st.key} role="listitem" aria-current={i === step ? 'true' : undefined} className="relative block w-full rounded-2xl px-4 py-3 text-left">
+              <button key={st.key} onClick={() => select(i)} aria-pressed={i === step} className={`relative block w-full rounded-2xl px-4 py-3 text-left transition-colors duration-300 ${i === step ? 'bg-[#f7f8f9]' : 'hover:bg-[#fafafa]'}`}>
                 <span className="flex items-center gap-3">
                   <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] transition-all duration-500 ${i === step ? 'lp-metal' : 'bg-[#eef0f2]'}`}><st.icon size={15} aria-hidden /></span>
                   <span className={`text-[16px] font-semibold transition-colors duration-500 ${i === step ? 'text-[#111111]' : 'text-[#6b7079]'}`}>{st.t}</span>
@@ -480,21 +449,10 @@ function Preview({ sref, openView }: { sref: RefObject<HTMLElement | null>; open
                   <span aria-hidden key={step} className="absolute inset-x-4 bottom-1 h-[2px] origin-left rounded-full bg-[#111111]/70"
                     style={{ animation: `lp-progress ${AUTO_MS}ms linear forwards`, animationPlayState: inView ? 'running' : 'paused' }} />
                 )}
-              </div>
+              </button>
             ))}
           </div>
-          <p className="mt-5 text-[12px] text-[#6b7079]">The heart changes view every few seconds.</p>
         </Reveal>
-        <div className="relative hidden md:block">
-          <div className="lp-glass absolute bottom-0 right-0 w-[290px] rounded-2xl p-4">
-            <p className="text-[12px] font-semibold text-[#6b7079]">How you interact</p>
-            <ul className="mt-2 space-y-1.5 text-[13px] text-[#3c4047]">
-              <li className="flex items-center gap-2"><Move3d size={14} aria-hidden /> Drag to turn, scroll to zoom</li>
-              <li className="flex items-center gap-2"><MousePointerClick size={14} aria-hidden /> Click any part for details</li>
-              <li className="flex items-center gap-2"><Hand size={14} aria-hidden /> In VR: grab it with your hands</li>
-            </ul>
-          </div>
-        </div>
       </div>
     </section>
   );
@@ -504,10 +462,10 @@ function Feature({ n, src, icon: I, t, d, cta, onClick, delay, className = '', w
   return (
     <Reveal delay={delay} className={className}>
       <article className="lp-bento group flex h-full flex-col overflow-hidden">
-        <div className={`relative m-2 block overflow-hidden rounded-[18px] bg-[#f5f5f7] ${wide ? 'aspect-[16/10] md:flex-1 md:aspect-auto md:min-h-[300px]' : 'aspect-[16/10]'}`}>
+        <div className={`relative m-2 block overflow-hidden rounded-[18px] bg-white ${wide ? 'aspect-[16/10] md:flex-1 md:aspect-auto md:min-h-[300px]' : 'aspect-[16/10]'}`}>
           <Settle><img src={img(src)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover transition-transform duration-[1200ms] ease-[cubic-bezier(.22,1,.36,1)] group-hover:scale-[1.05]" /></Settle>
         </div>
-        <div className="flex flex-1 flex-col p-6 pt-4">
+        <div className={`flex flex-col p-6 pt-4 ${wide ? '' : 'flex-1'}`}>
           <p className="flex items-center gap-2 text-[20px] font-semibold tracking-[-0.01em]"><I size={18} className="text-[#ce1126]" aria-hidden /> {t}</p>
           <p className="mt-2 text-[15px] leading-relaxed text-[#5d626b]">{d}</p>
           <div className="mt-auto pt-6"><More onClick={onClick}>{cta}</More></div>
@@ -535,35 +493,33 @@ function Library({ onPractise, onCase }: { onPractise: (id: TreatmentId, surpris
   const list = GROUPS.find((x) => x.id === g)!.ids.filter(match);
   const root = useContext(Root);
   return (
-    <section id="procedures" className="relative px-5 py-24 md:px-8 md:py-32">
-      <div className="mx-auto max-w-[1240px] md:pl-[40%]">
+    <section id="procedures" className="relative bg-white px-5 py-24 md:px-8 md:py-28">
+      <div className="mx-auto max-w-[1240px]">
         <div className="grid gap-6">
           <Reveal><p className="lp-eyebrow mb-4">Procedure library</p><H2><Count to={ALL.length} /> <Words text="procedures." /><br /><Words text="One beating heart." delay={0.15} /></H2></Reveal>
-          <Reveal delay={0.08}><Lead>From a coronary stent to open-heart valve surgery. Each runs step by step with real instruments and live vital signs. Complication drills add an emergency that strikes even when you do everything right.</Lead></Reveal>
         </div>
-        <p className="mt-4 text-[13px] text-[#5f636b]" aria-live="polite" data-testid="library-count">Showing {list.length} of {ALL.length} {ALL.length === 1 ? 'procedure' : 'procedures'}{drills ? ' with a complication drill' : ''}{ql ? ` matching “${q.trim()}”` : ''}</p>
-        <motion.div layout className="mt-5 grid gap-4 sm:grid-cols-2" initial="hide" whileInView="show" viewport={{ root: root ?? undefined, once: true, amount: 0.1 }}
+        <p className="sr-only" aria-live="polite" data-testid="library-count">Showing {list.length} of {ALL.length} {ALL.length === 1 ? 'procedure' : 'procedures'}{drills ? ' with a complication drill' : ''}{ql ? ` matching “${q.trim()}”` : ''}</p>
+        <motion.div layout className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" initial="hide" whileInView="show" viewport={{ root: root ?? undefined, once: true, amount: 0.1 }}
           transition={{ staggerChildren: 0.05 }}>
           <AnimatePresence mode="popLayout" initial={false}>
             {list.map((id) => {
               const p = PROCEDURES[id]; const drill = drills ? SURPRISE_FOR[id] : undefined;
               const tools = new Set(p.steps.map((s) => s.tool).filter(Boolean)).size;
               return (
-                <motion.div layout key={(drill ? 'd-' : '') + id}
+                <motion.button layout onClick={() => onPractise(id, !!drill)} key={(drill ? 'd-' : '') + id}
                   variants={{ hide: { opacity: 0, y: 24 }, show: { opacity: 1, y: 0 } }} exit={{ opacity: 0, scale: 0.97 }}
                   transition={{ duration: 0.6, ease: EASE }} aria-label={drill ? `Drill: ${p.name}, ${drill.name.toLowerCase()}` : `Practice ${p.name}`}
-                  className="lp-bento flex flex-col p-6 text-left">
+                  className="lp-bento group flex flex-col p-6 text-left">
                   <span className="flex items-center justify-between gap-3">
                     {drill
                       ? <span className="inline-flex items-center gap-1.5 rounded-full bg-[#fff1f0] px-2.5 py-1 text-[11px] font-semibold text-[#b0141a]"><span className="h-1.5 w-1.5 rounded-full bg-[#d70015]" aria-hidden />Emergency drill</span>
                       : <span className="rounded-full bg-[#fdeef0] px-2.5 py-1 text-[11px] font-semibold text-[#b20f22]">{CONDITIONS[TREATMENT_FOR[id]].name}</span>}
                   </span>
                   <span className="mt-4 text-[19px] font-semibold tracking-[-0.01em] text-[#111111]">{p.name}</span>
-                  <span className="mt-1.5 line-clamp-2 text-[14px] leading-snug text-[#5d626b]">{drill ? `${drill.name}. Recognize it from the monitor, then rescue the patient.` : p.summary}</span>
                   <span className="mt-5 flex items-center gap-4 border-t border-[#eef0f2] pt-4 text-[12px] font-medium text-[#5f636b]">
-                    <span>{p.steps.length} {p.steps.length === 1 ? 'step' : 'steps'}</span><span>{tools} {tools === 1 ? 'instrument' : 'instruments'}</span>
+                    <span>{p.steps.length} {p.steps.length === 1 ? 'step' : 'steps'}</span><span>{tools} {tools === 1 ? 'instrument' : 'instruments'}</span><span className="ml-auto inline-flex items-center gap-1 font-semibold text-[#ce1126]">Start<ChevronRight size={14} className="transition-transform duration-300 group-hover:translate-x-1" aria-hidden /></span>
                   </span>
-                </motion.div>
+                </motion.button>
               );
             })}
           </AnimatePresence>
@@ -646,9 +602,9 @@ function HeroStill() {
   return (
     <AnimatePresence>
       {show && (
-        <motion.div key="still" aria-hidden={state === 'wait'} className={`pointer-events-none absolute inset-0 z-0 ${state === 'still' ? 'bg-[#f5f5f7]' : ''}`} initial={{ opacity: 1 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35 }}>
+        <motion.div key="still" aria-hidden={state === 'wait'} className={`pointer-events-none absolute inset-0 z-0 ${state === 'still' ? 'bg-white' : ''}`} initial={{ opacity: 1 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.35 }}>
           <img src={img('heart')} alt={state === 'still' ? 'A still picture of the heart' : ''} width={640} height={640} decoding="async" fetchPriority="high"
-            className="absolute left-1/2 top-[56vh] w-[min(62vw,300px)] -translate-x-1/2 opacity-60 [filter:grayscale(.25)] md:top-[55vh] md:w-[min(26vw,30vh)]" />
+            className="absolute left-1/2 top-[56vh] w-[min(62vw,300px)] -translate-x-1/2 mix-blend-multiply md:top-[55vh] md:w-[min(26vw,30vh)]" />
           {/* inside the heart's frame: a quiet progress note after 400 ms, and a retry if the download failed */}
           {load.state !== 'ready' && (slow || load.state === 'error') && (
             <div className="absolute left-1/2 top-[calc(56vh+min(62vw,300px)+8px)] flex -translate-x-1/2 items-center gap-2 rounded-full border border-[#e4e6ea] bg-white/90 px-3 py-1.5 text-[12px] font-medium text-[#3c4047] md:top-[calc(55vh+min(26vw,30vh)+8px)]"
@@ -670,7 +626,7 @@ function BentoQuiz({ className = '' }: { className?: string }) {
       <article className="lp-bento flex h-full flex-col p-6">
         <span className="lp-metal flex h-11 w-11 items-center justify-center rounded-2xl"><BookOpenCheck size={19} aria-hidden /></span>
         <p className="mt-4 text-[19px] font-semibold text-[#111111]">Quiz</p>
-        <p className="mt-1.5 text-[15px] leading-relaxed text-[#5d626b]">{QUESTIONS.length} questions on anatomy, blood flow, rhythms, conditions and instruments, each answer with its reason.</p>
+        <p className="mt-1.5 text-[15px] leading-relaxed text-[#5d626b]">{QUESTIONS.length} questions, each answer explained.</p>
         <div className="mt-auto pt-5"><More onClick={() => { useApp.setState({ quiz: null }); useApp.getState().setSheet('quiz'); }}>Start a quiz</More></div>
       </article>
     </Reveal>
@@ -696,7 +652,7 @@ function BentoProgress({ className = '' }: { className?: string }) {
               <div key={l}><dd className="text-[24px] font-semibold tabular-nums tracking-[-0.02em] text-[#111111]">{n}</dd><dt className="text-[12px] text-[#5f636b]">{l}</dt></div>
             ))}
           </dl>
-        ) : <p className="mt-1.5 text-[15px] leading-relaxed text-[#5d626b]">No cases yet. Every case and quiz is saved in this browser only, with CSV and JSON export.</p>}
+        ) : <p className="mt-1.5 text-[15px] leading-relaxed text-[#5d626b]">No cases yet. Saved in this browser only.</p>}
         {p && p.cases > 0 && <p className="mt-2 text-[13px] text-[#5f636b]">Procedures practiced: {done} of {ALL.length}{p.lastDate ? ` · last ${new Date(p.lastDate).toLocaleDateString()}` : ''}</p>}
         <div className="mt-auto pt-5"><More onClick={() => useApp.getState().setSheet('progress')}>See progress</More></div>
       </article>

@@ -24,7 +24,7 @@ interface Glide { pts: { eye: THREE.Vector3; target: THREE.Vector3 }[]; t: numbe
 export const nav = {
   colliders: [] as Rect[],
   glide: null as Glide | null,
-  xrOrigin: null as THREE.Group | null,
+  xrOrigin: null as THREE.Group | null, xrCamera: null as THREE.Camera | null,
   camera: null as THREE.Camera | null,
   controls: null as Controls,
   /** world position of the learner's eyes (desktop camera or VR head) */
@@ -104,6 +104,14 @@ export function DesktopNav({ start }: { start: 'scrub' | 'theatre' }) {
   return null;
 }
 
+/** VR: put the learner's head over (x, z), facing `look`. */
+export function standAt(x: number, z: number, look: THREE.Vector3) {
+  const o = nav.xrOrigin, cam = nav.xrCamera; if (!o || !cam) return;
+  const d = cam.getWorldDirection(new THREE.Vector3()), want = Math.atan2(-(look.x - x), -(look.z - z)), have = Math.atan2(-d.x, -d.z);
+  o.rotation.y += want - have; o.updateMatrixWorld(true);
+  const h = cam.getWorldPosition(new THREE.Vector3()); o.position.x += x - h.x; o.position.z += z - h.z; o.updateMatrixWorld(true);
+}
+
 /** Double-click on the floor: step there (keeping the view direction). */
 export function stepTo(p: THREE.Vector3) {
   const camera = nav.camera, controls = nav.controls;
@@ -131,7 +139,7 @@ export function XRNav({ start }: { start: 'scrub' | 'theatre' }) {
       o.position.set(head.x + off.x, o.position.y, head.z + off.z); o.rotation.y += rotY;
     }
   }, { speed: 2 }, { type: 'snap', degrees: comfort.snapDeg, deadZone: 0.6 }, 'left');
-  useEffect(() => { const o = origin.current; if (!o) return; nav.xrOrigin = o; const s = SPAWN[start]; o.position.set(s[0], seatedY, s[2]); o.rotation.y = 0; return () => { nav.xrOrigin = null; }; }, [start, seatedY]);
+  useEffect(() => { const o = origin.current; if (!o) return; nav.xrOrigin = o; nav.xrCamera = camera; const s = SPAWN[start]; o.position.set(s[0], seatedY, s[2]); o.rotation.y = 0; return () => { nav.xrOrigin = null; }; }, [start, seatedY, camera]);
   useFrame(() => { const o = origin.current; if (!o) return; o.userData.presenting = gl.xr.isPresenting; if (gl.xr.isPresenting) camera.getWorldPosition(nav.eye); });
   return (
     <>

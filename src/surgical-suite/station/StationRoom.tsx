@@ -11,8 +11,12 @@ import { OPEN_SURGERY, TOOLS, lower, type ToolId } from '../../procedures/defs';
 import { BENCH_CANNULA } from '../../procedures/ProcScene';
 import { at as routeAt } from '../../procedures/geometry';
 import { makeToolModel } from '../../procedures/toolModels';
+import { useFirstPerson, handPos } from '../../vr/gloves';
+import { pulse } from '../../vr/haptics';
 import { teamCue } from '../characters/teamCue';
 import { loadGloveHand } from '../characters/Team';
+import { nav, standAt } from '../environment/Navigation';
+import { xrStore } from '../../vr/xrStore';
 import { STATION } from './station';
 import { useDemo } from './demo';
 import { DRAPE_GRID, DRAPE_H } from '../environment/drapeHeight';
@@ -84,21 +88,38 @@ function useTool(id: ToolId | null) {
 /** Heart instruments are long (about 20 cm); the tray models are shorter. */
 const LONG = 1.35;
 /** The instrument in the learner's gloved hand: it follows the pointer over the heart, goes to the marked place when the
- *  pointer is near it, and works (cuts, grips) when an action is accepted. Desktop only: in VR the controllers do this. */
+ *  pointer is near it, and works (cuts, grips) when an action is accepted. In VR it is in the right controller's hand:
+ *  touching the marked place with its tip does the action. */
 function HeldTool() {
-  const { camera, pointer, gl } = useThree();
+  const { camera, pointer, gl, scene } = useThree();
+  const touch = useRef(0);
+  useEffect(() => () => { useFirstPerson.getState().set({ holding: false }); }, []);
   const id = useApp((s) => (s.proc && !s.proc.done && !s.inside ? s.proc.held : null));
   const tool = useTool(id);
   const [hand, setHand] = useState<THREE.Object3D | null>(null);
-  useEffect(() => { let on = true; loadGloveHand().then((h) => { if (on) setHand(h); }).catch(() => { /* the instrument is shown without the hand */ }); return () => { on = false; }; }, []);
+  useEffect(() => { let on = true; loadGloveHand().then((h) => { if (on) setHand(h.clone()); }).catch(() => { /* the instrument is shown without the hand */ }); return () => { on = false; }; }, []);
   const g = useRef<THREE.Group>(null), tip = useMemo(() => new V3(), []), act = useRef(-9), fresh = useRef(true);
   const T = useMemo(() => ({ ray: new THREE.Raycaster(), a: new V3(), b: new V3(), m: new THREE.Matrix4(), ndc: new V3() }), []);
   const lastId = useRef<ToolId | null>(null);
   useEffect(() => useApp.subscribe((a, b) => { if (a.proc && b.proc && (a.proc.i > b.proc.i || a.proc.ptsLeft < b.proc.ptsLeft)) act.current = performance.now() / 1000; }), []);
   useFrame(({ clock }, dt) => {
     const G = g.current; if (!G) return;
-    G.visible = !!tool && !gl.xr.isPresenting; if (!tool || !G.visible) return;
+    const xr = gl.xr.isPresenting, wrist = xr ? scene.getObjectByName('hand-right') : null;
+    const holding = xr && !!tool && !!wrist; if (useFirstPerson.getState().holding !== holding) useFirstPerson.getState().set({ holding });
+    G.visible = !!tool && (!xr || !!wrist); if (!tool || !G.visible) return;
     const p = useApp.getState().proc, demo = useDemo.getState();
+    if (xr && wrist) {
+      const q = wrist.getWorldQuaternion(new THREE.Quaternion()), at = wrist.getWorldPosition(new V3());
+      const x = new V3(-0.1, 0.12, -1).normalize().applyQuaternion(q), up = new V3(0, 1, 0).applyQuaternion(q), y = up.addScaledVector(x, -up.dot(x)).normalize();
+      G.quaternion.setFromRotationMatrix(T.m.makeBasis(x, y, new V3().crossVectors(x, y))); G.position.copy(at).addScaledVector(x, (tool.tip - tool.grip) * LONG);
+      const u = performance.now() / 1000 - act.current; tool.animate(u < 0.7 ? clock.elapsedTime * 4 : 0.6);
+      // the tip on the marked place for a moment does the action
+      const goal = new V3(), id2 = stepPoint(p, goal);
+      if (id2 && id2 !== 'mark' && p && p.held === p.tool && !demo.on && G.position.distanceTo(goal) < 0.024) {
+        touch.current += dt; if (touch.current > 0.12) { touch.current = -0.35; pulse('right', 0.7, 50); useApp.getState().clickTarget(id2); }
+      } else touch.current = Math.min(0, touch.current + dt);
+      return;
+    }
     const eye = camera.getWorldPosition(T.a.set(0, 0, 0)).clone();
     const goal = new V3(); const id2 = stepPoint(p, goal);
     let snap = false;
@@ -134,14 +155,16 @@ function NurseTool() {
   const want = useApp((s) => (s.proc && !s.proc.done && s.proc.tool && s.proc.held !== s.proc.tool && s.proc.showGuide && !s.inside ? s.proc.tool : null));
   const tool = useTool(want); const g = useRef<THREE.Group>(null);
   useEffect(() => { teamCue.stationTool = want; return () => { teamCue.stationTool = null; }; }, [want]);
-  useFrame(({ camera }) => {
+  useFrame(({ camera, gl }) => {
     const e = camera.getWorldPosition(new V3()), f = new V3(0, 0, -1).transformDirection(camera.matrixWorld).setY(0).normalize(), r = new V3(-f.z, 0, f.x);
     teamCue.handover.copy(e).addScaledVector(f, 0.46).addScaledVector(r, 0.19); teamCue.handover.y = Math.max(1.16, e.y - 0.13);
     const G = g.current; if (!G || !tool) return;
     G.visible = teamCue.nurseHolding; if (!G.visible) return;
     // handle first: the working end stays with the nurse
     const x = teamCue.nurseHand.clone().sub(e).setY(0).normalize(), y = new V3(0, 1, 0), z = new V3().crossVectors(x, y);
-    G.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)); G.position.copy(teamCue.nurseHand).addScaledVector(x, -Math.max(0, tool.tip - 0.03));
+    G.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z)); G.position.copy(teamCue.nurseHand).addScaledVector(x, -(tool.tip + tool.grip) / 2 - 0.03); G.position.y += 0.012;
+    // VR: a hand brought to the instrument takes it
+    if (gl.xr.isPresenting && want) for (const h of ['right', 'left'] as const) { const q = handPos[h]; if (q && q.distanceTo(teamCue.nurseHand) < 0.13) { pulse(h, 0.6, 40); useApp.getState().pickTool(want); break; } }
   });
   const take = (e: { stopPropagation: () => void }) => { e.stopPropagation(); if (want) useApp.getState().pickTool(want); };
   return (
@@ -217,6 +240,24 @@ function TeamAtStation() {
   return null;
 }
 
+/** In VR: the learner is put at the heart, facing it (again when VR starts here), and the right stick pushes and pulls
+ *  the catheter (forward and back; left and right still turn the learner). */
+function StationXR() {
+  const vr = useApp((s) => s.xr);
+  useEffect(() => {
+    if (!vr) return; let n = 0;
+    const id = window.setInterval(() => { if (nav.xrOrigin?.userData.presenting && ++n >= 3) { standAt(0.52, -0.33, STATION.p); window.clearInterval(id); } }, 150);
+    return () => window.clearInterval(id);
+  }, [vr]);
+  useEffect(() => () => { session.input.stick = 0; if (nav.xrOrigin?.userData.presenting) standAt(-0.5, 0.05, new V3(-0.6, 1.1, -0.92)); }, []);
+  useFrame(() => {
+    if (!vr) return; let y = 0;
+    for (const i of xrStore.getState().inputSourceStates) if (i.type === 'controller' && i.inputSource.handedness === 'right') y = i.inputSource.gamepad?.axes[3] ?? 0;
+    session.input.stick = Math.abs(y) > 0.2 ? -y : 0;
+  });
+  return null;
+}
+
 export function StationRoom() {
-  return <><TeamAtStation /><StepMarker /><NurseTool /><HeldTool /><HeartLungMachine /></>;
+  return <><TeamAtStation /><StationXR /><StepMarker /><NurseTool /><HeldTool /><HeartLungMachine /></>;
 }

@@ -6,7 +6,7 @@ import { Canvas, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { XR, IfInSessionMode } from '@react-three/xr';
 import * as THREE from 'three';
-import { ArrowLeft, Glasses, Mic, MicOff, Pause, Play, Square, Volume2, VolumeX } from 'lucide-react';
+import { ArrowLeft, Glasses, Mic, MicOff, Pause, Play, Square, Volume2, VolumeX, HeartPulse } from 'lucide-react';
 import { parseCommand, recognitionAvailable, startListening } from './audio/listen';
 import { voiceSettings } from './audio/voice';
 import { create } from 'zustand';
@@ -30,6 +30,7 @@ import { ExamHeart } from './anatomy/ExamHeart';
 import { TIMEOUT_ITEMS } from './dialogue/timeout';
 import { HeartStation, XrayScreen, setStation } from './station/HeartStation';
 import { loaded } from '../ui/curtain';
+import { teamCue } from './characters/teamCue';
 import { stationRequest, sceneReady } from './station/stationRequest';
 import { useApp } from '../app/store';
 import { bus } from '../app/bus';
@@ -89,6 +90,18 @@ function ProbeHook() {
   return null;
 }
 
+/** Straight to the heart workstation from anywhere before it (the preparation and the time-out are logged as skipped). */
+function goOperate() {
+  const S = () => useSuite.getState();
+  if (S().stage === 'ENTRY') { walkIn(); S().enter(); }
+  window.setTimeout(() => {
+    if (['TEAM_BRIEFING', 'PREP_CAP_MASK', 'SCRUB', 'GOWN_GLOVE'].includes(S().stage)) S().skipPrep();
+    if (S().stage === 'SCENARIO_SELECT') { S().chooseScenario(SCENARIOS[0]); S().go('ANATOMY_EXAM'); }
+    window.setTimeout(() => { if (S().stage !== 'ANATOMY_EXAM' && S().stage !== 'SKILLS') return; S().skipTimeout(); useAnatomy.getState().set(LEVELS.length - 1); useFirstPerson.getState().set({ gloves: true, gown: true }); setStation(true); }, 700);
+  }, S().stage === 'ENTRY' ? 100 : 400);
+}
+const canOperate = (st: Stage) => !['REPORT', 'COMPLETE', 'ABORTED'].includes(st);
+
 /** In VR: the current stage, its main action and the latest subtitle on panels beside the tray. */
 function XRStagePanel() {
   const s = useSuite();
@@ -102,7 +115,8 @@ function XRStagePanel() {
       <Panel3D w={0.5} h={0.3} eyebrow="Educational simulation" title={STAGE_NAME[s.stage] ?? s.stage} body={stageText(s.stage)}>
         {action && <Button3D label={action.label} primary w={alt ? 0.22 : 0.24} position={[alt ? -0.12 : 0, -0.11, 0.004]} onPress={action.run} name="xr-stage-action" />}
         {alt && <Button3D label={alt.label} w={0.22} position={[0.12, -0.11, 0.004]} onPress={alt.run} name="xr-stage-alt" />}
-        <Button3D label={muted ? 'Voices on' : 'Mute voices'} w={0.16} position={[0, -0.19, 0.004]} onPress={() => useAudioCtl.getState().set({ muted: !useAudioCtl.getState().muted })} name="xr-mute" />
+        {canOperate(s.stage) && <Button3D label="Go to the operation" primary w={0.24} position={[-0.12, -0.19, 0.004]} onPress={goOperate} name="xr-operate" />}
+        <Button3D label={muted ? 'Voices on' : 'Mute voices'} w={0.16} position={[0.13, -0.19, 0.004]} onPress={() => useAudioCtl.getState().set({ muted: !useAudioCtl.getState().muted })} name="xr-mute" />
       </Panel3D>
       {s.subtitle && <group position={[0.62, 0.55, -0.35]} rotation-y={-0.6}><Panel3D w={0.7} h={0.12} eyebrow={s.subtitle.name} body={s.subtitle.text} /></group>}
     </group>
@@ -375,6 +389,8 @@ function Overlay({ onExit }: { onExit: () => void }) {
           {s.lastBlocked && <p className="mt-2 text-[13px] text-[#b3261e]" role="alert">{s.lastBlocked}</p>}
           {action && <button className="pill pill-primary mt-4 w-full justify-center" onClick={action.run} disabled={s.paused}>{action.label}</button>}
           {alt && <button className="pill mt-2 w-full justify-center border border-[#e6e8eb] !bg-white" onClick={alt.run} disabled={s.paused}>{alt.label}</button>}
+          {!stationReady && !exam && s.stage !== 'SKILLS' && canOperate(s.stage) && <button className="pill mt-2 w-full justify-center border border-[#e6e8eb] !bg-white" onClick={goOperate} disabled={s.paused}><HeartPulse size={16} aria-hidden /> Go straight to the operation</button>}
+          {s.stage === 'ENTRY' && vr.state === 'supported' && <button className="pill mt-2 w-full justify-center !bg-[#ce1126] !text-white" onClick={vr.enter}><Glasses size={16} aria-hidden /> Enter in VR</button>}
           {stationReady && <button className="pill mt-2 w-full justify-center border border-[#111] !bg-white font-semibold" onClick={() => setStation(true)} disabled={s.paused}>Take the heart to the workstation</button>}
         </section>
       )}
@@ -430,7 +446,7 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
   useComplicationClock();
   useEffect(() => {
     if (useSuite.getState().stage !== 'ENTRY') useSuite.getState().resetAll();
-    const w = window as unknown as { __suite?: Record<string, unknown> }; w.__suite = Object.assign(w.__suite ?? {}, { useSuite, physio, useSkills, useFirstPerson, useAnatomy,
+    const w = window as unknown as { __suite?: Record<string, unknown> }; w.__suite = Object.assign(w.__suite ?? {}, { xrOrigin: () => nav.xrOrigin, teamCue, useSuite, physio, useSkills, useFirstPerson, useAnatomy,
       // test hook: a point in the heart's local metres → world (null unless the heart operation is on)
       heartPoint: (x: number, y: number, z: number) => { const r = examHeart.root; if (!r) return null; r.updateMatrixWorld(); return new THREE.Vector3(x, y, z).applyMatrix4(r.matrixWorld).toArray(); } });
     const onKey = (e: KeyboardEvent) => {
@@ -450,7 +466,7 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
         // the 3D scene first (a cold first load mounts it seconds later, and its first effects reset the chest)
         const open = () => {
           if (!sceneReady.ok) { timers.push(window.setTimeout(open, 200)); return; }
-          useSuite.getState().skipTimeout(); useAnatomy.getState().set(LEVELS.length - 1); setStation(true);
+          useSuite.getState().skipTimeout(); useAnatomy.getState().set(LEVELS.length - 1); useFirstPerson.getState().set({ gloves: true, gown: true }); setStation(true);
           const run = () => {
             if (!loaded.heart || !useApp.getState().station) { if (!useApp.getState().station) setStation(true); timers.push(window.setTimeout(run, 300)); return; }
             if (useAnatomy.getState().level !== LEVELS.length - 1) useAnatomy.getState().set(LEVELS.length - 1);

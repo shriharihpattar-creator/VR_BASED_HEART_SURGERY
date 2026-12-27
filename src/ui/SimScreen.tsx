@@ -207,10 +207,9 @@ export function HeartWorkbench({ onBack }: { onBack: () => void }) {
 /** Where the operations, X-ray, slices and the inside of the heart went. */
 function MovedCard() {
   return (
-    <div className="mb-4 rounded-[14px] bg-[#f2f2f4] p-3 text-[12.5px] leading-relaxed text-[#3c4047]">
-      <p className="font-semibold text-[#111111]">Operations, X-ray, slices and the inside of the heart</p>
-      <p className="mt-1">These are now in the Surgical Suite: open the chest in the operating theatre, then take the heart to the heart workstation.</p>
-      <button className="pill pill-primary mt-2 w-full" onClick={() => useSuiteRoute.getState().openSuite()}>Open the Surgical Suite</button>
+    <div className="mb-4 rounded-[14px] border border-[#e6e8eb] bg-white p-3 text-[12.5px] leading-relaxed text-[#3c4047]">
+      <p className="font-semibold text-[#111111]">Operate, X-ray and go inside</p>
+      <button className="pill pill-primary mt-2 w-full" onClick={() => useSuiteRoute.getState().openSuite()}>Enter the operating theatre</button>
     </div>
   );
 }

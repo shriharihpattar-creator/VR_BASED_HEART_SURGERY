@@ -354,7 +354,7 @@ export const useApp = create<AppState>((set, get) => ({
     if (space === 'body' && get().inside) bus.emit({ type: 'outside' });
     set({ space, pick: null });
     if (get().proc) return;
-    if (space === 'heart') get().setMsg('The heart', 'Lifted out of the chest. Drag to turn it, scroll to zoom, click any part for details. Electrical (E), blood flow (B) and labels (L) show how it works; operations, X-ray, slices and going inside are in the Surgical Suite.');
+    if (space === 'heart') get().setMsg('The heart', 'Drag to turn, scroll to zoom, click any part.');
     else get().setMsg('The body', 'Drag to turn, scroll to zoom. Click any muscle, bone, organ or vessel for details. Pick what to show along the top, or click the heart to open it.');
   },
   toggleLayer: (k) => set({ layers: { ...get().layers, [k]: !get().layers[k] } }),

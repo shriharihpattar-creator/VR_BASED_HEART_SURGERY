@@ -84,6 +84,17 @@ function grip(B: Record<string, THREE.Bone>, s: 'l' | 'r', k: number): THREE.Vec
   });
   return palm;
 }
+/** Turn a hand at the wrist: fingers along `fingers`, palm towards `palm` (world), blended by `k`. */
+function orient(B: Record<string, THREE.Bone>, s: 'l' | 'r', fingers: THREE.Vector3, palm: THREE.Vector3, k: number) {
+  const hand = B[`hand_${s}`], mid = B[`middle_01_${s}`], ix = B[`index_01_${s}`], pk = B[`pinky_01_${s}`]; if (!hand || !mid || !ix || !pk || k < 0.01) return;
+  hand.updateWorldMatrix(true, true);
+  const w = (b: THREE.Bone) => b.getWorldPosition(new THREE.Vector3()), M = (f: THREE.Vector3, n: THREE.Vector3) => { const x = f.clone().normalize(), z = n.clone().addScaledVector(x, -n.dot(x)).normalize(); return new THREE.Matrix4().makeBasis(x, new THREE.Vector3().crossVectors(z, x), z); };
+  const f = w(mid).sub(w(hand)).normalize(), l = w(pk).sub(w(ix)).normalize(); if (s === 'l') l.negate();
+  const now = M(f, new THREE.Vector3().crossVectors(l, f)), want = M(fingers, palm);
+  const d = new THREE.Quaternion().setFromRotationMatrix(want.multiply(now.invert()));
+  const q = d.multiply(hand.getWorldQuaternion(new THREE.Quaternion()));
+  hand.quaternion.slerp(hand.parent!.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(q), k); hand.updateWorldMatrix(false, true);
+}
 /** Where the scrub nurse holds out an instrument for the learner: above the tray, a quarter of the way towards the
  *  learner's eyes, so it is in view whatever the viewpoint. */
 const TRAY_C = new THREE.Vector3(0, 1.0, -0.22);
@@ -352,8 +363,9 @@ function Person({ m, rig, seed }: { m: Member; rig: Rig; seed: number }) {
         // either side of the heart, low on the bowl; closer while it is being worked on
         const to = new THREE.Vector3(grp.current!.position.x - at.x, 0, grp.current!.position.z - at.z).normalize(), help = teamCue.stationHelp;
         for (const h of ['l', 'r'] as const) {
-          const sg = h === 'l' ? 1 : -1, p = at.clone().addScaledVector(to, 0.135 - 0.02 * help).addScaledVector(sideNow, sg * (0.135 - 0.03 * help)); p.y -= 0.03 * help + 0.012 - 0.005 * Math.sin(t * 0.9 + sg);
+          const sg = h === 'l' ? 1 : -1, p = at.clone().addScaledVector(to, 0.115).addScaledVector(sideNow, sg * (0.135 - 0.05 * help)); p.y += -0.012 + 0.004 * Math.sin(t * 0.9 + sg);   // wrists behind the heart, fingers along its sides
           reach(B[`upperarm_${h}`], B[`lowerarm_${h}`], B[`hand_${h}`], p, sideNow.clone().multiplyScalar(sg).add(down.clone().multiplyScalar(0.7)), J.k);
+          orient(B, h, to.clone().negate().add(new THREE.Vector3(0, -0.12, 0)), sideNow.clone().multiplyScalar(-sg).add(new THREE.Vector3(0, 0.25, 0)), J.k);
         }
       } else if (m.role === 'SURGEON' && B.upperarm_l && B.lowerarm_l && B.hand_l) {
         // both hands either side of the work, a little above it and towards himself: holding the tissue open
@@ -364,8 +376,16 @@ function Person({ m, rig, seed }: { m: Member; rig: Rig; seed: number }) {
       } else reach(B.upperarm_r, B.lowerarm_r, B.hand_r, goal, sideNow.clone().negate().add(down.clone().multiplyScalar(0.8)), J.k);
     }
     // hands: the nurse grips the instrument she holds out; the surgeon's hands half-close on the tissue
-    if (m.role === 'SCRUB_NURSE') { const palm = grip(B, 'r', J.phase === 'hold' ? J.k * 0.75 : 0); if (palm) teamCue.nurseHand.copy(palm); }
-    else if (m.role === 'SURGEON' && J.k > 0.01) { grip(B, 'l', 0.45 * J.k); grip(B, 'r', 0.45 * J.k); }
+    // (relaxed hands are never flat: the fingers rest a little bent)
+    if (m.role === 'SCRUB_NURSE') {
+      if (at && J.phase !== 'idle') {
+        // the instrument lies on her open palm, its handle towards the learner
+        const f = camera.getWorldPosition(new THREE.Vector3()).sub(B.hand_r!.getWorldPosition(new THREE.Vector3())).setY(0).normalize();
+        orient(B, 'r', f, new THREE.Vector3(0, 1, 0), J.k);
+      }
+      const palm = grip(B, 'r', J.phase === 'hold' ? (at ? 0.32 : J.k * 0.75) : 0.3); if (palm) teamCue.nurseHand.copy(palm); grip(B, 'l', 0.3);
+    } else if (m.role === 'SURGEON') { const c = at ? 0.34 : 0.3 + 0.15 * J.k; grip(B, 'l', c); grip(B, 'r', c); }
+    else { grip(B, 'l', 0.38); grip(B, 'r', 0.38); }
     // idle task movement: the scrub nurse reaches to the instrument tray now and then; the surgeon leans over the field
     if (m.role === 'SCRUB_NURSE' && J.k < 0.05 && B.upperarm_r && B.lowerarm_r && B.hand_r) {
       const ph = (t % 11) / 11, k = ph < 0.18 ? Math.sin((ph / 0.18) * Math.PI) : 0;
@@ -440,22 +460,24 @@ function NameTag({ role }: { role: Speaker }) {
   return <sprite ref={ref} position={[0, 2.0, 0]} scale={[0.34, 0.07, 1]}><spriteMaterial map={tex} transparent opacity={0} depthTest={false} /></sprite>;
 }
 
-let gloveHand: Promise<THREE.Object3D> | null = null;
+const gloveHands = new Map<number, Promise<THREE.Object3D>>();
 /** The learner's own right hand holding an instrument: the surgeon's gloved hand, closed in a grip, as a still model.
- *  Origin in the palm; the instrument lies along x, its working end towards +x. */
-export function loadGloveHand(): Promise<THREE.Object3D> {
-  gloveHand ??= new Promise((ok, no) => {
+ *  Origin in the palm; the instrument lies along x, its working end towards +x. `curl`: how far the
+ *  fingers are closed (1.45 a firm grip). userData.f / .n: finger direction and palm side in the model's own frame. */
+export function loadGloveHand(curl = 1.45): Promise<THREE.Object3D> {
+  const have = gloveHands.get(curl); if (have) return have;
+  const made = new Promise<THREE.Object3D>((ok, no) => {
     loader.load(`${import.meta.env.BASE_URL}models/suite/people/${TEAM[0].file}`, (g) => {
       const B: Record<string, THREE.Bone> = {}; let body: THREE.SkinnedMesh | null = null;
       g.scene.updateMatrixWorld(true);
       g.scene.traverse((o) => { if ((o as THREE.Bone).isBone) B[o.name] = o as THREE.Bone; const s = o as THREE.SkinnedMesh; if (s.isSkinnedMesh && !body && /body/i.test((s.material as THREE.Material).name)) body = s; });
       const sk = body as THREE.SkinnedMesh | null; if (!sk || !B.hand_r) { no(new Error('no hand')); return; }
-      const palm = grip(B, 'r', 1.45)!.clone();
+      const palm = grip(B, 'r', curl)!.clone();
       {
         // the thumb closes over the instrument, against the index finger
         const o = (n: string) => B[n].getWorldPosition(new THREE.Vector3());
         const goal = o('index_02_r').lerp(o('middle_02_r'), 0.3);
-        for (const [a, b, k] of [['thumb_01_r', 'thumb_02_r', 0.55], ['thumb_02_r', 'thumb_03_r', 0.8]] as const) { aim(B[a], B[b], goal.clone().sub(o(a)), k); g.scene.updateMatrixWorld(true); }
+        for (const [a, b, k0] of [['thumb_01_r', 'thumb_02_r', 0.55], ['thumb_02_r', 'thumb_03_r', 0.8]] as const) { aim(B[a], B[b], goal.clone().sub(o(a)), k0 * Math.min(1, curl)); g.scene.updateMatrixWorld(true); }
       } g.scene.updateMatrixWorld(true); sk.skeleton.update();
       const w = (n: string) => B[n].getWorldPosition(new THREE.Vector3());
       const f = w('middle_01_r').sub(w('hand_r')).normalize(), l = w('pinky_01_r').sub(w('index_01_r')).normalize(), n = new THREE.Vector3().crossVectors(l, f).normalize(); l.crossVectors(f, n).normalize();
@@ -478,10 +500,11 @@ export function loadGloveHand(): Promise<THREE.Object3D> {
       const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.036, 0.26, 24, 8, true), new THREE.MeshStandardMaterial({ color: '#4f8fbd', roughness: 0.88, side: THREE.DoubleSide }));
       const sp = sleeve.geometry.getAttribute('position'); for (let i = 0; i < sp.count; i++) { const y0 = sp.getY(i), a = Math.atan2(sp.getZ(i), sp.getX(i)), k = 1 + 0.05 * Math.sin(y0 * 90 + 2 * Math.sin(a)) * (y0 > -0.1 ? 1 : 0); sp.setX(i, sp.getX(i) * k); sp.setZ(i, sp.getZ(i) * k); } sleeve.geometry.computeVertexNormals();
       sleeve.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); sleeve.position.copy(wr).addScaledVector(dir, 0.125); sleeve.raycast = () => {}; sleeve.castShadow = true; out.add(sleeve);
+      const rot = new THREE.Matrix4().extractRotation(inv); out.userData = { f: f.clone().transformDirection(rot), n: n.clone().transformDirection(rot) };
       ok(out);
     }, undefined, no);
   });
-  return gloveHand;
+  gloveHands.set(curl, made); return made;
 }
 
 export function Team() {

@@ -57,7 +57,7 @@ class GLBoundary extends Component<{ children: ReactNode }, { failed: boolean }>
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#f5f5f7] p-8 text-center" role="alert">
+      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-white p-8 text-center" role="alert">
         <div className="card max-w-[520px] p-8">
           <h1 className="text-[24px] font-semibold">3D graphics are switched off in this browser</h1>
           <p className="mt-3 text-[15px] text-ink-strong">CARDIOVERSE needs WebGL. Open it in Chrome or Edge on a computer with graphics turned on
@@ -85,7 +85,7 @@ function Main() {
   if (suite) return (
     <MotionConfig reducedMotion="user">
       <AppBoundary>
-        <Suspense fallback={<div className="fixed inset-0 bg-[#f5f6f8]" />}>
+        <Suspense fallback={<div className="fixed inset-0 bg-white" />}>
           <SuiteApp onExit={() => useSuiteRoute.getState().closeSuite()} />
         </Suspense>
       </AppBoundary>

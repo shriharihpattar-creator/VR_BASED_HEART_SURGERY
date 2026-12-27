@@ -10,6 +10,9 @@ import { LAYER_LABELS } from '../body/BodyScene';
 import { monitorCanvas } from '../ui/Monitor';
 import { Button3D, Panel3D, grid } from './ui3d';
 import { OPEN_SURGERY, TOOLS, lower, TRAY, type ToolId } from '../procedures/defs';
+import { useSuiteRoute } from '../surgical-suite/route';
+import { xrStore } from './xrStore';
+import { runDemo, stopDemo, useDemo } from '../surgical-suite/station/demo';
 import { session } from '../procedures/session';
 import { imaging } from '../procedures/Imaging';
 
@@ -41,18 +44,22 @@ function useTagAlong(offsetYaw: number, dist: number, drop: number) {
   return ref;
 }
 
+/** The theatre is a separate scene: VR ends, the theatre opens, and Enter VR is pressed again there. */
+const toTheatre = () => { void xrStore.getState().session?.end(); useSuiteRoute.getState().openSuite(); };
+
 export function VRPanel() {
   const s = useApp();
-  const [tab, setTab] = useState<Tab>('view');
+  const [tab, setTab] = useState<Tab>(() => (useApp.getState().station ? 'training' : 'view'));
   const ref = useTagAlong(0.64, 0.7, 0.26);
   const cw = 0.168, ch = 0.046, x0 = -PW / 2 + 0.022, top = PH / 2 - 0.118;
 
   const items: { label: string; on?: boolean; primary?: boolean; act: () => void }[] = [];
   if (s.space === 'body') {
-    items.push({ label: 'Open the heart', primary: true, act: () => s.setSpace('heart') });
+    items.push({ label: 'Open the heart', primary: true, act: () => s.setSpace('heart') }, { label: 'Operating theatre', act: toTheatre });
     for (const [k, l] of LAYER_LABELS) items.push({ label: l, on: s.layers[k], act: () => s.toggleLayer(k) });
   } else if (tab === 'view') {
     items.push(s.station ? { label: 'Put the heart back', act: () => useApp.setState({ station: false }) } : { label: 'Back to body', act: () => s.setSpace('body') });
+    if (!s.station) items.push({ label: 'Operating theatre', act: toTheatre });
     if (s.station) items.push({ label: 'X-ray', on: s.view.xray, act: () => s.toggleView('xray') }, { label: 'Slice', on: s.view.slice, act: () => s.toggleView('slice') },
       { label: 'Cutaway', on: s.view.cut, act: () => s.toggleView('cut') }, { label: 'Exploded', on: s.view.explode, act: () => s.toggleView('explode') });
     // with the slice on: the echo views and moving the cut in and out
@@ -90,7 +97,7 @@ export function VRPanel() {
   const bh = Math.min(ch, (y0 - msgTop - (rows - 1) * gap) / Math.max(1, rows));
   const pos = grid(items.length, cols, bw, bh, x0, y0, gap);
   // going inside and the training (operations) tabs live on the Surgical Suite's heart workstation
-  const tabs: [Tab, string][] = s.station ? [['view', 'View'], ['inside', 'Go inside'], ['condition', 'Condition'], ['training', 'Training']] : [['view', 'View'], ['condition', 'Condition']];
+  const tabs: [Tab, string][] = s.station ? [['training', 'Operate'], ['view', 'View'], ['inside', 'Go inside'], ['condition', 'Condition']] : [['view', 'View'], ['condition', 'Condition']];
   const msgY = -PH / 2 + 0.085;
   if (s.proc && s.cs?.stage === 'proc') return <group ref={ref} name="vr-panel"><VRProcPanel /></group>;
   if (s.quiz) return <group ref={ref} name="vr-panel"><VRQuizPanel /></group>;
@@ -144,7 +151,7 @@ const groupOf = (t: ToolId): 'cath' | 'open' => (TOOLS[t].kind === 'open' ? 'ope
 function VRProcPanel() {
   const p0 = useApp((st) => st.proc); const cs0 = useApp((st) => st.cs); const msg = useApp((st) => st.msg);
   const [pick, setPick] = useState<{ grp: 'cath' | 'open'; i: number; held: string | null } | null>(null);
-  const a = useApp.getState();
+  const a = useApp.getState(), demo = useDemo((d) => d.on);
   if (!p0 || !cs0) return null;
   const p = p0, cs = cs0;
   const W = 0.68, H = 0.74, x0 = -W / 2 + 0.02, top = H / 2 - 0.07;
@@ -165,6 +172,7 @@ function VRProcPanel() {
     if (p.kind === 'choice') for (const o of p.options) acts.push({ label: o.label, act: () => a.chooseOption(o.id) });
   }
   if (cs.tm !== 'exam' && !p.done) acts.push({ label: cs.tm === 'learn' ? 'Show me' : 'Hint (−8)', act: a.hint });
+  if (a.station && cs.tm !== 'exam' && !p.done) acts.push(demo ? { label: 'I will do it', act: stopDemo } : { label: 'Do it for me', act: () => void runDemo(false) });
   acts.push({ label: 'Stop', act: a.exitCase });
   const choice = p.kind === 'choice';
   const AW = (W - 0.04 - 2 * 0.008) / 3;

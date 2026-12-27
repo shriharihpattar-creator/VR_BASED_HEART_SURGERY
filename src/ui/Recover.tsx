@@ -38,7 +38,7 @@ export class AppBoundary extends Component<{ children: ReactNode }, { error: Err
   render() {
     if (!this.state.error) return <div key={this.state.n} className="contents">{this.props.children}</div>;
     return (
-      <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#f5f5f7]/90 p-6 text-center backdrop-blur-sm" role="alert">
+      <div className="fixed inset-0 z-[70] flex items-center justify-center bg-white/90 p-6 text-center backdrop-blur-sm" role="alert">
         <div className="card max-w-[440px] p-7">
           <h2 className="text-[20px] font-semibold text-[#111111]">That didn't work</h2>
           <p className="mt-2 text-[14.5px] leading-relaxed text-ink-strong">Part of the screen stopped responding. Your saved attempts are safe.</p>
@@ -69,7 +69,7 @@ export class SceneBoundary extends Component<{ children: ReactNode; onRestart: (
     if (!this.state.failed) return this.props.children;
     if (!this.state.gaveUp) return <div className="fixed inset-0 z-[5] flex items-center justify-center text-[14px] text-ink-strong" role="status">Restarting the 3D view…</div>;
     return (
-      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#f5f5f7] p-8 text-center" role="alert">
+      <div className="fixed inset-0 z-[60] flex items-center justify-center bg-white p-8 text-center" role="alert">
         <div className="card max-w-[480px] p-7">
           <h2 className="text-[20px] font-semibold text-[#111111]">The 3D view keeps stopping</h2>
           <p className="mt-2 text-[14.5px] leading-relaxed text-ink-strong">Close other tabs to free memory, then reload. In Settings, picture quality "Light" uses less of the graphics card.</p>

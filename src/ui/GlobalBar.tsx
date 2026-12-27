@@ -64,6 +64,9 @@ function SimBar() {
           <MoreMenu />
         </div>
         <div className="flex-1" />
+        <button onClick={() => { setSheet(null); useSuiteRoute.getState().openSuite(); }} className="pill pointer-events-auto !min-h-11 !bg-[#ce1126] !text-white max-sm:!px-3" aria-label="Operating theatre">
+          <Hospital size={18} aria-hidden /><span className="hidden text-[13px] font-semibold sm:inline">Operating theatre</span>
+        </button>
         <button onClick={vr.enter} disabled={vr.state === 'checking'} title={vr.reason} aria-label={presenting ? 'Exit VR' : 'Enter VR'}
           className={`pointer-events-auto flex h-11 items-center justify-center rounded-full bg-[#111111] text-white shadow-[0_10px_26px_-12px_rgba(16,18,22,0.55),inset_0_1px_0_rgba(255,255,255,0.14)] transition-colors duration-300 hover:bg-[#2a2d33] disabled:opacity-60 max-md:w-11 md:gap-2 md:px-4`}>
           <Glasses size={18} aria-hidden />
