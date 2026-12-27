@@ -259,3 +259,11 @@ See PROGRESS.md "Decisions". Main limitations:
   - main guide_sheets, audit, landing: ALL PASS;
   - deep link with 3D model downloads held back 7 s: workstation open, stent running, chest at level 4;
   - unit tests: 227/227; lint and tsc: clean.
+
+## Verification — a more real operation at the workstation (27 Dec 2026, branch `feature/station`)
+| Check | Result |
+|---|---|
+| `npm test` · lint · tsc · build | 227/227 · clean · clean · exit 0 |
+| `tests/suite_watch.py` (new): "Watch all" carries each procedure to the end | all 13 procedures solved, 0 wrong actions |
+| `suite_station.py` (new: team, marker and bypass; "Do this step for me") · `suite_chest.py` · `suite_smoke.py` · main `audit.py` · `guide_sheets.py` | ALL PASS |
+| Frame cost | software renderer only (about 1.2 s to 1.75 s per frame): not measured on a real GPU or a headset |

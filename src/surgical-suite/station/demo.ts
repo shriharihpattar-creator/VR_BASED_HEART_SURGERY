@@ -37,7 +37,7 @@ async function drive(my: number, i0: number): Promise<boolean> {
     if (s?.kind !== 'reach' && Math.abs(info.offMm) < tol * 0.4) { session.input.dir = 0; return true; }
     session.input.dir = s?.kind === 'reach' || info.offMm < 0 ? 1 : -1; session.input.slow = s?.kind !== 'reach' && Math.abs(info.offMm) < 9;
     return false;
-  }, 40000);
+  }, 120000);
   session.input.dir = 0; session.input.slow = false;
   return ok;
 }
@@ -61,10 +61,10 @@ async function one(my: number): Promise<boolean> {
     if (run.ctx(s) && !(await drive(my, i0))) return false;
     await sleep(500); if (my !== token) return false;
     app().holdAction(true);
-    await until(my, () => moved() || (run.gauge()?.value ?? 0) >= 1.02, 15000);
+    await until(my, () => moved() || (run.gauge()?.value ?? 0) >= 1.02, 120000);
     if (!moved()) app().holdAction(false);
   } else if (s.kind === 'rotate') {
-    await until(my, () => { const a = run.d.clip.angle; if (Math.abs(a) <= s.tol * 0.4) return true; session.input.turn = a > 0 ? -1 : 1; return false; }, 15000);
+    await until(my, () => { const a = run.d.clip.angle; if (Math.abs(a) <= s.tol * 0.4) return true; session.input.turn = a > 0 ? -1 : 1; return false; }, 60000);
     session.input.turn = 0; await sleep(400); if (my !== token) return false; app().pressAction();
   } else if (s.kind === 'press') {
     if (run.ctx(s) && !(await drive(my, i0))) return false;
