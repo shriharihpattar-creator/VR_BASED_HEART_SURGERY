@@ -2,7 +2,7 @@
 // worker, the examination heart, the team's voice with subtitles, and a report built from what was recorded.
 // Lazy-loaded; while it is open the main simulator canvas is unmounted (one WebGL context on the Quest).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Canvas, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { XR, IfInSessionMode } from '@react-three/xr';
 import * as THREE from 'three';
@@ -414,6 +414,19 @@ function Overlay({ onExit }: { onExit: () => void }) {
   );
 }
 
+/** Behind the curtain the graphics card prepares every material (a new one can stop a frame for a second). Ready when six
+ *  frames in a row came quickly, or five seconds after everything was loaded on a computer that is simply slow. */
+function Smooth() {
+  const w = useRef({ good: 0, n: 0, t: 0 });
+  useEffect(() => () => { loaded.smooth = false; }, []);
+  useFrame((_, dt) => {
+    if (loaded.smooth || !(loaded.theatre && loaded.team && loaded.station)) return;
+    const s = w.current; s.n++; s.t += dt; s.good = dt < 0.07 ? s.good + 1 : 0;
+    if (s.n > 3 && (s.good >= 6 || s.t > 5)) loaded.smooth = true;
+  });
+  return null;
+}
+
 /** Marks the 3D scene as mounted once the orbit controls are in (or a headset session runs); see sceneReady. */
 function SceneReady() {
   const get = useThree((t) => t.get);
@@ -510,6 +523,7 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
               <XrayScreen />
               <SceneReady />
               <PostFX />
+              <Smooth />
               <Patient chestOpen={level >= 1} />
               <AnatomyLayers level={level} interactive={stage === 'ANATOMY_EXAM'} />
               <IfInSessionMode allow={['immersive-vr']}>{!station && <XRStagePanel />}<GownBody /></IfInSessionMode>

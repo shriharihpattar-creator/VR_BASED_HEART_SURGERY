@@ -5,6 +5,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { buildSuite, mergeSuite, vertexCounts, MATERIALS, TRANSPARENT, DOOR, TRAY, type Variant } from './theatre';
 import { theatreMaterials } from './materials';
 import { physio, useSuite } from '../app/store';
@@ -105,6 +106,9 @@ function Sign({ text, position, rotation }: { text: string; position: [number, n
 /** What casts a shadow: the furniture and equipment, not the room's shell, the lights or clear things. */
 const CASTS = new Set(['steel', 'steelDark', 'white', 'offWhite', 'grey', 'graphite', 'black', 'rubber', 'drape', 'gelPad', 'screen', 'red', 'blueAccent', 'tubeRed', 'tubeBlue', 'apron', 'wood']);
 
+/** Draws nothing itself: only its shadow counts. */
+const CASTER = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, depthTest: false, side: THREE.DoubleSide });
+
 /** Hermetic sliding door: slides along the theatre side of the wall when someone is within 1.5 m. */
 function SlidingDoor({ open }: { open: () => boolean }) {
   const leaf = useRef<THREE.Group>(null);
@@ -137,6 +141,11 @@ export function Theatre({ variant, doorOpen, onColliders, onFloorDoubleClick, tr
   const { scene, gl } = useThree();
   const built = useMemo(() => { const { parts, colliders } = buildSuite(variant); return { merged: mergeSuite(parts), colliders }; }, [variant]);
   const mats = useMemo(() => theatreMaterials(), []);
+  const caster = useMemo(() => {
+    const parts = MATERIALS.filter((k) => CASTS.has(k) && built.merged[k]).map((k) => { const s = built.merged[k], g = new THREE.BufferGeometry(); g.setAttribute('position', s.getAttribute('position').clone()); if (s.index) g.setIndex(s.index.clone()); return s.index ? g.toNonIndexed() : g; });
+    return mergeGeometries(parts) ?? new THREE.BufferGeometry();
+  }, [built]);
+  useEffect(() => () => caster.dispose(), [caster]);
   const ready = useRef(false);
 
   useEffect(() => { onColliders?.(built.colliders as Rect[]); }, [built, onColliders]);
@@ -180,7 +189,7 @@ export function Theatre({ variant, doorOpen, onColliders, onFloorDoubleClick, tr
   return (
     <group name="theatre">
       {MATERIALS.filter((k) => built.merged[k]).map((k) => (
-        <mesh key={k} name={`theatre-${k}`} geometry={built.merged[k]} material={mats.byKey[k]} receiveShadow={!TRANSPARENT.has(k)} castShadow={CASTS.has(k)}
+        <mesh key={k} name={`theatre-${k}`} geometry={built.merged[k]} material={mats.byKey[k]} receiveShadow={!TRANSPARENT.has(k)}
           renderOrder={TRANSPARENT.has(k) ? 2 : 0} onDoubleClick={k === 'floor' ? onFloor : undefined} />
       ))}
       <SlidingDoor open={doorOpen} />
@@ -189,6 +198,7 @@ export function Theatre({ variant, doorOpen, onColliders, onFloorDoubleClick, tr
       <CountBoard />
       <Sign text="Scrub area" position={[-3.44, 2.05, 4.15]} rotation={[0, Math.PI / 2, 0]} />
       <Sign text="Theatre 1" position={[-0.2, 2.25, 3.52]} rotation={[0, 0, 0]} />
+      {!QUEST && <mesh name="theatre-shadow" geometry={caster} material={CASTER} castShadow raycast={() => {}} />}
       <InstrumentSets />
       <TheatreLights />
       <TrayRing glow={!!trayGlow} />

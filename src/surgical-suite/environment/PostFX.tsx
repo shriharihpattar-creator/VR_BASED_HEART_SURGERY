@@ -11,6 +11,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { useApp } from '../../app/store';
+import { useCurtain } from '../../ui/curtain';
 
 const QUEST = typeof navigator !== 'undefined' && /OculusBrowser|Quest/i.test(navigator.userAgent);
 /** `?fx=on` keeps the effects whatever the speed (screenshots); `?fx=off` leaves them out. */
@@ -58,8 +59,8 @@ function Effects({ onSlow }: { onSlow: () => void }) {
     if (gl.xr.isPresenting) { gl.render(scene, camera); return; }
     if (n.current++ % 120 === 0) gain(SCREEN_GAIN);
     fx.comp.render(dt);
-    // about three seconds of slow frames in view (after the first few, which compile shaders): the plain picture from now on
-    if (WISH !== 'on' && n.current > 6 && document.visibilityState === 'visible') { slow.current = dt * 1000 > SLOW_MS ? slow.current + Math.min(dt, 1) : Math.max(0, slow.current - 2 * dt); if (slow.current > 3) onSlow(); }
+    // about three seconds of slow frames in view (not behind the loading curtain, where shaders compile): the plain picture from now on
+    if (WISH !== 'on' && n.current > 6 && !useCurtain.getState().up && document.visibilityState === 'visible') { slow.current = dt * 1000 > SLOW_MS ? slow.current + Math.min(dt, 1) : Math.max(0, slow.current - 2 * dt); if (slow.current > 3) onSlow(); }
   }, 1);
   return null;
 }

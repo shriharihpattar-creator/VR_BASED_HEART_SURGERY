@@ -12,7 +12,7 @@ const at = (x: number, y: number, z: number, ry = 0, rx = 0, s = 1) => new THREE
 function fill(geo: THREE.BufferGeometry, mat: THREE.Material, places: THREE.Matrix4[], local?: THREE.Matrix4) {
   const m = new THREE.InstancedMesh(geo, mat, places.length), t = new THREE.Matrix4();
   places.forEach((p, i) => m.setMatrixAt(i, local ? t.multiplyMatrices(p, local) : p));
-  m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); m.castShadow = m.receiveShadow = true; m.raycast = () => {}; return m;
+  m.instanceMatrix.needsUpdate = true; m.computeBoundingSphere(); m.receiveShadow = true; m.raycast = () => {}; return m;
 }
 /** Every part of an instrument model as one instanced mesh. */
 function instrument(id: ToolId, places: THREE.Matrix4[]) {

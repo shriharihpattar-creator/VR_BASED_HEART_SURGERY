@@ -139,7 +139,9 @@ export function XRNav({ start }: { start: 'scrub' | 'theatre' }) {
       o.position.set(head.x + off.x, o.position.y, head.z + off.z); o.rotation.y += rotY;
     }
   }, { speed: 2 }, { type: 'snap', degrees: comfort.snapDeg, deadZone: 0.6 }, 'left');
-  useEffect(() => { const o = origin.current; if (!o) return; nav.xrOrigin = o; nav.xrCamera = camera; const s = SPAWN[start]; o.position.set(s[0], seatedY, s[2]); o.rotation.y = 0; return () => { nav.xrOrigin = null; }; }, [start, seatedY, camera]);
+  useEffect(() => { const o = origin.current; if (!o) return; nav.xrOrigin = o; const s = SPAWN[start]; o.position.set(s[0], seatedY, s[2]); o.rotation.y = 0; return () => { nav.xrOrigin = null; }; }, [start, seatedY]);
+  // (apart from the line above: the camera changes when a VR session starts, which must not move the learner)
+  useEffect(() => { nav.xrCamera = camera; }, [camera]);
   useFrame(() => { const o = origin.current; if (!o) return; o.userData.presenting = gl.xr.isPresenting; if (gl.xr.isPresenting) camera.getWorldPosition(nav.eye); });
   return (
     <>

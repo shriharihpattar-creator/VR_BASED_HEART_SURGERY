@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { loaded, through } from '../ui/curtain';
 
 const fromHash = () => typeof location !== 'undefined' && location.hash === '#suite';
-const suiteReady = () => loaded.theatre && loaded.team && loaded.station;
+const suiteReady = () => loaded.theatre && loaded.team && loaded.station && loaded.smooth;
 const simReady = () => loaded.heart;
 
 export const useSuiteRoute = create<{ open: boolean; openSuite: () => void; closeSuite: () => void }>((set, get) => ({

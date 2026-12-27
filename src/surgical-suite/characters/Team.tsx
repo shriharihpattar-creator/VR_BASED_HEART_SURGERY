@@ -195,7 +195,7 @@ function setup(scene: THREE.Group, m: Member): Rig {
     if (o.name.toLowerCase().includes('mask') && (o as THREE.Mesh).isMesh) mask = o;
     const mesh = o as THREE.SkinnedMesh;
     if (mesh.isMesh) {
-      mesh.castShadow = true; mesh.frustumCulled = false;
+      mesh.castShadow = !/eye|lash|brow|lips|ears|nail|high-poly/i.test(mesh.name + (mesh.material as THREE.Material).name); mesh.frustumCulled = false;
       const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]) as THREE.MeshPhysicalMaterial[];
       for (const mat of mats) {
         const n = mat.name;

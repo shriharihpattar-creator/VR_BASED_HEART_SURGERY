@@ -4,13 +4,13 @@ import { create } from 'zustand';
 
 export const useCurtain = create<{ up: boolean; text: string }>(() => ({ up: false, text: '' }));
 export const FADE_MS = 320;
-const MIN_MS = 500, MAX_MS = 20000;
+const MIN_MS = 500, MAX_MS = 60000;
 let run = 0;
 
 /** What the coming scene has finished loading (set by its parts, cleared when it closes). */
-export const loaded = { theatre: false, team: false, station: true, heart: false };
+export const loaded = { theatre: false, team: false, station: true, heart: false, smooth: false };
 
-/** Fade in, call `swap`, then lift when `ready` has held for a moment (or after 20 s, whatever happens). */
+/** Fade in, call `swap`, then lift when `ready` has held for a moment (or after a minute, whatever happens). */
 export function through(text: string, swap: () => void, ready: () => boolean, already = false) {
   if (typeof document === 'undefined' || typeof window === 'undefined') { swap(); return; }
   const my = ++run; useCurtain.setState({ up: true, text });
