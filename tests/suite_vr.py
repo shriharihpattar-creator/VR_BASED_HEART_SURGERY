@@ -32,7 +32,7 @@ async def main():
         await pg.wait_for_function('window.__sim && window.__sim.useApp.getState().station && window.__sim.sim.root.position.x > 0.3'); await pg.wait_for_timeout(9000)
         e = await pg.evaluate('window.__suite.stats().eye'); check('vr_button_to_the_heart', abs(e[0] - 0.52) < 0.06 and abs(e[2] + 0.33) < 0.06, str(e))
         if SHOTS: await pg.screenshot(path=SHOTS + '/v1.jpg', type='jpeg', quality=88)
-        await press('vr-button:AVR' if await pg.evaluate("!!window.__suite.scene.getObjectByName('vr-button:AVR')") else await pg.evaluate("(() => { let n = ''; window.__suite.scene.traverse((o) => { if (/^vr-button:.*(aortic|AVR|Aortic)/i.test(o.name) && !/TAVR/.test(o.name)) n = o.name; }); return n; })()"))
+        await press('vr-button:AVR' if await pg.evaluate("!!window.__suite.scene.getObjectByName('vr-button:AVR')") else await pg.evaluate("(() => { let n = ''; window.__suite.scene.traverse((o) => { if (/^vr-button:.*replacement/i.test(o.name)) n = o.name; }); return n; })()"))
         ok = await pg.evaluate("window.__sim.useApp.getState().proc?.id"); check('vr_operation_started', ok == 'avr', str(ok))
         for _ in range(2): await pg.evaluate('window.__sim.useApp.getState().pressAction()'); await pg.wait_for_timeout(1500)
         await pg.wait_for_function("window.__suite.scene.getObjectByName('nurse-tool').visible"); await pg.wait_for_timeout(3000)
@@ -42,7 +42,7 @@ async def main():
         i0 = await pg.evaluate('window.__sim.useApp.getState().proc.i')
         for k in range(14):
             # bring the tip to the marker: move the hand by the difference
-            await pg.evaluate("""(() => { const s = window.__suite.scene, g = s.getObjectByName('held-tool'), m = s.getObjectByName('step-marker'), h = s.getObjectByName('hand-right'); const V = g.position.constructor, w = h.getWorldPosition(new V()).add(m.position).sub(g.position); window.__vr.put('right', w.toArray()); })()""")
+            await pg.evaluate("""(() => { const s = window.__suite.scene, g = s.getObjectByName('held-tool'), m = s.getObjectByName('step-marker'), o = window.__suite.xrOrigin(), V = g.position.constructor, c = window.__iwer.controllers.right, d = m.getWorldPosition(new V()).sub(g.getWorldPosition(new V())).applyQuaternion(o.quaternion.clone().invert()); c.position.set(c.position.x + d.x, c.position.y + d.y, c.position.z + d.z); })()""")
             await pg.wait_for_timeout(2500)
             if k == 2 and SHOTS: await pg.screenshot(path=SHOTS + '/v3.jpg', type='jpeg', quality=88)
             if await pg.evaluate('window.__sim.useApp.getState().proc.i') > i0: break

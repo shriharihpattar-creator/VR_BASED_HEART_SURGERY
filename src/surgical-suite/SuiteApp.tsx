@@ -73,7 +73,7 @@ function ProbeHook() {
     w.__suite = w.__suite ?? {};
     // scene cost of the last frame and what is loaded (dev HUD, benchmark and E2E tests read this)
     w.__suite.stats = () => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles, geometries: gl.info.memory.geometries, textures: gl.info.memory.textures,
-      team: (scene.getObjectByName('team')?.children.length ?? 0), eye: camera.position.toArray().map((x) => Math.round(x * 100) / 100) });
+      team: (scene.getObjectByName('team')?.children.length ?? 0), eye: camera.getWorldPosition(new THREE.Vector3()).toArray().map((x) => Math.round(x * 100) / 100) });
     w.__suite.scene = scene;
     // test hook: the canvas's own state (an E2E test swaps the orbit controls the way a late mount or leaving VR does)
     w.__suite.three = { controls: () => get().controls, setControls: (c: unknown) => set({ controls: c as never }) };
@@ -111,7 +111,7 @@ function XRStagePanel() {
   const action = stageAction(s.stage);
   const alt = stageAlt(s.stage);
   return (
-    <group position={s.stage === 'ENTRY' ? [-1.9, 1.35, 4.55] : [0.35, 1.45, -0.5]} rotation-y={s.stage === 'ENTRY' ? -0.35 : -1.05}>
+    <group position={s.stage === 'ENTRY' ? [-2.45, 1.38, 4.5] : [0.35, 1.45, -0.5]} rotation-y={s.stage === 'ENTRY' ? -0.27 : -1.05}>
       <Panel3D w={0.5} h={0.3} eyebrow="Educational simulation" title={STAGE_NAME[s.stage] ?? s.stage} body={stageText(s.stage)}>
         {action && <Button3D label={action.label} primary w={alt ? 0.22 : 0.24} position={[alt ? -0.12 : 0, -0.11, 0.004]} onPress={action.run} name="xr-stage-action" />}
         {alt && <Button3D label={alt.label} w={0.22} position={[0.12, -0.11, 0.004]} onPress={alt.run} name="xr-stage-alt" />}

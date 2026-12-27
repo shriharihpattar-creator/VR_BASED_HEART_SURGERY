@@ -211,7 +211,7 @@ export function Landing() {
     const io = new IntersectionObserver((es) => {
       for (const e of es) { if (e.target === hero.current) seen.current.hero = e.isIntersecting; if (e.target === preview.current) seen.current.preview = e.isIntersecting; if (e.target === last) seen.current.end = e.isIntersecting; }
       apply();
-    }, { root: el, threshold: 0 });
+    }, { root: el, rootMargin: '-60px 0px 0px 0px', threshold: 0 });   // (the strip under the top bar does not count)
     const last = el.querySelector('#launch'); if (last) io.observe(last);
     if (hero.current) io.observe(hero.current); if (preview.current) io.observe(preview.current);
     const sec = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) useApp.setState({ landingSection: e.target.id }); }, { root: el, rootMargin: '-45% 0px -50% 0px' });
