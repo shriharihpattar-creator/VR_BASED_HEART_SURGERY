@@ -226,7 +226,7 @@ function HeldTool() {
     const y = y0.clone().multiplyScalar(Math.cos(roll)).addScaledVector(z0, Math.sin(roll)), z = new V3().crossVectors(x, y);
     T.m.makeBasis(x, y, z); T.q.setFromRotationMatrix(T.m); G.quaternion.slerp(T.q, 1 - Math.exp(-dt * 14));
     G.position.copy(tip);
-    tool.animate(work > 0.02 ? time * 6 : 0.6);
+    tool.animate(work > 0.02 ? time * 6 : -0.6);   // at rest the blades are nearly closed
   });
   return (
     <group ref={g} visible={false} name="held-tool">
@@ -239,6 +239,7 @@ function HeldTool() {
 function NurseTool() {
   const want = useApp((s) => (s.proc && !s.proc.done && s.proc.tool && s.proc.held !== s.proc.tool && s.proc.showGuide && !s.inside ? s.proc.tool : null));
   const tool = useTool(want); const g = useRef<THREE.Group>(null);
+  useEffect(() => { tool?.animate(-0.6); }, [tool]);   // handed over closed
   useEffect(() => { teamCue.stationTool = want; return () => { teamCue.stationTool = null; }; }, [want]);
   useFrame(({ camera, gl }) => {
     const e = camera.getWorldPosition(new V3()), f = new V3(0, 0, -1).transformDirection(camera.matrixWorld).setY(0).normalize(), r = new V3(-f.z, 0, f.x);
