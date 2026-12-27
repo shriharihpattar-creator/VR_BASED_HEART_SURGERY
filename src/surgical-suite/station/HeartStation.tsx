@@ -67,7 +67,7 @@ export function XrayScreen() {
   return (
     <group name="xray-screen" position={[1.02, 1.62, -1.28]} rotation-y={-0.95}>
       <mesh position={[0, 0, -0.02]}><boxGeometry args={[0.74, 0.58, 0.035]} /><meshStandardMaterial color="#1d2024" roughness={0.4} /></mesh>
-      <mesh><planeGeometry args={[0.68, 0.51]} /><meshBasicMaterial ref={mat} map={idle} toneMapped={false} /></mesh>
+      <mesh userData={{ screen: true }}><planeGeometry args={[0.68, 0.51]} /><meshBasicMaterial ref={mat} map={idle} toneMapped={false} /></mesh>
       <mesh position={[0, 0.62, -0.03]}><cylinderGeometry args={[0.018, 0.018, 0.7, 10]} /><meshStandardMaterial color="#e8eaec" roughness={0.5} /></mesh>
     </group>
   );

@@ -97,7 +97,7 @@ export function theatreMaterials(): TheatreMaterials {
     wall: std({ color: '#ffffff', ...t.wall, ...S('wall', 0.3) }),
     ceiling: std({ color: '#ffffff', ...t.ceiling, ...S('cloth', 0.25), side: D }),
     canopy: std({ color: '#ffffff', ...t.canopy, emissive: '#f4f8ff', emissiveIntensity: 1.15, roughness: 0.9, side: D }),
-    lampFace: std({ color: '#ffffff', ...t.led, emissive: '#fff6ea', emissiveMap: t.led.map, emissiveIntensity: 2.4, roughness: 0.3 }),
+    lampFace: std({ color: '#ffffff', ...t.led, emissive: '#fff6ea', emissiveMap: t.led.map, emissiveIntensity: 3.6, roughness: 0.3 }),
     steel: phys({ color: '#d3d8dc', metalness: 1, ...S('brushed', 0.35), anisotropy: 0.7, side: D }),
     steelDark: phys({ color: '#9aa1a8', metalness: 1, ...S('brushed', 0.45), anisotropy: 0.4, side: D }),
     white: phys({ color: '#f3f4f5', ...S('powderCoat'), clearcoat: 0.25, clearcoatRoughness: 0.35, side: D }),

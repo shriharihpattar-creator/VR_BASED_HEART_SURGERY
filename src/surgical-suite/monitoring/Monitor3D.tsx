@@ -55,14 +55,14 @@ export function Monitor3D() {
       {/* slave display across the table (housing and arm are part of the theatre) */}
       <group position={MONITOR_POS} rotation-y={rotY}>
         <mesh position={[0, 0, -0.03]}><boxGeometry args={[0.62, 0.395, 0.004]} /><meshStandardMaterial ref={bezel} color="#111316" roughness={0.4} emissive="#2f8cff" emissiveIntensity={0} /></mesh>
-        <mesh name="patient-monitor" onPointerOver={() => lookAtMonitor('hover')}>
+        <mesh name="patient-monitor" userData={{ screen: true }} onPointerOver={() => lookAtMonitor('hover')}>
           <planeGeometry args={[0.6, 0.375]} />
           <meshBasicMaterial map={map} toneMapped={false} />
         </mesh>
       </group>
       {/* primary monitor on the anaesthesia boom (same picture) */}
       <group position={PRIMARY_POS} rotation-y={Math.PI / 3}>
-        <mesh position={[0, 0, 0.0235]} onPointerOver={() => lookAtMonitor('hover')}>
+        <mesh userData={{ screen: true }} position={[0, 0, 0.0235]} onPointerOver={() => lookAtMonitor('hover')}>
           <planeGeometry args={[0.46, 0.29]} />
           <meshBasicMaterial map={map} toneMapped={false} />
         </mesh>

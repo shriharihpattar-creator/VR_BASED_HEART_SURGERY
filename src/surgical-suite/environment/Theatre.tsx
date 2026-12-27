@@ -220,7 +220,7 @@ function TheatreLights() {
   useFrame((_, dt) => {
     const s = spot.current; if (!s) return; const k = 1 - Math.exp(-dt * 2.5), T = s.target.position;
     T.set(THREE.MathUtils.lerp(T.x || TRAY.x, station ? STATION.p.x : TRAY.x, k), THREE.MathUtils.lerp(T.y || TRAY.y, station ? STATION.p.y : TRAY.y, k), THREE.MathUtils.lerp(T.z || TRAY.z, station ? STATION.p.z : TRAY.z, k)); s.target.updateMatrixWorld();
-    s.intensity = THREE.MathUtils.lerp(s.intensity, station ? 5.5 : 14, k);   // the heart on its stand is closer to the lamp
+    s.intensity = THREE.MathUtils.lerp(s.intensity, station ? 4.2 : 14, k);   // the heart on its stand is closer to the lamp
   });
   return (
     <>

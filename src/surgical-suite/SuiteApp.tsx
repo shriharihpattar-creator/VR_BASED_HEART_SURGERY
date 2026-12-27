@@ -21,6 +21,7 @@ import { useVRSupport } from '../vr/useVRSupport';
 import { SceneBoundary, ContextGuard } from '../ui/Recover';
 import { Panel3D, Button3D } from '../vr/ui3d';
 import { Theatre } from './environment/Theatre';
+import { PostFX } from './environment/PostFX';
 import { Team, TEAM_COLLIDERS } from './characters/Team';
 import { DesktopNav, XRNav, nav, walkIn, stepTo } from './environment/Navigation';
 import { rowFor } from './procedures/realismMatrix';
@@ -508,6 +509,7 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
               <HeartStation />
               <XrayScreen />
               <SceneReady />
+              <PostFX />
               <Patient chestOpen={level >= 1} />
               <AnatomyLayers level={level} interactive={stage === 'ANATOMY_EXAM'} />
               <IfInSessionMode allow={['immersive-vr']}>{!station && <XRStagePanel />}<GownBody /></IfInSessionMode>
