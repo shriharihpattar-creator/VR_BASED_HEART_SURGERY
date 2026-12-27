@@ -364,9 +364,9 @@ function Person({ m, rig, seed }: { m: Member; rig: Rig; seed: number }) {
         // either side of the heart, low on the bowl; closer while it is being worked on
         const to = new THREE.Vector3(grp.current!.position.x - at.x, 0, grp.current!.position.z - at.z).normalize(), help = teamCue.stationHelp;
         for (const h of ['l', 'r'] as const) {
-          const sg = h === 'l' ? 1 : -1, p = at.clone().addScaledVector(to, 0.115).addScaledVector(sideNow, sg * (0.135 - 0.05 * help)); p.y += -0.012 + 0.004 * Math.sin(t * 0.9 + sg);   // wrists behind the heart, fingers along its sides
+          const sg = h === 'l' ? 1 : -1, p = at.clone().addScaledVector(to, 0.115).addScaledVector(sideNow, sg * (0.14 - 0.042 * help)); p.y += -0.03 + 0.004 * Math.sin(t * 0.9 + sg);   // wrists behind the heart, fingers along its sides
           reach(B[`upperarm_${h}`], B[`lowerarm_${h}`], B[`hand_${h}`], p, sideNow.clone().multiplyScalar(sg).add(down.clone().multiplyScalar(0.7)), J.k);
-          orient(B, h, to.clone().negate().add(new THREE.Vector3(0, -0.12, 0)), sideNow.clone().multiplyScalar(-sg).add(new THREE.Vector3(0, 0.25, 0)), J.k);
+          orient(B, h, to.clone().multiplyScalar(-0.88).addScaledVector(sideNow, -0.12 * sg).add(new THREE.Vector3(0, 0.42, 0)), sideNow.clone().multiplyScalar(-sg).add(new THREE.Vector3(0, 0.3, 0)), J.k);
         }
       } else if (m.role === 'SURGEON' && B.upperarm_l && B.lowerarm_l && B.hand_l) {
         // both hands either side of the work, a little above it and towards himself: holding the tissue open
@@ -461,53 +461,99 @@ function NameTag({ role }: { role: Speaker }) {
   return <sprite ref={ref} position={[0, 2.0, 0]} scale={[0.34, 0.07, 1]}><spriteMaterial map={tex} transparent opacity={0} depthTest={false} /></sprite>;
 }
 
-const gloveHands = new Map<number, Promise<THREE.Object3D>>();
+const gloveHands = new Map<string | number, Promise<THREE.Object3D>>();
 /** A copy of the hand that never takes a pointer (a copy does not keep the original's switched-off raycast). */
 export const copyHand = (o: THREE.Object3D) => { const c = o.clone(); c.traverse((x) => { x.raycast = () => {}; }); return c; };
+/** 'pen': the precision grip on an instrument; a number: a hand simply closed that far (0.4 relaxed, 1.3 a fist). */
+type GripPose = 'pen' | number;
+/** Turn a finger bone so that it points along `dir`; the last bone of a finger has no child, so its own line is used. */
+function point(b: THREE.Bone, child: THREE.Bone | undefined, from: THREE.Vector3, dir: THREE.Vector3) {
+  b.updateWorldMatrix(true, false);
+  const cur = child ? child.getWorldPosition(new THREE.Vector3()).sub(b.getWorldPosition(new THREE.Vector3())).normalize() : from.clone().normalize();
+  const q = new THREE.Quaternion().setFromUnitVectors(cur, dir.clone().normalize()).multiply(b.getWorldQuaternion(new THREE.Quaternion()));
+  b.quaternion.copy(b.parent!.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(q)); b.updateWorldMatrix(false, true);
+}
+/** The surgeon's precision grip: the instrument between the tips of the thumb, index and middle fingers, resting on
+ *  the web of the thumb; ring and little finger closed under it. Writes the pinch point and the instrument's direction. */
+function penGrip(B: Record<string, THREE.Bone>, root: THREE.Object3D, f: THREE.Vector3, l: THREE.Vector3, n: THREE.Vector3, pinch: THREE.Vector3, x: THREE.Vector3) {
+  const pos = (k: string) => B[k].getWorldPosition(new THREE.Vector3());
+  const dir = (a: number, side = 0) => f.clone().multiplyScalar(Math.cos(a)).addScaledVector(n, Math.sin(a)).addScaledVector(l, side);
+  // each finger's three bones: how far each is bent from the back of the hand (radians), and a small lean that closes the gaps
+  const BEND: [string, number, number, number, number][] = [['index', 0.42, 0.98, 1.3, 0.05], ['middle', 0.55, 1.22, 1.62, -0.02], ['ring', 0.8, 1.75, 2.35, -0.1], ['pinky', 0.92, 1.95, 2.6, -0.16]];
+  const tips: Record<string, THREE.Vector3> = {};
+  for (const [fin, a, b, c, side] of BEND) {
+    const j = [1, 2, 3].map((i) => B[`${fin}_0${i}_r`]); if (j.some((o) => !o)) continue;
+    const last = pos(`${fin}_03_r`).sub(pos(`${fin}_02_r`)).normalize(), rel = j[1].getWorldQuaternion(new THREE.Quaternion()).invert();
+    const lastLocal = last.applyQuaternion(rel);
+    point(j[0], j[1], f, dir(a, side)); point(j[1], j[2], f, dir(b, side * 0.6));
+    point(j[2], undefined, lastLocal.applyQuaternion(j[1].getWorldQuaternion(new THREE.Quaternion())), dir(c, side * 0.3));
+    tips[fin] = pos(`${fin}_03_r`).addScaledVector(dir(c), 0.021);
+  }
+  root.updateMatrixWorld(true);
+  // the instrument touches the pads of the index and middle fingers, on the thumb's side
+  pinch.copy(tips.index).lerp(tips.middle, 0.35).addScaledVector(l, -0.004).addScaledVector(f, -0.009);
+  const web = pos('index_01_r').addScaledVector(l, -0.02).addScaledVector(n, 0.004);
+  x.copy(pinch).sub(web).normalize();
+  // the thumb closes against them from the other side
+  const t2 = pinch.clone().addScaledVector(f, -0.012).addScaledVector(l, -0.008);
+  const t1 = pos('thumb_01_r'), a1 = pos('thumb_02_r').distanceTo(t1), a2 = pos('thumb_03_r').distanceTo(pos('thumb_02_r')) + 0.024;
+  // two-bone reach for the thumb, its knuckle bowed away from the fingers
+  const to = t2.clone().sub(t1), dd = Math.min(to.length(), (a1 + a2) * 0.985), u = to.normalize(), pole = l.clone().negate().addScaledVector(n, 0.5); pole.addScaledVector(u, -pole.dot(u)).normalize();
+  const ca = THREE.MathUtils.clamp((a1 * a1 + dd * dd - a2 * a2) / (2 * a1 * dd), -1, 1), E = t1.clone().addScaledVector(u, a1 * ca).addScaledVector(pole, a1 * Math.sqrt(1 - ca * ca));
+  const end = t1.clone().addScaledVector(u, dd);
+  point(B.thumb_01_r, B.thumb_02_r, f, E.sub(t1)); point(B.thumb_02_r, B.thumb_03_r, f, end.sub(pos('thumb_02_r')));
+}
 /** The learner's own right hand holding an instrument: the surgeon's gloved hand, closed in a grip, as a still model.
- *  Origin in the palm; the instrument lies along x, its working end towards +x. `curl`: how far the
- *  fingers are closed (1.45 a firm grip). userData.f / .n: finger direction and palm side in the model's own frame. */
-export function loadGloveHand(curl = 1.45): Promise<THREE.Object3D> {
-  const have = gloveHands.get(curl); if (have) return have;
+ *  Origin where the fingers hold the instrument; the instrument lies along x, its working end towards +x. userData.f / .n: finger direction and palm side in the model's own frame. */
+export function loadGloveHand(pose: GripPose = 'pen'): Promise<THREE.Object3D> {
+  const have = gloveHands.get(pose); if (have) return have;
   const made = new Promise<THREE.Object3D>((ok, no) => {
     loader.load(`${import.meta.env.BASE_URL}models/suite/people/${TEAM[0].file}`, (g) => {
       const B: Record<string, THREE.Bone> = {}; let body: THREE.SkinnedMesh | null = null;
       g.scene.updateMatrixWorld(true);
       g.scene.traverse((o) => { if ((o as THREE.Bone).isBone) B[o.name] = o as THREE.Bone; const s = o as THREE.SkinnedMesh; if (s.isSkinnedMesh && !body && /body/i.test((s.material as THREE.Material).name)) body = s; });
       const sk = body as THREE.SkinnedMesh | null; if (!sk || !B.hand_r) { no(new Error('no hand')); return; }
-      const palm = grip(B, 'r', curl)!.clone();
-      {
-        // the thumb closes over the instrument, against the index finger
-        const o = (n: string) => B[n].getWorldPosition(new THREE.Vector3());
-        const goal = o('index_02_r').lerp(o('middle_02_r'), 0.3);
-        for (const [a, b, k0] of [['thumb_01_r', 'thumb_02_r', 0.55], ['thumb_02_r', 'thumb_03_r', 0.8]] as const) { aim(B[a], B[b], goal.clone().sub(o(a)), k0 * Math.min(1, curl)); g.scene.updateMatrixWorld(true); }
-      } g.scene.updateMatrixWorld(true); sk.skeleton.update();
       const w = (n: string) => B[n].getWorldPosition(new THREE.Vector3());
       const f = w('middle_01_r').sub(w('hand_r')).normalize(), l = w('pinky_01_r').sub(w('index_01_r')).normalize(), n = new THREE.Vector3().crossVectors(l, f).normalize(); l.crossVectors(f, n).normalize();
-      // the instrument runs across the palm: out past the index finger, tilted towards the fingertips
-      const x = l.clone().negate().multiplyScalar(0.75).addScaledVector(f, 0.66).normalize(), y = n.clone().negate().addScaledVector(x, n.dot(x)).normalize(), z = new THREE.Vector3().crossVectors(x, y);
+      const palm = new THREE.Vector3(), x = new THREE.Vector3();
+      if (pose === 'pen') penGrip(B, g.scene, f, l, n, palm, x);
+      else {
+        palm.copy(grip(B, 'r', pose)!);
+        const o = (k: string) => B[k].getWorldPosition(new THREE.Vector3()), goal = o('index_02_r').lerp(o('middle_02_r'), 0.3);   // the thumb closes against the index finger
+        for (const [a, b, k0] of [['thumb_01_r', 'thumb_02_r', 0.55], ['thumb_02_r', 'thumb_03_r', 0.8]] as const) { aim(B[a], B[b], goal.clone().sub(o(a)), k0 * Math.min(1, pose)); g.scene.updateMatrixWorld(true); }
+        x.copy(l).negate().multiplyScalar(0.75).addScaledVector(f, 0.66).normalize(); }
+      g.scene.updateMatrixWorld(true); sk.skeleton.update();
+      const y = n.clone().negate().addScaledVector(x, n.dot(x)).normalize(), z = new THREE.Vector3().crossVectors(x, y);
       const inv = new THREE.Matrix4().makeBasis(x, y, z).setPosition(palm).invert();
-      const names = sk.skeleton.bones.map((b) => (/^(hand|thumb|index|middle|ring|pinky)_.*r$/.test(b.name) ? 1 : 0));
-      const P = sk.geometry.getAttribute('position'), si = sk.geometry.getAttribute('skinIndex'), sw = sk.geometry.getAttribute('skinWeight');
-      const keep: boolean[] = [], pos = new Float32Array(P.count * 3), v = new THREE.Vector3();
-      for (let i = 0; i < P.count; i++) {
-        let k = 0; for (let c = 0; c < 4; c++) k += sw.getComponent(i, c) * names[si.getComponent(i, c)]; keep.push(k > 0.25);
-        v.fromBufferAttribute(P, i); sk.applyBoneTransform(i, v); v.applyMatrix4(sk.matrixWorld).applyMatrix4(inv); v.toArray(pos, i * 3);
+      // the hand's skin, and the finger nails (a separate part of the model: without them the fingertips are open)
+      const parts: THREE.SkinnedMesh[] = [sk]; g.scene.traverse((o) => { const q = o as THREE.SkinnedMesh; if (q.isSkinnedMesh && q !== sk && /nail/i.test((q.material as THREE.Material).name + q.name)) parts.push(q); });
+      const pos: number[] = [], uvs: number[] = [], idx: number[] = [];
+      for (const q of parts) {
+        const base = pos.length / 3, names = q.skeleton.bones.map((bn) => (/^(hand|thumb|index|middle|ring|pinky)_.*r$/.test(bn.name) ? 1 : 0));
+        const P = q.geometry.getAttribute('position'), si = q.geometry.getAttribute('skinIndex'), sw = q.geometry.getAttribute('skinWeight'), uv = q.geometry.getAttribute('uv');
+        const keep: boolean[] = [], v = new THREE.Vector3(); q.updateMatrixWorld(true); q.skeleton.update();
+        for (let i = 0; i < P.count; i++) {
+          let k = 0; for (let c = 0; c < 4; c++) k += sw.getComponent(i, c) * names[si.getComponent(i, c)]; keep.push(k > 0.25);
+          v.fromBufferAttribute(P, i); q.applyBoneTransform(i, v); v.applyMatrix4(q.matrixWorld).applyMatrix4(inv); pos.push(v.x, v.y, v.z); uvs.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
+        }
+        const I = q.geometry.index!; for (let i = 0; i < I.count; i += 3) { const a = I.getX(i), b = I.getX(i + 1), c = I.getX(i + 2); if (keep[a] && keep[b] && keep[c]) idx.push(base + a, base + b, base + c); }
       }
-      const idx: number[] = [], I = sk.geometry.index!; for (let i = 0; i < I.count; i += 3) { const a = I.getX(i), b = I.getX(i + 1), c = I.getX(i + 2); if (keep[a] && keep[b] && keep[c]) idx.push(a, b, c); }
-      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals(); const uv = sk.geometry.getAttribute('uv'); if (uv) geo.setAttribute('uv', uv.clone());
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2)); geo.setIndex(idx); geo.computeVertexNormals();
       const out = new THREE.Group(); out.name = 'learner-hand';
       const glove = new THREE.Mesh(geo, new THREE.MeshPhysicalMaterial({ color: '#e3cfa6', ...pbr('latex'), roughness: 1, clearcoat: 0.2, clearcoatRoughness: 0.5 })); glove.castShadow = true; glove.raycast = () => {}; out.add(glove);
       // the gown's sleeve behind the wrist
       const wr = w('hand_r').applyMatrix4(inv), el = w('lowerarm_r').applyMatrix4(inv), dir = el.clone().sub(wr).normalize();
-      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.036, 0.26, 24, 8, true), new THREE.MeshStandardMaterial({ color: '#4f8fbd', ...pbr('cloth'), roughness: 1, side: THREE.DoubleSide }));
-      const sp = sleeve.geometry.getAttribute('position'); for (let i = 0; i < sp.count; i++) { const y0 = sp.getY(i), a = Math.atan2(sp.getZ(i), sp.getX(i)), k = 1 + 0.05 * Math.sin(y0 * 90 + 2 * Math.sin(a)) * (y0 > -0.1 ? 1 : 0); sp.setX(i, sp.getX(i) * k); sp.setZ(i, sp.getZ(i) * k); } sleeve.geometry.computeVertexNormals();
-      sleeve.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); sleeve.position.copy(wr).addScaledVector(dir, 0.125); sleeve.raycast = () => {}; sleeve.castShadow = true; out.add(sleeve);
+      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.035, 0.46, 24, 12, true), new THREE.MeshStandardMaterial({ color: '#4f8fbd', ...pbr('cloth'), roughness: 1, side: THREE.DoubleSide }));
+      const sp = sleeve.geometry.getAttribute('position'); for (let i = 0; i < sp.count; i++) { const y0 = sp.getY(i), a = Math.atan2(sp.getZ(i), sp.getX(i)), k = 1 + 0.05 * Math.sin(y0 * 90 + 2 * Math.sin(a)) * (y0 > -0.19 ? 1 : 0); sp.setX(i, sp.getX(i) * k); sp.setZ(i, sp.getZ(i) * k); } sleeve.geometry.computeVertexNormals();
+      sleeve.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); sleeve.position.copy(wr).addScaledVector(dir, 0.232); sleeve.raycast = () => {}; sleeve.castShadow = true; out.add(sleeve);
+      // the glove's long cuff, pulled over the sleeve
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.0435, 0.0345, 0.05, 28, 3, true), new THREE.MeshPhysicalMaterial({ color: '#e3cfa6', ...pbr('latex'), roughness: 1, clearcoat: 0.2, clearcoatRoughness: 0.5, side: THREE.DoubleSide }));
+      cuff.quaternion.copy(sleeve.quaternion); cuff.position.copy(wr).addScaledVector(dir, 0.018); cuff.raycast = () => {}; cuff.castShadow = true; out.add(cuff);
       const rot = new THREE.Matrix4().extractRotation(inv); out.userData = { f: f.clone().transformDirection(rot), n: n.clone().transformDirection(rot) };
       ok(out);
     }, undefined, no);
   });
-  gloveHands.set(curl, made); return made;
+  gloveHands.set(pose, made); return made;
 }
 
 export function Team() {

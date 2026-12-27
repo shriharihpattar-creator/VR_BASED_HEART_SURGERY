@@ -1,5 +1,6 @@
 // The floating control panel (left) and patient monitor (right) in VR.
 // Both stay beside the user: they follow lazily when the user turns or teleports away.
+import { guideOf, isWarning } from '../procedures/guide';
 import { useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -9,7 +10,7 @@ import { CONDITIONS, DIAGNOSES, TREATMENTS, type ConditionId, type TreatmentId }
 import { LAYER_LABELS } from '../body/BodyScene';
 import { monitorCanvas } from '../ui/Monitor';
 import { Button3D, Panel3D, grid } from './ui3d';
-import { OPEN_SURGERY, TOOLS, lower, TRAY, type ToolId } from '../procedures/defs';
+import { OPEN_SURGERY, TOOLS, TRAY, type ToolId } from '../procedures/defs';
 import { useSuiteRoute } from '../surgical-suite/route';
 import { xrStore } from './xrStore';
 import { runDemo, stopDemo, useDemo } from '../surgical-suite/station/demo';
@@ -164,7 +165,7 @@ function VRProcPanel() {
   const tools = grid(shown.length + 1, 7, TW, 0.04, x0, top - 0.165, 0.006);
   const acts: { label: string; primary?: boolean; on?: boolean; act?: () => void; hold?: (on: boolean) => void }[] = [];
   const mv = (d: number, slow = false) => (on: boolean) => { session.input.dir = on ? d : 0; session.input.slow = slow; };
-  if (!p.done) {
+  if (!p.done && !(p.tool && p.held !== p.tool)) {   // the action's buttons come once its instrument is in the hand
     if (p.moving && p.kind !== 'choice') acts.push({ label: 'Push', hold: mv(1) }, { label: 'Pull', hold: mv(-1) }, { label: 'Fine +', hold: mv(1, true) }, { label: 'Fine −', hold: mv(-1, true) });
     if (p.kind === 'rotate') acts.push({ label: 'Turn ◀', hold: (on) => { session.input.turn = on ? -1 : 0; } }, { label: 'Turn ▶', hold: (on) => { session.input.turn = on ? 1 : 0; } }, { label: p.label ?? 'Confirm', primary: true, act: a.pressAction });
     if (p.kind === 'hold') acts.push({ label: p.label ?? 'Hold', primary: true, hold: (on) => a.holdAction(on) });
@@ -177,19 +178,21 @@ function VRProcPanel() {
   const choice = p.kind === 'choice';
   const AW = (W - 0.04 - 2 * 0.008) / 3;
   const actPos = grid(acts.length, choice ? 1 : 3, choice ? W - 0.04 : AW, 0.044, x0, top - 0.325, 0.008);
-  const need = p.tool && p.held !== p.tool ? `Take the ${lower(TOOLS[p.tool].name)} from the tray. ` : '';
+  // one thing at a time, as on the desktop board: the instrument, then the action
+  const gd = guideOf(p), line = p.done ? 'Finished.' : p.tool && p.held !== p.tool ? (p.showGuide ? `Take the ${gd.take} from the nurse's hand or the tray.` : 'Choose the instrument for this step.') : p.kind === 'choice' && p.question ? p.question : gd.main;
+  const prev = session.run?.steps[p.i - 1]?.done, note = isWarning(msg.t) ? msg : { t: msg.t === prev ? `✓ ${msg.t}` : 'Good to know', b: p.tool && p.held !== p.tool ? TOOLS[p.tool].how : gd.tip };
   const off = p.offMm == null ? '' : Math.abs(p.offMm) <= (p.tol ?? 0) ? 'On the mark. ' : p.offMm < 0 ? `${Math.abs(p.offMm).toFixed(1)} mm short: push. ` : `${p.offMm.toFixed(1)} mm past: pull back. `;
   const pts = p.kind === 'points' ? (p.act === 'cut' ? `Point at the marks along the line in order. ${p.ptsLeft} to go. ` : `Point at each mark. ${p.ptsLeft} to go. `) : '';
   const live = `${pts}${off}${p.force > 0.05 ? `Wall contact ${Math.round(p.force * 10) * 10} %. ` : ''}${p.gauge ? p.gauge.label : ''}${p.angle != null ? `Arms ${Math.abs(Math.round(p.angle / 2) * 2)}° off the leak.` : ''}`;
   return (
     <Panel3D w={W} h={H} eyebrow={`${cs.tm === 'learn' ? 'Learn' : cs.tm === 'practice' ? 'Practice' : 'Exam'} · step ${p.i + 1} of ${p.n}`} title={p.name}>
-      <Panel3D w={W - 0.04} h={0.1} position={[0, top - 0.06, 0.001]} body={need + (p.done ? 'Finished.' : p.text)} />
+      <Panel3D w={W - 0.04} h={0.1} position={[0, top - 0.06, 0.001]} body={line} />
       {live && <Panel3D w={W - 0.04} h={0.034} position={[0, top - 0.13, 0.001]} body={live} />}
       {shown.map((t, i) => <Button3D key={t} label={TOOL_SHORT[t] ?? TOOLS[t].name} w={TW} h={0.04} position={tools[i]} active={p.held === t}
         primary={p.tool === t && p.held !== t && p.showGuide} onPress={() => (p.held === t ? a.putBackTool() : a.pickTool(t))} />)}
       <Button3D key={'sec' + grp} label={grp === 'cath' ? 'Surgical ▸' : 'Catheter ▸'} w={TW} h={0.04} position={tools[shown.length]} onPress={() => setPick({ grp: grp === 'cath' ? 'open' : 'cath', i: p.i, held: p.held })} />
       {acts.map((b, i) => <Button3D key={p.i + b.label} label={b.label} w={choice ? W - 0.04 : AW} h={0.044} position={actPos[i]} primary={!!b.primary} onPress={b.act} onHold={b.hold} />)}
-      <Panel3D w={W - 0.04} h={0.12} position={[0, -H / 2 + 0.075, 0.001]} eyebrow={msg.t} body={msg.b} />
+      <Panel3D w={W - 0.04} h={0.12} position={[0, -H / 2 + 0.075, 0.001]} eyebrow={note.t} body={note.b} />
     </Panel3D>
   );
 }

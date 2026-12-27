@@ -6,10 +6,11 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import { XR, IfInSessionMode } from '@react-three/xr';
 import * as THREE from 'three';
-import { ArrowLeft, Glasses, Mic, MicOff, Pause, Play, Square, Volume2, VolumeX, HeartPulse } from 'lucide-react';
+import { ArrowLeft, Glasses, Lock, Mic, MicOff, Move, Pause, Play, Square, Volume2, VolumeX, HeartPulse } from 'lucide-react';
 import { parseCommand, recognitionAvailable, startListening } from './audio/listen';
 import { voiceSettings } from './audio/voice';
 import { create } from 'zustand';
+import { useView } from './station/station';
 
 /** Audio controls: mute (subtitles only) and the voice volume. */
 const useAudioCtl = create<{ muted: boolean; volume: number; set: (p: { muted?: boolean; volume?: number }) => void }>((set) => ({
@@ -77,7 +78,7 @@ function ProbeHook() {
       team: (scene.getObjectByName('team')?.children.length ?? 0), eye: camera.getWorldPosition(new THREE.Vector3()).toArray().map((x) => Math.round(x * 100) / 100) });
     w.__suite.scene = scene;
     // test hook: the canvas's own state (an E2E test swaps the orbit controls the way a late mount or leaving VR does)
-    w.__suite.three = { controls: () => get().controls, setControls: (c: unknown) => set({ controls: c as never }) };
+    w.__suite.three = { camera: () => get().camera, controls: () => get().controls, setControls: (c: unknown) => set({ controls: c as never }) };
     w.__suite.chestPoint = (name: string, u = 0.5) => (name === 'spread' ? SPREAD_AT : name === 'phold' ? PERI_MARK : cutPoint(name as 'skin', u)).toArray();
     // test hook: render one frame from another viewpoint and return it as a JPEG data URL (does not move the learner)
     w.__suite.snap = (eye: number[], target: number[], fov = 30) => {
@@ -224,6 +225,20 @@ function Joystick() {
   );
 }
 
+/** One button for the view during an operation: steady (the default), or free to move with the joystick and the mouse. */
+function ViewButton() {
+  const free = useView((v) => v.free);
+  return (
+    <>
+      <button className={`pill pointer-events-auto fixed right-6 z-30 border shadow-[0_10px_30px_-18px_rgba(16,18,22,0.5)] ${free ? 'bottom-[172px] border-[#111] bg-[#111] text-white' : 'bottom-4 border-[#e6e8eb] !bg-white/95'}`} aria-pressed={free}
+        onClick={() => useView.setState({ free: !free })} title={free ? 'Go back to the heart and hold the view still' : 'Look around: joystick, drag and scroll'}>
+        {free ? <><Lock size={15} aria-hidden /> Keep view steady</> : <><Move size={15} aria-hidden /> Move view</>}
+      </button>
+      {free && <Joystick />}
+    </>
+  );
+}
+
 /** Voice requests: ask the scrub nurse for an instrument, confirm time-out items, check the monitor (where the browser
  *  offers speech recognition). */
 function VoiceButton() {
@@ -295,6 +310,7 @@ function Overlay({ onExit }: { onExit: () => void }) {
   const station = useApp((a) => a.station);
   const inProc = useApp((a) => !!a.proc && a.cs?.stage === 'proc');
   const pick = useApp((a) => a.pick);
+  const inside = useApp((a) => a.inside);
   // the heart workstation can open once the heart is exposed (and the time-out, if started, is done)
   const stationReady = lvl >= LEVELS.length - 1 && (!s.timeout || s.timeout.done) && (exam || (s.stage === 'SKILLS' && k.mode === 'heart' && skillsDone(k)));
   return (
@@ -304,12 +320,12 @@ function Overlay({ onExit }: { onExit: () => void }) {
         <div className="pointer-events-auto hidden rounded-full border border-[#e6e8eb] bg-white/95 px-4 py-2 text-[13px] sm:block">
           <b>Surgical Suite</b><span key={s.stage + String(station)} className="ui-in ml-2 inline-block text-[#6b7079]">{station ? 'Heart workstation' : STAGE_NAME[s.stage] ?? s.stage}</span>
         </div>
-        <Journey stage={s.stage} station={station} />
+        {!inProc && <Journey stage={s.stage} station={station} />}
         <div className="flex-1" />
-        {canStop && (s.paused
+        {canStop && !(station && inProc) && (s.paused
           ? <button className="pill pointer-events-auto !bg-white/95 border border-[#e6e8eb]" onClick={s.resume}><Play size={16} aria-hidden /> Resume</button>
           : <button className="pill pointer-events-auto !bg-white/95 border border-[#e6e8eb]" onClick={s.pause}><Pause size={16} aria-hidden /> Pause</button>)}
-        {canStop && <button className="pill pointer-events-auto !bg-white/95 border border-[#e6e8eb]" onClick={s.abort}><Square size={14} aria-hidden /> Stop</button>}
+        {canStop && !(station && inProc) && <button className="pill pointer-events-auto !bg-white/95 border border-[#e6e8eb]" onClick={s.abort}><Square size={14} aria-hidden /> Stop</button>}
         <VoiceButton />
         <AudioControls />
         <button className="pointer-events-auto flex h-11 items-center gap-2 rounded-full bg-[#111] px-4 text-[13px] font-semibold text-white disabled:opacity-60" onClick={vr.enter} disabled={vr.state === 'checking' || vr.state === 'unsupported'} title={vr.reason}>
@@ -321,12 +337,13 @@ function Overlay({ onExit }: { onExit: () => void }) {
         <div className="pointer-events-none fixed inset-0 z-20" aria-label="Heart workstation">
           {inProc ? <div className="pointer-events-none absolute inset-0 [&>aside]:!top-16"><ProcRail /></div> : <HeartWorkbench onBack={() => setStation(false)} />}
           <ToolTray />
+          {inProc && !inside && <ViewButton />}
           <ImagingCards />
           <StrokeBanner />
           <NewCaseSheet />
           <Debrief />
           <CoachPanel />
-          <div className="pointer-events-none absolute right-4 top-16 z-20 flex w-[320px] flex-col gap-4 max-md:hidden">{pick ? <PartCard /> : <InfoCard />}</div>
+          <div className="pointer-events-none absolute right-4 top-16 z-20 flex w-[320px] flex-col gap-4 max-md:hidden">{pick ? <PartCard /> : !inProc && <InfoCard />}</div>
         </div>
       )}
       {!station && s.stage !== 'REPORT' && (

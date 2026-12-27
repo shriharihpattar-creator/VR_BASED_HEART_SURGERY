@@ -19,7 +19,10 @@ export const world: { sim: HeartSim | null; body: BodyScene | null; beat: BeatOu
   /** 'low' on the Quest, with the Light setting, or when frames run slow in Automatic mode. */
   detail: 'high' | 'low';
   /** The heart's place on the screen in the body view (CSS pixels), for the hotspot; null when off screen. */
-  heartScreen: { x: number; y: number } | null } = {
+  heartScreen: { x: number; y: number } | null;
+  /** During an operation the desktop view is held steady: dragging, scrolling and walking do not move it. */
+  viewLocked: boolean } = {
+  viewLocked: false,
   sim: null, body: null, beat: null, simDt: 0, pixelScale: 900, frames: 0, landing: 0, landingSpin: 0, landingScroll: 0, landingS: 0, landingR: 1.05, directing: false, heartAt: null, heartScreen: null, detail: /OculusBrowser|Quest/i.test(typeof navigator !== 'undefined' ? navigator.userAgent : '') ? 'low' : 'high',
   /** 0 = body view, 1 = heart view, in between while moving. */
   transition: 0,

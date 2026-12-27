@@ -161,7 +161,7 @@ export function HeartView() {
     let fwd = 0, back = 0, lastWheel = 0, busy = false;
     const onWheel = (e: WheelEvent) => {
       const st = useApp.getState();
-      if (e.altKey || gl.xr.isPresenting || busy || !controls || st.screen !== 'sim') return;
+      if (e.altKey || world.viewLocked || gl.xr.isPresenting || busy || !controls || st.screen !== 'sim') return;
       const r = gl.domElement.getBoundingClientRect();
       ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
       // in the body: zooming in close onto the heart lifts it out (then keep zooming to go inside)

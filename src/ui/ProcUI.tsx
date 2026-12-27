@@ -2,10 +2,11 @@
 // the live X-ray and ICE images, the case-mode chooser and the debrief.
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Info, ChevronUp, ChevronDown, RotateCcw, RotateCw, X, Download, Lightbulb, Timer, GraduationCap, Hand, Play } from 'lucide-react';
+import { Info, ChevronUp, ChevronDown, RotateCcw, RotateCw, X, Download, Lightbulb, Timer, GraduationCap, Hand, Play, Check, ChevronsRight, Layers } from 'lucide-react';
 import { useApp, type TrainMode } from '../app/store';
 import { session } from '../procedures/session';
 import { OPEN_SURGERY, TOOLS, lower, TRAY, type ToolId } from '../procedures/defs';
+import { guideOf, howTo, isWarning, splitStep } from '../procedures/guide';
 import { imaging } from '../procedures/Imaging';
 import { GLASS, DEVICE } from './style';
 import { CONDITIONS, TREATMENT_FOR, TREATMENT_WHY, TREATMENTS, CASES, DIAGNOSES } from '../engine/conditions';
@@ -65,14 +66,8 @@ function phaseOf(): number | null {
   if (s.kind === 'points' && s.pts[0].endsWith('Close1')) return 3;
   return run.d.open.clamp && !(s.kind === 'choice' && s.question.startsWith('Before taking the clamp')) && !(s.kind === 'press' && s.label === 'Release the clamp') ? 2 : 4;
 }
-function PhaseStrip() {
-  const k = phaseOf(); if (k == null) return null;
-  return (
-    <ol className="mt-3 flex flex-wrap gap-x-2 gap-y-1 text-[11.5px]" aria-label="Parts of the operation">
-      {PHASES.map((n, i) => <li key={n} aria-current={i === k ? 'step' : undefined} className={i === k ? 'font-semibold text-accent' : i < k ? 'text-[#1f7a45]' : 'text-ink-2'}>{i < k ? '✓ ' : ''}{n}</li>)}
-    </ol>
-  );
-}
+/** "Part 2 of 5: Open", so the learner knows where in the operation they are. */
+function phaseText() { const k = phaseOf(); return k == null || k >= PHASES.length ? null : PHASES[k]; }
 /** Watch the step being done, or the rest of the operation (counts as a hint; not in Exam). Only at the workstation. */
 function DemoButtons() {
   const station = useApp((s) => s.station), done = useApp((s) => !!s.proc?.done), tm = useApp((s) => s.cs?.tm);
@@ -87,100 +82,138 @@ function DemoButtons() {
   );
 }
 
+/** One line of the step: a number (a tick once done), what to do, and its controls while it is the current one. */
+function Do({ n, state, title, children }: { n: number; state: 'done' | 'now' | 'later'; title: string; children?: React.ReactNode }) {
+  return (
+    <li className="flex gap-3" aria-current={state === 'now' ? 'step' : undefined}>
+      <span aria-hidden className={`mt-px grid h-6 w-6 shrink-0 place-items-center rounded-full text-[12px] font-semibold transition-colors duration-300 ${state === 'done' ? 'bg-[#1f9d45] text-white' : state === 'now' ? 'bg-[#111] text-white' : 'border border-line text-ink-2'}`}>
+        {state === 'done' ? <Check size={14} strokeWidth={3} /> : n}</span>
+      <div className="min-w-0 flex-1">
+        <p className={state === 'now' ? 'text-[16px] font-semibold leading-snug text-ink' : `text-[14px] leading-6 ${state === 'done' ? 'text-[#1f7a45]' : 'text-ink-2'}`}>{title}</p>
+        {state === 'now' && children}
+      </div>
+    </li>
+  );
+}
+
+/** What just happened: a tick when the last step went well, a warning (with what to do) when something was wrong. */
+function Feedback() {
+  const msg = useApp((s) => s.msg); const i = useApp((s) => s.proc?.i ?? 0);
+  const tm = useApp((s) => s.cs?.tm), last = session.run?.steps[i - 1], prev = last?.done, warn = isWarning(msg.t);
+  if (!warn && msg.t !== prev) return null;
+  // a wrong answer that lets the operation go on (its harm comes later) is not a success: say why it was wrong
+  if (!warn && last?.kind === 'choice') {
+    const l = [...session.run!.log].reverse().find((x) => last.options.some((o) => x.text.startsWith(`${o.label}: `)));
+    const o = l && last.options.find((x) => l.text.startsWith(`${x.label}: `));
+    if (o && !o.ok) return tm === 'exam' ? null : <div role="alert" className="ui-in mt-3 rounded-xl bg-[#fff4d6] px-3 py-2 text-[13px] leading-snug text-[#5c4300]"><b>Not the safe choice.</b> {o.why}</div>;
+  }
+  const body = warn && msg.b !== session.run?.step?.text ? msg.b : '';
+  return warn
+    ? <div key={msg.t + msg.b} role="alert" className="ui-in mt-3 rounded-xl bg-[#fff4d6] px-3 py-2 text-[13px] leading-snug text-[#5c4300]"><b>{msg.t}.</b> {body}</div>
+    : <p key={msg.t} className="ui-in mt-3 flex gap-2 text-[13px] leading-snug text-[#1f7a45]"><Check size={16} strokeWidth={2.6} aria-hidden className="mt-px shrink-0" />{msg.t}</p>;
+}
+
+/** The learning board: one step at a time, in the order the hands do it (take the instrument, then the action). */
 export function ProcRail() {
-  const p = useApp((s) => s.proc); const cs = useApp((s) => s.cs); const coach = useApp((s) => s.coach);
+  const p = useApp((s) => s.proc); const cs = useApp((s) => s.cs); const coach = useApp((s) => s.coach); const demo = useDemo((s) => s.on);
   const { holdAction, pressAction, chooseOption, hint, exitCase } = useApp.getState();
   const [now, setNow] = useState(0);
   useEffect(() => { const id = setInterval(() => setNow(performance.now()), 500); return () => clearInterval(id); }, []);
   if (!p || !cs) return null;
   const move = (dir: number, slow = false) => (on: boolean) => { session.input.dir = on ? dir : 0; session.input.slow = slow; };
   const turn = (dir: number) => (on: boolean) => { session.input.turn = on ? dir : 0; };
-  const needTool = p.tool && p.held !== p.tool;
+  const needTool = !!p.tool && p.held !== p.tool;
   const secs = Math.max(0, Math.round(((now || performance.now()) - cs.t0) / 1000));
+  const g = guideOf(p), how = howTo(p), phase = phaseText();
+  const nx = cs.tm !== 'exam' && !p.done && !p.urgent ? session.run?.steps[p.i + 1] : undefined, next = nx && splitStep(nx.text, nx.tool ?? null);
+  const near = p.offMm != null && p.tol != null && Math.abs(p.offMm) <= p.tol;
+  // which way to move: that button glows
+  const want = p.showGuide && p.moving && !near && p.offMm != null ? (p.offMm < 0 ? 1 : -1) : 0;
+  const total = session.run?.step?.kind === 'points' ? session.run.step.pts.length : 0;
   return (
-    <aside className={`ui-in-left pointer-events-auto absolute left-4 top-16 z-20 max-h-[calc(100%-10rem)] w-[300px] overflow-y-auto rounded-[20px] p-5 ${GLASS}`} aria-label="Procedure">
-      <div className="flex items-center justify-between">
-        <p className="text-[12px] font-semibold text-accent">{cs.tm === 'learn' ? 'Learn' : cs.tm === 'practice' ? 'Practice' : 'Exam'} · {p.name}</p>
+    <aside className={`ui-in-left pointer-events-auto absolute left-4 top-16 z-20 max-h-[calc(100%-6rem)] w-[300px] overflow-y-auto rounded-[20px] p-5 ${GLASS}`} aria-label="Procedure">
+      <div className="flex items-center justify-between gap-2 text-[12px] font-semibold">
+        <p className="truncate text-ink">{p.name}</p>
         {cs.timeLimit ? (() => { const left = Math.max(0, cs.timeLimit - secs); return (
-          <span className={`inline-flex items-center gap-1 text-[12px] font-semibold tabular-nums ${left < 60 ? 'text-[#c4161c]' : 'text-ink-2'}`} aria-label={`Time left ${Math.floor(left / 60)} minutes ${left % 60} seconds`} data-testid="time-left">
+          <span className={`inline-flex shrink-0 items-center gap-1 tabular-nums ${left < 60 ? 'text-[#c4161c]' : 'text-ink-2'}`} aria-label={`Time left ${Math.floor(left / 60)} minutes ${left % 60} seconds`} data-testid="time-left">
             <Timer size={13} aria-hidden />{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')} left</span>); })()
-          : cs.tm === 'exam' && <span className="inline-flex items-center gap-1 text-[12px] font-semibold tabular-nums text-ink-2"><Timer size={13} aria-hidden />{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>}
+          : cs.tm === 'exam' ? <span className="inline-flex shrink-0 items-center gap-1 tabular-nums text-ink-2"><Timer size={13} aria-hidden />{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>
+          : <span className="shrink-0 text-ink-2">{cs.tm === 'learn' ? 'Learn' : 'Practice'}</span>}
       </div>
-      <div className="mt-3 flex gap-1" aria-label={`Step ${p.i + 1} of ${p.n}`}>
-        {Array.from({ length: p.n }, (_, i) => <span key={i} className={`h-1.5 flex-1 rounded-pill transition-colors duration-500 ${i < p.i || p.done ? 'bg-[#30d158]' : i === p.i ? 'bg-accent' : 'bg-line'}`} />)}
+      <div className="mt-2.5 flex gap-1" aria-hidden>
+        {Array.from({ length: p.n }, (_, i) => <span key={i} className={`h-1.5 flex-1 rounded-pill transition-colors duration-500 ${i < p.i || p.done ? 'bg-[#30d158]' : i === p.i ? 'bg-[#111]' : 'bg-line'}`} />)}
       </div>
+      <p className="mt-1.5 text-[12px] text-ink-2">Step {p.i + 1} of {p.n}{phase && <> · <span className="font-semibold text-ink">{phase}</span></>}</p>
       {p.alarm && <AlarmCard a={p.alarm} />}
-      <PhaseStrip />
-      <p className="mt-3 text-[12px] font-semibold text-ink-2">Step {p.i + 1} of {p.n}</p>
-      <h2 key={`${p.i}-${p.done}`} className="ui-in mt-1 text-[17px] font-semibold leading-snug" aria-live="polite">{p.done ? 'Finished' : p.text}</h2>
-      {needTool && (p.showGuide
-        ? <button className="pill pill-primary mt-3 w-full" onClick={() => useApp.getState().pickTool(p.tool!)}><Hand size={16} aria-hidden /> Take the {lower(TOOLS[p.tool!].name)}</button>
-        : <p className="mt-2 rounded-xl bg-[#fff4d6] px-3 py-2 text-[13px] text-[#6b4e00]">Choose the instrument for this step from the tray below.</p>)}
-      {needTool && p.showGuide && <p className="mt-1.5 text-[12px] text-ink-2">{TOOLS[p.tool!].how}</p>}
+      <Feedback />
+      {p.done ? <h2 className="ui-in mt-3 text-[17px] font-semibold">Finished</h2> : (
+        <ol key={p.i} className="ui-in mt-4 flex flex-col gap-3.5" aria-live="polite" aria-label="What to do now">
+          {g.take && (
+            <Do n={1} state={needTool ? 'now' : 'done'} title={p.showGuide || !needTool ? `Take the ${g.take}` : 'Take the right instrument'}>
+              {p.showGuide
+                ? <><button className="pill pill-primary mt-2.5 w-full" disabled={demo} onClick={() => useApp.getState().pickTool(p.tool!)}><Hand size={16} aria-hidden /> Take it</button>
+                    {!OPEN_SURGERY.has(p.id) && <p className="mt-2 text-[12.5px] leading-snug text-ink-2">{TOOLS[p.tool!].what}</p>}</>
+                : <p className="mt-1.5 text-[13px] text-ink-2">Choose it from the tray below.</p>}
+            </Do>
+          )}
+          <Do n={g.take ? 2 : 1} state={needTool ? 'later' : 'now'} title={p.kind === 'choice' && p.question ? p.question : g.main}>
+            {p.kind === 'choice' ? (
+              <div className="mt-2.5 flex flex-col gap-2">{p.options.map((o, i) => (
+                <button key={o.id} className={`pill h-auto min-h-[40px] !justify-start whitespace-normal border bg-white py-2 text-left !text-[14px] leading-snug ${p.urgent ? 'border-[#f1d0cd] hover:bg-[#fff6f5]' : 'border-line hover:border-[#111]'}`} onClick={() => chooseOption(o.id)}>
+                  <span className="kbd mr-1 shrink-0" aria-hidden>{i + 1}</span>{o.label}
+                </button>
+              ))}</div>
+            ) : how && <p className="mt-1.5 text-[13.5px] leading-snug text-[#1f7a45]">{how}</p>}
 
-      {!p.done && p.kind === 'target' && !needTool && <p className="mt-3 text-[14px] text-ink-strong">{p.showGuide ? 'Click the green ring on the heart.' : 'Click the right zone on the heart.'}</p>}
-      {!p.done && p.kind === 'points' && !needTool && (
-        <p className="mt-3 text-[14px] text-ink-strong" aria-live="polite">
-          {p.act === 'cut' ? `Click the marks along the dotted line in order (or click along the line itself). ${p.ptsLeft} to go.`
-            : p.act === 'remove' ? `Click each cusp to cut it out. ${p.ptsLeft} to go.`
-            : `Click each mark to place a stitch. ${p.ptsLeft} to go.`}
-          {p.showGuide && p.riskyPts.length > 0 && <span className="mt-1 block text-[#8a5300]">Orange marks are the risky spots near the conduction bundle: use the green one beside each.</span>}
-        </p>
-      )}
+            {p.kind === 'points' && (
+              <div className="mt-2.5 flex items-center gap-1.5" aria-label={`${total - p.ptsLeft} of ${total} done`}>
+                {Array.from({ length: total }, (_, i) => <span key={i} aria-hidden className={`h-2.5 w-2.5 rounded-full transition-colors duration-300 ${i < total - p.ptsLeft ? 'bg-[#1f9d45]' : 'border-[1.5px] border-[#a9afb8]'}`} />)}
+                <span className="ml-1 text-[12.5px] font-semibold tabular-nums text-ink-2">{total - p.ptsLeft} of {total}</span>
+              </div>
+            )}
+            {p.kind === 'points' && p.showGuide && p.riskyPts.length > 0 && <p className="mt-2 text-[12.5px] leading-snug text-[#8a5300]">Keep off the orange marks: the heart's wiring runs there.</p>}
 
-      {!p.done && p.moving && p.kind !== 'choice' && (
-        <section className="mt-4">
-          <h3 className="mb-2 text-[12px] font-semibold text-ink-2">Catheter</h3>
-          <div className="flex flex-wrap gap-2">
-            <HoldButton label="Push the catheter" onHold={move(1)} k="↑"><ChevronUp size={16} aria-hidden /> Push</HoldButton>
-            <HoldButton label="Pull the catheter back" onHold={move(-1)} k="↓"><ChevronDown size={16} aria-hidden /> Pull</HoldButton>
-            <HoldButton label="Push slowly" onHold={move(1, true)}>Fine +</HoldButton>
-            <HoldButton label="Pull back slowly" onHold={move(-1, true)}>Fine −</HoldButton>
-          </div>
-          <p className="mt-1 text-[12px] text-ink-2">Keys: ↑ ↓ (hold Shift for fine moves), or Alt + mouse wheel.</p>
-          {p.offMm != null && <p className={`mt-2 text-[14px] font-semibold ${p.tol != null && Math.abs(p.offMm) <= p.tol ? 'text-[#1f9d45]' : 'text-ink'}`}>{offsetText(p.offMm, p.tol)}</p>}
-          <Meter value={p.force} label={p.force > 0.05 ? `Wall contact ${Math.round(p.force * 100)} %` : 'Wall contact'} tone={p.force > 0.6 ? 'warn' : 'accent'} />
-        </section>
-      )}
-
-      {!p.done && p.kind === 'rotate' && (
-        <section className="mt-4">
-          <div className="flex flex-wrap gap-2">
-            <HoldButton label={`Turn the ${p.id === 'pfa' ? 'catheter' : 'clip'} left`} onHold={turn(-1)} k="←"><RotateCcw size={16} aria-hidden /> Turn</HoldButton>
-            <HoldButton label={`Turn the ${p.id === 'pfa' ? 'catheter' : 'clip'} right`} onHold={turn(1)} k="→"><RotateCw size={16} aria-hidden /> Turn</HoldButton>
-          </div>
-          {p.angle != null && <p className={`mt-2 text-[14px] font-semibold ${Math.abs(p.angle) <= 12 ? 'text-[#1f9d45]' : ''}`}>{p.id === 'pfa' ? `Splines ${Math.abs(Math.round(p.angle))}° from the gaps` : `Arms ${Math.abs(Math.round(p.angle))}° off the leak`}</p>}
-          <button className="pill pill-primary mt-3" onClick={pressAction}>{p.label} <span className="kbd ml-2 !text-white" aria-hidden>Enter</span></button>
-        </section>
-      )}
-
-      {!p.done && p.kind === 'hold' && (
-        <section className="mt-4">
-          <HoldButton label={p.label ?? 'Hold'} onHold={holdAction} className="pill pill-primary w-full" k="Space">{p.label}</HoldButton>
-          {p.gauge && <Meter value={p.gauge.value} label={p.gauge.label} tone={p.gauge.value > 1.05 ? 'warn' : p.gauge.value >= 1 ? 'ok' : 'accent'} />}
-        </section>
-      )}
-
-      {!p.done && p.kind === 'press' && <button className="pill pill-primary mt-4 w-full" onClick={pressAction}>{p.label} <span className="kbd ml-2 !text-white" aria-hidden>Enter</span></button>}
-
-      {!p.done && p.kind === 'choice' && (
-        <section className="mt-4">
-          <p className={`mb-2 text-[14px] font-semibold ${p.urgent ? 'text-[#c4161c]' : ''}`}>{p.question}</p>
-          <div className="flex flex-col gap-2">{p.options.map((o, i) => (
-            <button key={o.id} className={`pill text-left ${p.urgent ? '!justify-start border border-[#f1d0cd] bg-white hover:bg-[#fff6f5]' : 'pill-quiet'}`} onClick={() => chooseOption(o.id)}>
-              {p.urgent && <span className="kbd mr-1" aria-hidden>{i + 1}</span>}{o.label}
-            </button>
-          ))}</div>
-        </section>
+            {p.moving && (
+              <div className="mt-2.5">
+                {p.offMm != null && p.kind !== 'rotate' && <p className={`mb-2 text-[14px] font-semibold tabular-nums ${near ? 'text-[#1f7a45]' : 'text-ink'}`} aria-live="off">{offsetText(p.offMm, p.tol)}</p>}
+                <div className="grid grid-cols-2 gap-1.5">
+                  <HoldButton label="Push the catheter" onHold={move(1)} k="↑" className={`pill pill-quiet !px-3 ${want > 0 ? 'ix-hint' : ''}`}><ChevronUp size={16} aria-hidden /> Push</HoldButton>
+                  <HoldButton label="Pull the catheter back" onHold={move(-1)} k="↓" className={`pill pill-quiet !px-3 ${want < 0 ? 'ix-hint' : ''}`}><ChevronDown size={16} aria-hidden /> Pull</HoldButton>
+                  {p.kind !== 'reach' && <><HoldButton label="Push slowly" onHold={move(1, true)} className="chip justify-center">Slowly in</HoldButton>
+                  <HoldButton label="Pull back slowly" onHold={move(-1, true)} className="chip justify-center">Slowly out</HoldButton></>}
+                </div>
+                {p.force > 0.05 && <Meter value={p.force} label={`Pressing on the wall: ${Math.round(p.force * 100)} %`} tone={p.force > 0.6 ? 'warn' : 'accent'} />}
+              </div>
+            )}
+            {p.kind === 'rotate' && (
+              <div className="mt-2.5">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <HoldButton label={`Turn the ${p.id === 'pfa' ? 'catheter' : 'clip'} left`} onHold={turn(-1)} k="←" className="pill pill-quiet !px-3"><RotateCcw size={16} aria-hidden /> Turn</HoldButton>
+                  <HoldButton label={`Turn the ${p.id === 'pfa' ? 'catheter' : 'clip'} right`} onHold={turn(1)} k="→" className="pill pill-quiet !px-3"><RotateCw size={16} aria-hidden /> Turn</HoldButton>
+                </div>
+                {p.angle != null && <p className={`mt-2 text-[14px] font-semibold ${Math.abs(p.angle) <= 12 ? 'text-[#1f7a45]' : ''}`}>{p.id === 'pfa' ? `Splines ${Math.abs(Math.round(p.angle))}° from the gaps` : `Arms ${Math.abs(Math.round(p.angle))}° off the leak`}</p>}
+              </div>
+            )}
+            {(p.kind === 'press' || p.kind === 'rotate') && <button className="pill pill-primary mt-2.5 h-auto min-h-[44px] w-full whitespace-normal py-2 leading-snug" onClick={pressAction}>{p.label} <span className="kbd ml-1 !text-white" aria-hidden>Enter</span></button>}
+            {p.kind === 'hold' && (
+              <div className="mt-2.5">
+                <HoldButton label={p.label ?? 'Hold'} onHold={holdAction} className="pill pill-primary w-full" k="Space">{p.label}</HoldButton>
+                {p.gauge && <Meter value={p.gauge.value} label={p.gauge.label} tone={p.gauge.value > 1.05 ? 'warn' : p.gauge.value >= 1 ? 'ok' : 'accent'} />}
+              </div>
+            )}
+            {g.tip && !(p.riskyPts.length && p.showGuide) && <p className="mt-2.5 text-[12.5px] leading-relaxed text-ink-2">{g.tip}</p>}
+          </Do>
+        </ol>
       )}
 
       <DemoButtons />
-      <div className="mt-4 flex gap-1.5 border-t border-line pt-4">
-        {cs.tm !== 'exam' && !p.done && <button className="chip flex-1 justify-center whitespace-nowrap !px-3 [&_svg]:shrink-0" onClick={hint}><Lightbulb size={14} aria-hidden /> {cs.tm === 'learn' ? 'Show me' : 'Hint (−8)'}</button>}
-        <button className="chip flex-1 justify-center whitespace-nowrap !px-3 [&_svg]:shrink-0" aria-pressed={coach} onClick={() => useApp.getState().setCoach(!coach)} title="Coach (H)" aria-keyshortcuts="H"><GraduationCap size={14} aria-hidden /> Coach</button>
-        <button className="chip justify-center whitespace-nowrap !px-3 [&_svg]:shrink-0 !border-[#f0c9cc] !text-[#b4232b] hover:!border-[#e59aa0] hover:!bg-[#fff6f6]" onClick={exitCase} title="Stop the procedure"><X size={14} aria-hidden /> Stop</button>
+      <div className="mt-3 flex items-center gap-1 border-t border-line pt-3 text-[12.5px]">
+        {cs.tm === 'practice' && !p.done && <button className="chip whitespace-nowrap !px-2.5" onClick={hint}><Lightbulb size={14} aria-hidden /> Hint (−8)</button>}
+        <button className="chip whitespace-nowrap !px-2.5" aria-pressed={coach} onClick={() => useApp.getState().setCoach(!coach)} title="Ask why (H)" aria-keyshortcuts="H"><GraduationCap size={14} aria-hidden /> Coach</button>
+        <button className="chip ml-auto whitespace-nowrap !px-2.5 !border-[#f0c9cc] !text-[#b4232b] hover:!border-[#e59aa0] hover:!bg-[#fff6f6]" onClick={exitCase} title="Stop the procedure"><X size={14} aria-hidden /> End</button>
       </div>
-      <p className="mt-3 text-[12px] text-ink-2">Wrong actions {p.wrong} · Complications {p.complications}</p>
+      {(p.wrong > 0 || p.complications > 0) && <p className="mt-2 text-[12px] text-ink-2">Mistakes {p.wrong} · Complications {p.complications}</p>}
+      {next && <p className="mt-2.5 flex gap-1.5 text-[12px] leading-snug text-ink-2"><ChevronsRight size={14} aria-hidden className="mt-px shrink-0" /><span>Next: {nx!.tool && nx!.tool !== p.tool ? `take the ${next.take}` : lower(next.main.replace(/\.$/, '').replace(/^(.{24,}?)(, | so | until ).*$/s, '$1'))}</span></p>}
     </aside>
   );
 }
@@ -190,67 +223,36 @@ const groupOf = (t: ToolId): 'cath' | 'open' => (TOOLS[t].kind === 'open' ? 'ope
 
 export function ToolTray() {
   const p = useApp((s) => s.proc); const cs = useApp((s) => s.cs);
-  const [grp, setGrp] = useState<'cath' | 'open'>('cath');
+  const [grp, setGrp] = useState<'cath' | 'open'>('cath'); const [all, setAll] = useState(false);
   const id = p?.id, guided = !!p && !!cs && (cs.tm === 'learn' || p.showGuide), need = p?.tool ?? null, held = p?.held ?? null;
   // a new procedure opens its own section; a held tool shows where it came from; with the guide on, the section of the needed tool opens
   useEffect(() => { if (id) setGrp(OPEN_SURGERY.has(id) || id === 'drain' || id === 'defib' ? 'open' : 'cath'); }, [id]);
   useEffect(() => { if (held) setGrp(groupOf(held)); }, [held]);
   useEffect(() => { if (guided && need) setGrp(groupOf(need)); }, [guided, need]);
   if (!p || p.done || !cs) return null;
+  // guided: only this operation's instruments, in the order they are used (the whole trolley is one click away)
+  const set = guided && !all ? [...new Set((session.run?.steps ?? []).map((x) => x.tool).filter((x): x is ToolId => !!x))] : null;
   const glow = (t: ToolId) => p.tool === t && p.held !== t && (cs.tm === 'learn' || p.showGuide);
   const tab = (g: 'cath' | 'open', label: string) => (
     <button role="tab" aria-selected={grp === g} onClick={() => setGrp(g)}
       className={`chip !h-7 !min-h-0 !px-3.5 !text-[12px] ${grp === g ? '!bg-ink !text-white' : ''} ${guided && need && groupOf(need) === g && grp !== g ? 'ix-hint' : ''}`}>{label}</button>
   );
   return (
-    <div className={`ui-in pointer-events-auto absolute bottom-3 left-[332px] right-[352px] z-20 rounded-[20px] px-2 py-2 ${GLASS}`} role="toolbar" aria-label="Instrument tray">
-      <div className="mb-1.5 flex justify-center gap-1" role="tablist" aria-label="Tray section">
+    <div className={`ui-in pointer-events-auto absolute bottom-3 z-20 rounded-[20px] px-2 py-2 ${set ? 'left-1/2 max-w-[calc(100vw-690px)] -translate-x-1/2 min-w-[300px]' : 'left-[332px] right-[352px]'} ${GLASS}`} role="toolbar" aria-label="Instrument tray">
+      {!set && <div className="mb-1.5 flex justify-center gap-1" role="tablist" aria-label="Tray section">
         {tab('cath', 'Catheter lab')}{tab('open', 'Surgical')}
+        {guided && <button className="chip !h-7 !min-h-0 !px-3 !text-[12px]" onClick={() => setAll(false)}>Only what I need</button>}
         <button className="chip !h-7 !min-h-0 !px-3 !text-[12px] inline-flex items-center gap-1" onClick={() => useApp.getState().openToolCard(p.held ?? p.tool ?? (grp === 'open' ? 'scissors' : 'sheath'))}
           aria-label="Tool cards: what each instrument is and how it works"><Info size={12} aria-hidden /> Tool cards</button>
-      </div>
+      </div>}
       <div className="flex flex-wrap justify-center gap-1.5">
-        {TRAY.filter((t) => groupOf(t) === grp).map((t) => (
+        {(set ?? TRAY.filter((t) => groupOf(t) === grp)).map((t) => (
           <button key={t} title={`${TOOLS[t].name}: ${TOOLS[t].what} ${TOOLS[t].how} (right-click for its card)`} aria-label={TOOLS[t].name} aria-pressed={p.held === t} onClick={() => (p.held === t ? useApp.getState().putBackTool() : useApp.getState().pickTool(t))}
             onContextMenu={(e) => { e.preventDefault(); useApp.getState().openToolCard(t); }}
             className={`chip ix-pop !h-8 !min-h-0 !px-3 !text-[12.5px] ${glow(t) ? 'ix-hint' : ''}`}>{TOOL_SHORT[t] ?? TOOLS[t].name}</button>
         ))}
+        {set && <button className="chip !h-8 !min-h-0 !px-2.5 !text-[12.5px] !border-transparent !bg-transparent text-ink-2" onClick={() => setAll(true)} title="The whole trolley, and a card about each instrument"><Layers size={13} aria-hidden /> All instruments</button>}
       </div>
-    </div>
-  );
-}
-
-/** What the X-ray is showing right now: the instrument, how far its tip is from the step's mark, and the step. */
-function useXrayInfo() {
-  const read = () => {
-    const run = session.run; if (!run || run.done) return null;
-    const st = run.step, tool = run.tool ? TOOLS[run.tool as ToolId]?.name ?? null : null;
-    const ti = run.ctx(st) ? run.tipInfo() : null, off = ti?.offMm ?? null;
-    const tol = st && 'tol' in st ? st.tol : st && 'needs' in st && st.needs ? st.needs.tol : 3;
-    return { tool, off, tol, i: Math.min(run.i + 1, run.steps.length), n: run.steps.length, cine: imaging.dye > 0.05 };
-  };
-  const [v, setV] = useState(read);
-  useEffect(() => { const id = setInterval(() => setV(read()), 200); return () => clearInterval(id); }, []);
-  return v;
-}
-
-function XrayInfo() {
-  const v = useXrayInfo(); if (!v) return null;
-  const near = v.off != null && Math.abs(v.off) <= v.tol;
-  const fill = v.off == null ? 0 : Math.max(0.04, 1 - Math.min(1, Math.abs(v.off) / 40));
-  return (
-    <div className="mt-1.5 space-y-1.5 px-2 pb-1.5 text-[12px] leading-tight" aria-live="polite">
-      <div className="flex items-baseline justify-between gap-2"><span className="text-white/55">Tool</span><span className="truncate font-semibold text-white">{v.tool ?? 'None picked'}</span></div>
-      <div>
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="text-white/55">Tip to mark</span>
-          <span className={`font-semibold tabular-nums ${near ? 'text-[#4dff9a]' : 'text-white'}`}>
-            {v.off == null ? '—' : near ? 'On the mark' : `${Math.abs(v.off).toFixed(1)} mm ${v.off < 0 ? 'short' : 'past'}`}
-          </span>
-        </div>
-        {v.off != null && <div className="mt-1 h-1 overflow-hidden rounded-full bg-white/15" aria-hidden><div className={`h-full rounded-full transition-[width] duration-200 ${near ? 'bg-[#34c759]' : 'bg-white'}`} style={{ width: `${fill * 100}%` }} /></div>}
-      </div>
-      <div className="flex items-baseline justify-between gap-2"><span className="text-white/55">Step</span><span className="font-semibold tabular-nums text-white">{v.i} of {v.n}{v.cine ? <span className="ml-1.5 rounded-full bg-[#ff9f0a]/20 px-1.5 py-px text-[10px] font-semibold text-[#ffb340]">Dye</span> : null}</span></div>
     </div>
   );
 }
@@ -258,7 +260,7 @@ function XrayInfo() {
 function CanvasSlot({ el, label }: { el: HTMLCanvasElement; label: string }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { const box = ref.current; if (!box) return; el.className = 'block h-full w-full rounded-[14px]'; el.setAttribute('role', 'img'); el.setAttribute('aria-label', label); box.appendChild(el); return () => { if (el.parentElement === box) box.removeChild(el); }; }, [el, label]);
-  return <div ref={ref} className="h-[208px] w-[208px] overflow-hidden rounded-[15px] bg-black" />;
+  return <div ref={ref} className="h-[168px] w-[168px] overflow-hidden rounded-[15px] bg-black" />;
 }
 
 export function ImagingCards() {
@@ -268,9 +270,9 @@ export function ImagingCards() {
   // open-heart surgery is watched directly, not on X-ray
   if (!p || p.done || xr || OPEN_SURGERY.has(p.id)) return null;
   return (
-    <div className="pointer-events-none absolute left-[332px] top-16 z-20 flex gap-3">
-      <figure className={`w-[224px] ${DEVICE}`}><CanvasSlot el={imaging.fluoro} label="Simulated X-ray image of the heart and the instruments" /><figcaption className="px-2 pt-2 text-[12px] font-semibold text-white">X-ray <span className="font-normal text-white/55">(simulated)</span></figcaption><XrayInfo /></figure>
-      {ice && <figure className={DEVICE}><CanvasSlot el={imaging.ice} label="ICE ultrasound image from the right atrium" /><figcaption className="px-2 pb-1 pt-2 text-[12px] font-semibold text-white">ICE ultrasound</figcaption></figure>}
+    <div className="pointer-events-none absolute right-4 top-16 z-20 flex flex-col gap-2">
+      <figure className={DEVICE}><CanvasSlot el={imaging.fluoro} label="Simulated X-ray image of the heart and the instruments" /><figcaption className="px-2 pb-1 pt-1.5 text-[12px] font-semibold text-white">X-ray <span className="font-normal text-white/55">(simulated)</span></figcaption></figure>
+      {ice && <figure className={DEVICE}><CanvasSlot el={imaging.ice} label="ICE ultrasound image from the right atrium" /><figcaption className="px-2 pb-1 pt-1.5 text-[12px] font-semibold text-white">ICE ultrasound</figcaption></figure>}
     </div>
   );
 }

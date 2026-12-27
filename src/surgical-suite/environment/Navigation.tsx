@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { useComfort } from '../../vr/comfort';
 import { slide, walkable, AREAS, type Rect } from './nav';
 import { SPAWN } from './theatre';
+import { world } from '../../app/world';
 
 export const EYE = 1.62;
 export const VIEW = {
@@ -82,6 +83,7 @@ export function DesktopNav({ start }: { start: 'scrub' | 'theatre' }) {
       if (g.t >= 1) { nav.glide = null; from.current = null; g.done?.(); }
       return;
     }
+    if (world.viewLocked) return;   // the view is held steady during an operation
     const k = keys.current, J = nav.joy;
     // turning: ← → keys, or the joystick pushed mostly sideways (the view swings round you)
     const turn = (k.has('arrowright') ? 1 : 0) - (k.has('arrowleft') ? 1 : 0) + (Math.abs(J.x) > 0.6 && Math.abs(J.y) < 0.35 ? Math.sign(J.x) * (Math.abs(J.x) - 0.6) / 0.4 : 0);
@@ -115,7 +117,7 @@ export function standAt(x: number, z: number, look: THREE.Vector3) {
 /** Double-click on the floor: step there (keeping the view direction). */
 export function stepTo(p: THREE.Vector3) {
   const camera = nav.camera, controls = nav.controls;
-  if (!camera || !walkable(p.x, p.z, nav.colliders, nav.doorOpen())) return false;
+  if (!camera || world.viewLocked || !walkable(p.x, p.z, nav.colliders, nav.doorOpen())) return false;
   const off = new THREE.Vector3(p.x - camera.position.x, 0, p.z - camera.position.z);
   camera.position.add(off); if (controls) { controls.target.add(off); controls.update(); }
   return true;
