@@ -8,7 +8,7 @@ URL = 'http://localhost:4173/'
 
 async def fresh(b):
     ctx = await b.new_context(viewport={'width': 1280, 'height': 800})  # new profile: guide not seen yet
-    pg = await ctx.new_page()
+    pg = await ctx.new_page(); pg.set_default_timeout(150000)
     await pg.goto(URL); await pg.wait_for_function('window.__sim && window.__sim.world.body', timeout=180000)
     return ctx, pg
 

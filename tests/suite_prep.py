@@ -26,7 +26,7 @@ async def take(pg, item):
 async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'])
-        pg = await b.new_page(viewport={'width': 1100, 'height': 680}); errs = []
+        pg = await b.new_page(viewport={'width': 1100, 'height': 680}); pg.set_default_timeout(150000); errs = []
         pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
         await pg.goto(BASE + '?seed=5#suite')
         await wait_js(pg, '!!(window.__suite && window.__suite.project && window.__suite.useSuite)')

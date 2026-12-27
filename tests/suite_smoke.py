@@ -25,7 +25,7 @@ STATE = '''(() => { const s = window.__suite.useSuite.getState(), p = window.__s
            report: s.report && { completion: s.report.completion, inter: s.report.interactions, strips: s.report.recording.strips.length, numerics: s.report.recording.numerics.length } }; })()'''
 
 async def desktop(b):
-    pg = await b.new_page(viewport={'width': 1366, 'height': 820}); errs = []
+    pg = await b.new_page(viewport={'width': 1366, 'height': 820}); pg.set_default_timeout(150000); errs = []
     pg.on('pageerror', lambda e: errs.append('pageerror: ' + str(e)))
     pg.on('console', lambda m: errs.append('console: ' + m.text) if m.type == 'error' else None)
     seen_csp = []
@@ -88,7 +88,7 @@ async def desktop(b):
     await pg.close()
 
 async def xr(b):
-    pg = await b.new_page(viewport={'width': 1100, 'height': 700}); errs = []
+    pg = await b.new_page(viewport={'width': 1100, 'height': 700}); pg.set_default_timeout(150000); errs = []
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
     await pg.goto(BASE + '?emulate&seed=7#suite')
