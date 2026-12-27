@@ -63,10 +63,11 @@ function SimBar() {
           ))}
           <MoreMenu />
         </div>
-        <div className="flex-1" />
-        <button onClick={() => { setSheet(null); useSuiteRoute.getState().openSuite(); }} className="pill pointer-events-auto !min-h-11 !bg-[#ce1126] !text-white max-sm:!px-3" aria-label="Operating theatre">
-          <Hospital size={18} aria-hidden /><span className="hidden text-[13px] font-semibold sm:inline">Operating theatre</span>
+        {/* the operating room has a button of its own, beside the main places */}
+        <button onClick={() => { setSheet(null); useSuiteRoute.getState().openSuite(); }} className="pill pointer-events-auto !min-h-11 !bg-[#ce1126] !text-white max-sm:!px-3" aria-label="Operating room">
+          <Hospital size={18} aria-hidden /><span className="hidden text-[13px] font-semibold sm:inline">Operating room</span>
         </button>
+        <div className="flex-1" />
         <button onClick={vr.enter} disabled={vr.state === 'checking'} title={vr.reason} aria-label={presenting ? 'Exit VR' : 'Enter VR'}
           className={`pointer-events-auto flex h-11 items-center justify-center rounded-full bg-[#111111] text-white shadow-[0_10px_26px_-12px_rgba(16,18,22,0.55),inset_0_1px_0_rgba(255,255,255,0.14)] transition-colors duration-300 hover:bg-[#2a2d33] disabled:opacity-60 max-md:w-11 md:gap-2 md:px-4`}>
           <Glasses size={18} aria-hidden />
@@ -113,11 +114,6 @@ function MoreMenu() {
                 <Icon size={16} aria-hidden /> {label}
               </button>
             ))}
-            <div className="my-1 h-px bg-[#eef0f2]" aria-hidden />
-            <button role="menuitem" onClick={() => { setOpen(false); setSheet(null); useSuiteRoute.getState().openSuite(); }}
-              className="flex w-full items-center gap-3 rounded-[12px] px-3 py-2 text-left text-[13.5px] text-[#3d4148] transition-colors hover:bg-[#f4f5f7] hover:text-[#111111]">
-              <Hospital size={16} aria-hidden /> Surgical Suite <span className="ml-auto rounded-full bg-[#f1f2f4] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#5d626b]">Beta</span>
-            </button>
           </motion.div>
         )}
       </AnimatePresence>

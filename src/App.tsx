@@ -25,6 +25,7 @@ import { useApp } from './app/store';
 import { bus } from './app/bus';
 import { world } from './app/world';
 import { fadeThen } from './ui/fade';
+import { LIGHT, PHONE } from './app/device';
 import { Curtain } from './ui/Curtain';
 import { Intro } from './ui/Intro';
 import { useSuiteRoute } from './surgical-suite/route';
@@ -35,7 +36,7 @@ const SuiteApp = lazy(() => import('./surgical-suite/SuiteApp'));
 /** Picture quality: fixed High or Light, or Automatic (drops resolution and particle counts when frames run slow). */
 function Perf() {
   const quality = useApp((s) => s.quality); const setDpr = useThree((s) => s.setDpr);
-  const quest = /OculusBrowser|Quest/i.test(navigator.userAgent);
+  const quest = LIGHT;
   const hi = Math.min(2, window.devicePixelRatio || 1);
   // the landing page draws the heart behind text and panels: a lighter resolution keeps its scrolling smooth
   const landing = useApp((s) => s.screen === 'start' && !s.xr);
@@ -80,6 +81,9 @@ function Main() {
   // a fresh canvas (new WebGL context) when the 3D view fails or the graphics card resets
   const [gen, setGen] = useState(0); const restart = useCallback(() => setGen((g) => g + 1), []);
   const suite = useSuiteRoute((s) => s.open);
+  // on a phone the 3D view is built when the simulator opens (behind the curtain), not under the starting page
+  const [stage, setStage] = useState(!PHONE);
+  useEffect(() => { if (screen !== 'start') setStage(true); }, [screen]);
   useShortcuts(!suite);
   useEffect(() => bus.on((c) => { if (c.type === 'flash') fadeThen(() => {}, c.color, 60); }), []);
 
@@ -98,7 +102,7 @@ function Main() {
     <MotionConfig reducedMotion="user">
     <div className="relative h-full w-full">
       <div className="absolute inset-0" role="region" aria-label="3D heart view">
-        <GLBoundary>{!hasWebGL ? <GLMissing /> : <SceneBoundary onRestart={restart}><Canvas key={gen} camera={{ position: [0.35, 1.15, 1.7], fov: 45, near: 0.005, far: 60 }} dpr={[1, 2]}
+        <GLBoundary>{!hasWebGL ? <GLMissing /> : !stage ? null : <SceneBoundary onRestart={restart}><Canvas key={gen} camera={{ position: [0.35, 1.15, 1.7], fov: 45, near: 0.005, far: 60 }} dpr={[1, 2]}
           gl={{ antialias: true, stencil: true, powerPreference: 'high-performance' }}>
           <XR store={xrStore}>
             <ContextGuard onRestart={restart} />

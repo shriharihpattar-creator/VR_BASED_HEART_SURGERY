@@ -4,6 +4,8 @@ import { AnimatePresence, animate, motion, useInView, useIsPresent, useMotionVal
 import { Activity, BookOpenCheck, Box, Glasses, HeartPulse, Layers, LineChart, Scissors, X, Zap, Hospital, ChevronRight } from 'lucide-react';
 import { useApp, type ViewKey } from '../app/store';
 import { world } from '../app/world';
+import { PHONE } from '../app/device';
+import { through } from './curtain';
 import { canonicalUrl } from './canonical';
 import { OPEN_SURGERY, PROCEDURES, TOOLS, TRAY } from '../procedures/defs';
 import { CONDITIONS, TREATMENT_FOR, type TreatmentId } from '../engine/conditions';
@@ -31,15 +33,15 @@ export const SECTION_HEART: Record<string, { side: 'center' | 'left' | 'right'; 
   procedures: { side: 'left', r: 1.75, view: { xray: true } },              // the arteries and valves the procedures work on
   instruments: { side: 'right', r: 1.75, view: { cut: true } },             // opened up, where the instruments go
   how: { side: 'left', r: 1.75, view: { elec: true } },                     // the heart working: its electrical system
-  launch: { side: 'center', r: 1.7, view: {} },
+  launch: { side: 'center', r: 1.5, view: {} },
 };
 
 /** The opening's story, told on the dark stage while the page is scrolled: where the heart stands (it starts exactly
- *  where the logo's heart was), how close, and what it shows. */
+ *  where the opening's heart was) and what it shows. Its size stays the same throughout. */
 export const ACTS: { side: 'center' | 'left' | 'right'; y: number; r: number; view: Partial<Record<ViewKey, boolean>> }[] = [
-  { side: 'left', y: -0.03, r: 0.94, view: {} },
-  { side: 'right', y: -0.03, r: 0.92, view: { xray: true } },
-  { side: 'left', y: -0.06, r: 0.68, view: {} },
+  { side: 'left', y: -0.02, r: 1.1, view: {} },
+  { side: 'right', y: -0.02, r: 1.1, view: { xray: true } },
+  { side: 'left', y: -0.02, r: 1.1, view: {} },
 ];
 
 /** Scrolls the landing page to a section, below the top bar. */
@@ -63,6 +65,8 @@ export function launch() {
     s().go('sim');
   };
   const toHeart = (then?: () => void, keep = false) => {
+    // a phone builds the 3D heart now: behind the curtain, which lifts when the heart is beating
+    if (PHONE && !(world.sim && world.frames > 20)) { through('Preparing the heart', () => { enter(keep); s().setSpace('heart'); then?.(); }, () => !!world.sim && world.frames > 6 && s().heartLoad.state === 'ready'); return; }
     enter(keep);
     if (s().space === 'heart') { then?.(); return; }
     s().setSpace('heart');
@@ -216,7 +220,7 @@ export function Landing() {
       // the preview counts only while it is the section in the middle of the screen (its edge may still show)
       const sec = useApp.getState().landingSection, inPreview = p && sec === 'simulation';
       const act = h0 ? ACTS[useApp.getState().landingAct] : null;
-      world.landingR = act ? act.r : inPreview ? 1.2 : (SECTION_HEART[sec]?.r ?? 1.95);
+      world.landingR = act ? act.r : inPreview ? 1.1 : (SECTION_HEART[sec]?.r ?? 1.95);
       pv.visible = inPreview;
       if (useApp.getState().screen !== 'start') return;
       useApp.setState({ view: inPreview ? { ...CLEAN, ...STEPS[pv.step].view } : { ...CLEAN, ...(act?.view ?? SECTION_HEART[sec]?.view ?? {}) } });
@@ -235,7 +239,7 @@ export function Landing() {
   const section = useApp((s) => s.landingSection);
   useEffect(() => {
     if (useApp.getState().screen !== 'start' || seen.current.hero) return;   // (the opening sets its own)
-    if (section === 'simulation') { pv.visible = true; world.landingR = 1.2; useApp.setState({ view: { ...CLEAN, ...STEPS[pv.step].view } }); return; }
+    if (section === 'simulation') { pv.visible = true; world.landingR = 1.1; useApp.setState({ view: { ...CLEAN, ...STEPS[pv.step].view } }); return; }
     pv.visible = false;
     const h = SECTION_HEART[section]; if (!h) return;
     world.landingR = h.r;
@@ -283,9 +287,9 @@ export function Landing() {
                 <p className="mt-6 max-w-[400px] text-[17px] leading-[1.5] text-white/70 md:text-[19px]">A beating 3D heart, a full operating theatre, and your hands on the instruments.</p>
                 <div className="mt-8 flex flex-wrap gap-3">
                   <button className="pill !min-h-12 !bg-[#ce1126] !px-7 !text-white" onClick={() => useSuiteRoute.getState().openSuite()}><Hospital size={18} aria-hidden /> Enter the operating theatre</button>
-                  <button className="pill !min-h-12 border border-white/25 !bg-white/5 !px-6 !text-white hover:!bg-white/15" onClick={() => useApp.getState().go('sim')}>Explore the heart</button>
+                  <button className="pill !min-h-12 border border-white/25 !bg-white/5 !px-6 !text-white hover:!bg-white/15" onClick={() => (PHONE ? go.simulator() : useApp.getState().go('sim'))}>Explore the heart</button>
                 </div>
-                {still && <p className="mt-4 max-w-[420px] text-[13px] text-white/60" role="status">Showing a still picture: this device draws the live heart slowly.{' '}
+                {still && !PHONE && <p className="mt-4 max-w-[420px] text-[13px] text-white/60" role="status">Showing a still picture: this device draws the live heart slowly.{' '}
                   <button className="font-semibold text-white underline underline-offset-4" onClick={() => useApp.setState({ landingStill: false })}>Show the live heart</button></p>}
               </motion.div>
               <motion.div style={{ opacity: o1, y: y1, visibility: v1 }} className={ACT_R}>
@@ -308,7 +312,7 @@ export function Landing() {
         </section>
 
         {/* the white page slides up over the stage */}
-        <div className="relative">
+        <div className={`relative ${PHONE ? 'bg-black' : ''}`}>
           {/* ---------------------------------------------------- experience */}
           <section id="experience" className="relative rounded-t-[36px] bg-white px-5 md:rounded-t-[64px] py-20 md:px-8 md:py-28">
             <div className="mx-auto max-w-[1240px]">
@@ -326,7 +330,7 @@ export function Landing() {
           </section>
 
           {/* ---------------------------------------------------- live preview, over the live heart */}
-          <Preview sref={preview} openView={go.keepView} />
+          {!PHONE && <Preview sref={preview} openView={go.keepView} />}
 
           {/* ---------------------------------------------------- procedure library */}
           <Library onPractise={go.practise} onCase={go.newCase} />
@@ -371,7 +375,8 @@ export function Landing() {
           </section>
 
           {/* ---------------------------------------------------- closing */}
-          <section id="launch" className="relative flex min-h-[100svh] flex-col justify-end overflow-hidden px-5 pb-20 pt-10 text-white md:px-8 md:pb-24">
+          <section id="launch" className={`relative flex min-h-[100svh] flex-col justify-end overflow-hidden px-5 pb-20 pt-10 text-white md:px-8 md:pb-24 ${PHONE ? 'bg-black' : ''}`}>
+            {PHONE && <div aria-hidden className="pointer-events-none absolute left-1/2 top-[8svh] aspect-square w-[78vw] -translate-x-1/2 bg-contain bg-center bg-no-repeat" style={{ backgroundImage: `url(${img('opening-heart')})` }} />}
             <div className="relative mx-auto max-w-[860px] text-center">
               <Reveal><H2><Words text="The future of cardiac learning" /> <Words text="is immersive." delay={0.25} /></H2></Reveal>
               <Reveal delay={0.08} className="mt-8 flex flex-wrap justify-center gap-3"><button className="pill !min-h-12 !bg-[#ce1126] !px-7 !text-white" onClick={() => useSuiteRoute.getState().openSuite()}><Hospital size={18} aria-hidden /> Enter the operating theatre</button><button className="pill !min-h-12 border border-white/25 !bg-white/5 !px-6 !text-white hover:!bg-white/15" onClick={go.simulator}>Explore the heart</button></Reveal>
@@ -394,7 +399,7 @@ export function Landing() {
 function EnterBar() {
   const root = useContext(Root); const [armed, setArmed] = useState(false); const reduce = useReducedMotion();
   useEffect(() => {
-    const el = root?.current; if (!el) return;
+    const el = root?.current; if (!el || PHONE) return;   // (on a phone the page simply ends: a swipe must not open the simulator)
     let t = 0;
     const check = () => {
       const atEnd = el.scrollTop + el.clientHeight >= el.scrollHeight - 4 && el.scrollTop > el.clientHeight;
@@ -405,6 +410,7 @@ function EnterBar() {
     el.addEventListener('scroll', check, { passive: true }); check();
     return () => { el.removeEventListener('scroll', check); window.clearTimeout(t); };
   }, [root, reduce]);
+  if (PHONE) return null;
   return (
     <div className="mx-auto mt-10 flex max-w-[360px] flex-col items-center gap-3" data-testid="enter-bar" role="status" aria-live="polite">
       <p className="text-[14px] font-semibold text-white/85">{armed ? 'Stepping inside…' : 'Keep scrolling to enter the simulation'}</p>
@@ -588,7 +594,7 @@ const lc = (x: string) => x.charAt(0).toLowerCase() + x.slice(1);
  * page) when frames come too slowly, with a button to show the live heart anyway.
  */
 function HeroStill() {
-  const [state, setState] = useState<'wait' | 'live' | 'still'>(() => (world.sim && world.frames > 30 ? 'live' : 'wait'));
+  const [state, setState] = useState<'wait' | 'live' | 'still'>(() => (PHONE ? 'still' : world.sim && world.frames > 30 ? 'live' : 'wait'));
   useEffect(() => {
     if (state !== 'wait') return;
     const t0 = performance.now(); let f0 = -1;
@@ -619,9 +625,10 @@ function HeroStill() {
     <AnimatePresence>
       {show && (
         <motion.div key="still" aria-hidden={state === 'wait'} className="pointer-events-none absolute inset-0 z-0 grid place-items-center bg-black" initial={{ opacity: 1 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.9, ease: [0.4, 0, 0.2, 1] }}>
-          <div className="intro-still" role={state === 'still' ? 'img' : undefined} aria-label={state === 'still' ? 'A still picture of the heart' : undefined} style={{ backgroundImage: `url(${img('opening-heart')})`, transform: act === 1 ? 'translateX(46vw)' : 'none', transition: 'transform 1s cubic-bezier(.4,0,.2,1)' }} />
+          <div className="intro-still" role={state === 'still' ? 'img' : undefined} aria-label={state === 'still' ? 'A still picture of the heart' : undefined} style={{ backgroundImage: `url(${img('opening-heart')})`, opacity: act === 1 ? 0 : 1 }} />
+          <div className="intro-still intro-still-2" aria-hidden style={{ backgroundImage: `url(${img('opening-glass')})`, opacity: act === 1 ? 1 : 0 }} />
           {/* inside the heart's frame: a quiet progress note after 400 ms, and a retry if the download failed */}
-          {load.state !== 'ready' && (slow || load.state === 'error') && (
+          {!PHONE && load.state !== 'ready' && (slow || load.state === 'error') && (
             <div className="absolute bottom-24 left-[26%] flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/20 bg-black/60 px-3 py-1.5 text-[12px] font-medium text-white/80"
               role="status" aria-live="polite" data-testid="heart-loading">
               {load.state === 'error'

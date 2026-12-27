@@ -86,7 +86,7 @@ async function start(d: OpeningStart) {
     const t = d.still ? 4 : (now - t0) / 1000, back = outAt ? (now - outAt) / 1000 : 0, m = ease(back / 1.2), big = d.still ? 0 : Math.exp(-(((t - GO) / 0.13) ** 2));
     const beat = d.still ? 0 : Math.min(1.7, pulse(t - GO + 0.13) * 0.75 + big * 0.9), yaw = -1.5 * (1 - ease(t / 2.4)) - 0.05 + 0.16 * Math.sin((t - 2.4) * 0.6) * ease((t - 1.8) / 1.5);
     // to the live heart's place (app/LandingCamera.tsx: ACTS)
-    const cx = d.w * (0.5 + (narrow ? 0 : -0.235) * m), cy = d.h * (0.4 + (narrow ? -0.1 : 0.115) * m), size = S0 * (1 + (narrow ? -0.08 : 0.04) * m) * (0.9 + 0.1 * ease(t / 2));
+    const cx = d.w * (0.5 + (narrow ? 0 : -0.235) * m), cy = d.h * (0.4 + (narrow ? -0.1 : 0.115) * m), size = S0 * (1 + (narrow ? -0.08 : -0.14) * m) * (0.9 + 0.1 * ease(t / 2));
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     for (const [p, u] of [[heart, uh], [cells, uc]] as const) { gl.useProgram(p); u('view', d.w, d.h); u('center', cx, cy); u('t', t); u('size', size); u('yaw', yaw); u('beat', beat); }
     gl.useProgram(heart); uh('power', ease(t / 1.5)); uh('flash', Math.max(big * 0.55, 0.5 * Math.exp(-(((back - 0.85) / 0.2) ** 2)) * (outAt ? 1 : 0)));

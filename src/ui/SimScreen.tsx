@@ -79,7 +79,7 @@ function Section({ title, children, grid = true, aside }: { title: string; child
   );
 }
 
-const PANEL = `pointer-events-auto absolute left-4 top-16 z-20 flex max-h-[calc(100%-10rem)] w-[300px] flex-col overflow-hidden rounded-[20px] ${GLASS}`;
+const PANEL = `pointer-events-auto absolute left-4 top-16 z-20 flex max-h-[calc(100%-10rem)] w-[300px] flex-col overflow-hidden rounded-[20px] max-md:!bottom-2 max-md:!left-2 max-md:!top-auto max-md:!w-[calc(100%-16px)] max-md:!max-h-[46svh] ${GLASS}`;
 
 /** The panel's header: where you are, and the way back. */
 function PanelHead({ title, sub, back }: { title: string; sub: string; back?: { label: string; onClick: () => void } }) {
@@ -163,7 +163,7 @@ export function HeartWorkbench({ onBack }: { onBack: () => void }) {
             {s.cs.stage === 'diag' && DIAGNOSES.map(([id, l]) => <Row key={id} icon={Stethoscope} label={l} onClick={() => s.diagnose(id)} />)}
             {s.cs.stage === 'treat' && TREATMENTS.map(([id, l]) => <Row key={id} icon={Syringe} label={l} onClick={() => s.treat(id)} />)}
             {s.cs.stage !== 'done' && s.cs.tm !== 'exam' && <Row icon={Lightbulb} label={s.cs.tm === 'learn' ? 'Hint' : 'Hint (−8)'} onClick={s.hint} />}
-            {s.cs.stage === 'done' && <Row icon={FileText} label="Debrief" onClick={() => s.setSheet('debrief')} />}
+            {s.cs.stage === 'done' && <Row icon={FileText} label="Operation report" onClick={() => s.setSheet('debrief')} />}
             <Row icon={LogOut} label="Stop the operation" onClick={s.exitCase} />
           </Section>
         )}
@@ -362,11 +362,13 @@ export function SimScreen() {
   const space = useApp((s) => s.space); const pick = useApp((s) => s.pick);
   const inProc = useApp((s) => !!s.proc && s.cs?.stage === 'proc');
   const stage = useStaged([40, 110, 180, 250]);
+  const [panel, setPanel] = useState(false);   // on a phone the panel opens from a button, so the heart is seen first
   return (
     <motion.div className="pointer-events-none absolute inset-0 z-10" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0, transition: { duration: 0.3, ease: [0.4, 0, 1, 1] } }} transition={{ duration: 0.45, delay: 0.15, ease: [0, 0, 0.5, 1] }}>
       {/* the panels arrive one after another as the heart settles: left, top, right, then the controls */}
       {stage >= 4 && space === 'body' && !inProc && <><HeartHotspot /><Slide from="up" delay={0.25}><LayerPills /></Slide></>}
-      {stage >= 1 && <Slide from="left" delay={0.38}>{inProc ? <ProcRail /> : space === 'body' ? <BodyRail /> : <Rail />}</Slide>}
+      {stage >= 1 && <Slide from="left" delay={0.38}><div className={`contents ${inProc || panel ? '' : 'max-md:[&>aside]:hidden'} max-md:[&>aside]:!bottom-[84px]`}>{inProc ? <ProcRail /> : space === 'body' ? <BodyRail /> : <Rail />}</div></Slide>}
+      {!inProc && <button onClick={() => setPanel((v) => !v)} aria-expanded={panel} className="pill pointer-events-auto absolute right-4 top-16 z-30 !min-h-11 border border-[#e6e8eb] !bg-white !px-5 md:hidden">{panel ? 'Close' : 'Explore'}</button>}
       <ToolTray />
       <ImagingCards />
       <StrokeBanner />

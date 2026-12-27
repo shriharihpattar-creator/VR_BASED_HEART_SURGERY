@@ -1,3 +1,4 @@
+import { PHONE } from './app/device';
 import './app/boot';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -21,7 +22,7 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
   let done = false;
   const go = () => { if (done) return; done = true; const ric = (window as unknown as { requestIdleCallback?: (f: () => void) => void }).requestIdleCallback; if (ric) ric(register); else setTimeout(register, 500); };
   const stop = useApp.subscribe((s) => { if (s.heartLoad.state !== 'loading') { stop(); setTimeout(go, 1500); } });
-  setTimeout(go, 8000);
+  setTimeout(go, PHONE ? 45000 : 8000);   // (keeping everything for offline use is about 20 MB: not while a phone is opening the page)
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);

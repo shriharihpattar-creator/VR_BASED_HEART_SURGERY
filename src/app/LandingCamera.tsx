@@ -22,7 +22,7 @@ export function LandingCamera() {
   const controls = useThree((s) => s.controls) as unknown as OrbitControlsImpl | null;
   const setFrameloop = useThree((s) => s.setFrameloop);
   const { camera, gl, size } = useThree();
-  const v = useMemo(() => ({ cam: new THREE.Vector3(), tgt: new THREE.Vector3(), orbit: new THREE.Vector3(), r: 1.05, spin: 0 }), []);
+  const v = useMemo(() => ({ cam: new THREE.Vector3(), tgt: new THREE.Vector3(), orbit: new THREE.Vector3(), r: 1.05, spin: 0, seen: 0 }), []);
   const reduce = useMemo(() => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches, []);
 
   useEffect(() => { setFrameloop(covered ? 'never' : 'always'); }, [covered, setFrameloop]);
@@ -34,6 +34,8 @@ export function LandingCamera() {
     const dt = Math.min(dtRaw, 0.1);
     const e = landingLift(world.landingS);
     const narrow = size.width < 900;
+    // coming back into view after the page covered it: already in its place, no zoom
+    const now = performance.now(), back = now - v.seen > 500; v.seen = now; if (back) v.r = world.landingR * (narrow ? 1.35 : 1);
     v.r += ((world.landingR * (narrow ? 1.35 : 1)) - v.r) * (1 - Math.exp(-dt * 3));
     const t = reduce ? 0 : clock.elapsedTime;
     // the heart turns all the way round, slowly (one turn in ~22 s), and scrolling turns it a further half turn
@@ -42,7 +44,7 @@ export function LandingCamera() {
     v.orbit.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch)).multiplyScalar(v.r).add(sim.HOME.p);
     v.cam.lerpVectors(BODY_CAM, v.orbit, e);
     v.tgt.copy(BODY_TGT).lerp(sim.HOME.p, e);
-    const k = 1 - Math.exp(-dt * 4);
+    const k = back ? 1 : 1 - Math.exp(-dt * 4);
     camera.position.lerp(v.cam, k); controls.target.lerp(v.tgt, k); controls.update();
   });
   return null;
@@ -51,7 +53,7 @@ export function LandingCamera() {
 /** Where the picture sits on screen: right of the words on the landing page, beside the panels in the simulator. Moves smoothly between the two. */
 export function CameraFraming() {
   const { camera, size } = useThree();
-  const cur = useMemo(() => ({ x: 0, y: 0, on: false }), []);
+  const cur = useMemo(() => ({ x: 0, y: 0, on: false, seen: 0 }), []);
   useFrame((_, dtRaw) => {
     const cam = camera as THREE.PerspectiveCamera;
     const w = size.width, h = size.height; const st = useApp.getState();
@@ -66,7 +68,7 @@ export function CameraFraming() {
       ty = st.landingDark && sec !== 'launch' ? ACTS[st.landingAct].y * h : sec === 'launch' ? 0.17 * h : 0.02 * h;
     }
     else { tx = 40; ty = st.proc && st.cs?.stage === 'proc' ? 0.06 * h : 0; }
-    if (!cur.on) { cur.x = tx; cur.y = ty; }
+    const now = performance.now(); if (!cur.on || (st.screen === 'start' && now - cur.seen > 500)) { cur.x = tx; cur.y = ty; cur.on = false; } cur.seen = now;
     const k = 1 - Math.exp(-Math.min(dtRaw, 0.1) * 5);
     const nx = cur.x + (tx - cur.x) * k, ny = cur.y + (ty - cur.y) * k;
     const view = cam.view;

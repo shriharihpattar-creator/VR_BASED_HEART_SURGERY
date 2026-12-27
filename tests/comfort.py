@@ -62,7 +62,7 @@ async def main():
         await pg.evaluate("""(() => { const S = window.__sim.useApp; S.getState().go('sim');
           S.setState({ mode: 'case', cs: { tm: 'practice', k: 'mi', stage: 'done', events: [], hints: 0, wrongD: 0, wrongT: 0, tDiag: 0, t0: 0, firstDiag: null, fmsPre: 6, score: 90, total: 100, solved: true, direct: true, treatment: 'stent' }, sheet: 'debrief' }); })()""")
         await pg.wait_for_timeout(1000)
-        db = pg.get_by_role('dialog', name='Debrief')
+        db = pg.get_by_role('dialog', name='Operation report')
         await db.get_by_role('slider', name='Motion sickness 0 to 20').fill('13')
         await db.get_by_role('button', name='Save rating').click(); await pg.wait_for_timeout(500)
         st = await db.get_by_role('status').text_content()

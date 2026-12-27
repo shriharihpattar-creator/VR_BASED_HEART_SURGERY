@@ -6,6 +6,7 @@
 //            the pointer; Q/E and R/F turn it; N turns it to show the next structure;
 //   XR       grip (or hand grab) to pick it up, both hands to scale it (0.5–3×); release returns it to the tray
 //            (logged as dropped if released below table height); trigger ray on it names the structure.
+import { LIGHT } from '../../app/device';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -25,7 +26,6 @@ const UNIT_M = 0.125;                   // heart_data unit_mm 0.008 → 1 unit =
 export const HEART_K = 1;
 const REST = HEART_WORLD.clone();
 const LIFT = new THREE.Vector3(0, 0.22, 0.14);       // lifted out of the chest towards the learner for examination
-const QUEST = typeof navigator !== 'undefined' && /OculusBrowser|Quest/i.test(navigator.userAgent);
 
 /** Region colours (aAttr.x): 0–1 ventricles, 2–3 atria, 4–8 great vessels. */
 const REGION_COLORS = ['#8a2a22', '#8a2a22', '#9b3a2f', '#9b3a2f', '#a8463c', '#7d3a4a', '#a8463c', '#7d3a4a', '#a8463c'];
@@ -75,7 +75,7 @@ export function ExamHeart({ active, op = false }: { active: boolean; op?: boolea
       g.setAttribute('aAttr', new THREE.BufferAttribute(new Uint8Array(buf, pa[0], info.nv * 4), 4, false));
       g.setAttribute('aAO', new THREE.BufferAttribute(pao ? new Uint8Array(buf, pao[0], info.nv) : new Uint8Array(info.nv).fill(255), 1, true));
       let index: THREE.BufferAttribute = new THREE.BufferAttribute(info.idx32 ? new Uint32Array(buf, pf[0], info.nf * 3) : new Uint16Array(buf, pf[0], info.nf * 3), 1);
-      if (QUEST && info.loNf) {
+      if (LIGHT && info.loNf) {
         try {
           const r = await fetch(`${import.meta.env.BASE_URL}models/heart_mesh.lo.bin`); let lo = await r.arrayBuffer();
           const h = new Uint8Array(lo, 0, 2); if (h[0] === 0x1f && h[1] === 0x8b) lo = await new Response(new Blob([lo]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();

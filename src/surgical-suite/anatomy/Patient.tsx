@@ -3,12 +3,12 @@
 // patient's left) map to the world by PATIENT_MATRIX. When the chest is open, a window over the sternum lets you see
 // into the chest (the inside of the body wall is shaded as tissue), and the heart sits at its anatomical place.
 // Educational model, not clinically validated.
+import { LIGHT } from '../../app/device';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { loadBodyIndex, loadLayer, loadLayerLo, type BodyIndex } from '../../body/bodyData';
 
-const QUEST = typeof navigator !== 'undefined' && /OculusBrowser|Quest/i.test(navigator.userAgent);
 
 /** Body → world: head towards -x, anterior up (+y), back on the table pad (y 0.95), centred on the table (z -0.9). */
 export const PATIENT_MATRIX = new THREE.Matrix4()
@@ -65,7 +65,7 @@ export function Patient({ chestOpen }: { chestOpen: boolean }) {
     loadBodyIndex(base).then(async (idx: BodyIndex) => {
       const info = idx.layers.skin;
       const hi = await loadLayer(base, 'skin', info);
-      const g = QUEST ? (await loadLayerLo(base, 'skin', info, hi)) ?? hi : hi;
+      const g = LIGHT ? (await loadLayerLo(base, 'skin', info, hi)) ?? hi : hi;
       if (!g.getAttribute('normal')) g.computeVertexNormals();
       if (alive) setGeo(g);
     }).catch(() => { /* the theatre still works without the patient */ });

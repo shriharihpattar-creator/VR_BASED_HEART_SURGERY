@@ -2,6 +2,7 @@
 // skin → chest muscles → rib cage (ribs, sternum, costal cartilages, clavicles) → lungs and the pericardium → heart.
 // Each level opens a window in the layers above it (an atlas-style cut-away over the sternum), so the learner sees
 // where the heart lies in the body. Clicking (or pointing at) a structure names it. Educational model.
+import { LIGHT } from '../../app/device';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -13,7 +14,6 @@ import { PATIENT_MATRIX, HEART_BODY } from './Patient';
 import { useSuite } from '../app/store';
 import { useApp } from '../../app/store';
 
-const QUEST = typeof navigator !== 'undefined' && /OculusBrowser|Quest/i.test(navigator.userAgent);
 (THREE.BufferGeometry.prototype as unknown as { computeBoundsTree: unknown }).computeBoundsTree = computeBoundsTree;
 
 /** Desktop view while the chest is opened with the instruments: from above, the chest and the instrument tray both in view. */
@@ -137,7 +137,7 @@ export function AnatomyLayers({ level, interactive }: { level: number; interacti
     const base = import.meta.env.BASE_URL;
     (async () => {
       const idx: BodyIndex = await loadBodyIndex(base);
-      const load = async (name: string) => { const info = idx.layers[name]; const hi = await loadLayer(base, name, info); return { g: QUEST ? (await loadLayerLo(base, name, info, hi)) ?? hi : hi, parts: info.partsInfo }; };
+      const load = async (name: string) => { const info = idx.layers[name]; const hi = await loadLayer(base, name, info); return { g: LIGHT ? (await loadLayerLo(base, name, info, hi)) ?? hi : hi, parts: info.partsInfo }; };
       const out: LayerMesh[] = [];
       const mus = await load('muscles');
       const m = subset(mus.g, mus.parts, /pectoral|intercostal|serratus anterior|transversus thoracis|subclavius/i);

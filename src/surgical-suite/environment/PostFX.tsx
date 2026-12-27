@@ -2,6 +2,7 @@
 // brighter than white (lamps, the ceiling field, the monitors' traces) spreads a soft glow, then tone mapping and a light
 // grade: a little contrast, cool shadows, warm highlights, a soft vignette. Off in a headset (a WebXR session draws
 // straight to the headset), on the Quest, in the Light picture quality and by itself when frames come slowly.
+import { LIGHT } from '../../app/device';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -13,7 +14,6 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { useApp } from '../../app/store';
 import { useCurtain } from '../../ui/curtain';
 
-const QUEST = typeof navigator !== 'undefined' && /OculusBrowser|Quest/i.test(navigator.userAgent);
 /** `?fx=on` keeps the effects whatever the speed (screenshots); `?fx=off` leaves them out. */
 const WISH = typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('fx');
 const SLOW_MS = 40;
@@ -69,6 +69,6 @@ let gaveUp = false;   // stays off for this visit once the computer proved too s
 export function PostFX() {
   const xr = useApp((s) => s.xr), light = useApp((s) => s.quality === 'quest'), inside = useApp((s) => !!s.inside);
   const [slow, setSlow] = useState(gaveUp);
-  if (xr || QUEST || WISH === 'off' || (WISH !== 'on' && (light || slow)) || inside) return null;
+  if (xr || LIGHT || WISH === 'off' || (WISH !== 'on' && (light || slow)) || inside) return null;
   return <Effects onSlow={() => { gaveUp = true; setSlow(true); }} />;
 }

@@ -1,3 +1,4 @@
+import { LIGHT, PHONE } from '../app/device';
 import { useEffect, useRef, useState } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -50,13 +51,15 @@ export function BodyView() {
     (async () => {
       // the heart is the first thing on screen: start the body (about 5 MB) once it is in, or after 6 s at most
       for (let t = 0; t < 60 && !world.sim && alive; t++) await new Promise((r) => setTimeout(r, 100));
+      // on a phone only once the body is asked for (it opens on the heart)
+      if (PHONE && !(useApp.getState().screen === 'sim' && useApp.getState().space === 'body')) await new Promise<void>((r) => { const un = useApp.subscribe((s) => { if (s.screen === 'sim' && s.space === 'body') { un(); r(); } }); });
       if (!alive) return;
       performance.mark('cv:body-fetch-start');
       const idx = await loadBodyIndex(base);
       const b = new BodyScene(idx, base);
       const L = useApp.getState().layers;
       await Promise.all((['skeleton', 'organs', 'skin', 'brain'] as const).filter((k) => L[k]).map((k) => b.ensureLayer(k)));
-      const quest = /OculusBrowser|Quest/i.test(navigator.userAgent);
+      const quest = LIGHT;
       // the heart model draws its own coronary vessels and great-vessel roots: skip the body's copies there
       const skip = new Set<string>(); const lo = idx.heart.lo, hi = idx.heart.hi, m = 0.004;
       for (const v of idx.vessels.info) if (v.c.every((x, i) => x > lo[i] - m && x < hi[i] + m)) skip.add(v.n);

@@ -110,7 +110,7 @@ async def run_proc(pg, proc, outdir, log):
     await pg.wait_for_timeout(1200)
     s = await pg.evaluate(STATE)
     await pg.screenshot(path=f'{outdir}/{proc}_debrief.png')
-    deb = await pg.get_by_role('dialog', name='Debrief').count()
+    deb = await pg.get_by_role('dialog', name='Operation report').count()
     sx = await pg.evaluate('(() => { const r = window.__sim.session.run; return r && r.sx ? { recognised: r.sx.recognised != null, rescued: r.sx.rescued != null } : null; })()')
     res = dict(proc=('drill:' if drill else '') + proc, done=s['done'], wrong=s['wrong'], complications=s['comp'], debrief=deb > 0, seconds=round(time.time() - t0), **({'surprise': sx} if drill else {}))
     # the objective assessment: shown with its label, saved with the attempt
@@ -125,7 +125,7 @@ async def run_proc(pg, proc, outdir, log):
         refShown: !!document.querySelector('[data-testid=reference-label]') }; })()''')
     log(json.dumps(res))
     if deb:  # the debrief's own close button must work (it sits over the 3D view)
-        await pg.get_by_role('dialog', name='Debrief').get_by_role('button', name='Close').click(); await pg.wait_for_timeout(800)
+        await pg.get_by_role('dialog', name='Operation report').get_by_role('button', name='Close').click(); await pg.wait_for_timeout(800)
         res['debrief'] = await pg.evaluate('window.__sim.useApp.getState().sheet') is None
         log(json.dumps(res))
         await pg.get_by_role('button', name='Exit training', exact=True).first.click(); await pg.wait_for_timeout(800)

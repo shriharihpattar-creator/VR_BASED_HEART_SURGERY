@@ -4,6 +4,7 @@
 // cells that return to the heart, while it glides to the live heart's place and gives way to it. Shown when the site is
 // opened at its starting page (not for links straight to an operation); a click, a key or Skip ends it.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { PHONE } from '../app/device';
 import { useApp } from '../app/store';
 import { world } from '../app/world';
 import type { OpeningStart } from './intro.worker';
@@ -14,7 +15,7 @@ const LENGTH = 5200, LATEST = 11000, OUT = 1500;
 const pageReady = () => { const s = useApp.getState(); return s.heartLoad.state === 'error' || s.landingStill || (s.heartLoad.state === 'ready' && !!world.sim && world.frames > 12); };
 const wanted = () => location.hash.length < 2 && !new URLSearchParams(location.search).has('nointro');
 
-const CELLS = 7000;
+const CELLS = PHONE ? 3000 : 7000;
 /** Points spread over the letters of the name, where they stand on the page (CSS pixels): where the blood cells settle. */
 async function letterPoints(name: HTMLElement): Promise<Float32Array> {
   const cs = getComputedStyle(name), font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
@@ -42,7 +43,7 @@ export function Intro() {
     try {
       w = worker.current = new Worker(new URL('./intro.worker.ts', import.meta.url), { type: 'module' }); const W = w;
       w.onmessage = (e) => { if (e.data === 'ready') setReady('live'); else picture(); }; w.onerror = picture;
-      el.appendChild(c); const canvas = c.transferControlToOffscreen(), dpr = Math.min(devicePixelRatio || 1, 2, Math.sqrt(2.6e6 / (innerWidth * innerHeight)));
+      el.appendChild(c); const canvas = c.transferControlToOffscreen(), dpr = Math.min(devicePixelRatio || 1, PHONE ? 1.5 : 2, Math.sqrt(2.6e6 / (innerWidth * innerHeight)));
       void letterPoints(name.current!).then((letters) => {
         const m: OpeningStart = { canvas, w: innerWidth, h: innerHeight, dpr, letters, url: new URL(`${import.meta.env.BASE_URL}models/opening_heart.bin`, location.href).href, still: matchMedia('(prefers-reduced-motion: reduce)').matches };
         W.postMessage(m, [canvas, letters.buffer as ArrayBuffer]);

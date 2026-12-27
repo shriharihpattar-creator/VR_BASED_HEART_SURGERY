@@ -1,3 +1,4 @@
+import { PHONE } from './device';
 import { create } from 'zustand';
 import { CASES, CONDITIONS, TREATMENT_FOR, TREATMENT_WHY, TREATMENTS, DIAGNOSES, scoreCase, type ConditionId, type DiagnosisId, type TreatmentId } from '../engine/conditions';
 import { engine } from '../engine/engine';
@@ -348,7 +349,7 @@ export const useApp = create<AppState>((set, get) => ({
   space: 'body', layers: { ...DEFAULT_LAYERS }, seeThrough: false, pick: null,
 
   go: (screen) => set({ screen, ...(screen === 'start' ? {} : { toast: null, landingCovered: false }) }),
-  toast: null, landingCovered: false, landingDark: true, landingAct: 0, landingStill: false, landingSection: 'top',
+  toast: null, landingCovered: false, landingDark: true, landingAct: 0, landingStill: PHONE, landingSection: 'top',
   coach: false, setCoach: (on) => set({ coach: on }),
   heartLoad: { state: 'loading', progress: null, attempt: 0 },
   retryHeart: () => set({ heartLoad: { state: 'loading', progress: null, attempt: get().heartLoad.attempt + 1 } }),

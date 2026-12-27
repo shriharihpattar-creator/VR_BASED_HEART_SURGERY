@@ -1,6 +1,7 @@
 // CARDIOVERSE Surgical Suite (Phase 1 vertical slice): the theatre shell, the patient monitor driven by the physiology
 // worker, the examination heart, the team's voice with subtitles, and a report built from what was recorded.
 // Lazy-loaded; while it is open the main simulator canvas is unmounted (one WebGL context on the Quest).
+import { LIGHT } from '../app/device';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
@@ -52,7 +53,6 @@ import { physio, useSuite } from './app/store';
 import { SCENARIOS } from './scenarios';
 import { LABEL, type Stage } from './types';
 
-const QUEST = typeof navigator !== 'undefined' && /OculusBrowser|Quest/i.test(navigator.userAgent);
 const params = () => (typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams());
 /** Environment from the realism matrix; ?variant=hybrid|cardiac overrides it (for previews and the benchmark). */
 function variantFor(kind: ReturnType<typeof rowFor>['kind']): Variant {
@@ -230,7 +230,7 @@ function ViewButton() {
   const free = useView((v) => v.free);
   return (
     <>
-      <button className={`pill pointer-events-auto fixed right-6 z-30 border shadow-[0_10px_30px_-18px_rgba(16,18,22,0.5)] ${free ? 'bottom-[172px] border-[#111] bg-[#111] text-white' : 'bottom-4 border-[#e6e8eb] !bg-white/95'}`} aria-pressed={free}
+      <button className={`pill pointer-events-auto fixed right-6 z-30 border shadow-[0_10px_30px_-18px_rgba(16,18,22,0.5)] ${free ? 'bottom-[172px] border-[#111] bg-[#111] text-white max-md:!bottom-auto max-md:!right-4 max-md:!top-16' : 'bottom-4 border-[#e6e8eb] !bg-white/95 max-md:!bottom-auto max-md:!right-4 max-md:!top-16'}`} aria-pressed={free}
         onClick={() => useView.setState({ free: !free })} title={free ? 'Go back to the heart and hold the view still' : 'Look around: joystick, drag and scroll'}>
         {free ? <><Lock size={15} aria-hidden /> Keep view steady</> : <><Move size={15} aria-hidden /> Move view</>}
       </button>
@@ -335,7 +335,7 @@ function Overlay({ onExit }: { onExit: () => void }) {
 
       {station && s.stage !== 'REPORT' && (
         <div className="pointer-events-none fixed inset-0 z-20" aria-label="Heart workstation">
-          {inProc ? <div className="pointer-events-none absolute inset-0 [&>aside]:!top-16"><ProcRail /></div> : <HeartWorkbench onBack={() => setStation(false)} />}
+          {inProc ? <div className="pointer-events-none absolute inset-0 md:[&>aside]:!top-16"><ProcRail /></div> : <HeartWorkbench onBack={() => setStation(false)} />}
           <ToolTray />
           {inProc && !inside && <ViewButton />}
           <ImagingCards />
@@ -518,7 +518,7 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
     <div className="fixed inset-0 bg-[#dfe4e8]">
       <div className="absolute inset-0" role="region" aria-label="3D operating theatre">
         <SceneBoundary onRestart={restart}>
-          <Canvas key={gen} shadows={QUEST ? false : 'percentage'} camera={{ position: [-2.7, 1.62, 5.4], fov: 60, near: 0.01, far: 40 }} dpr={QUEST ? 1 : [1, 2]}
+          <Canvas key={gen} shadows={LIGHT ? false : 'percentage'} camera={{ position: [-2.7, 1.62, 5.4], fov: 60, near: 0.01, far: 40 }} dpr={LIGHT ? 1 : [1, 2]}
             gl={{ antialias: true, powerPreference: 'high-performance' }}
             onCreated={({ gl }) => { gl.toneMapping = toneMapping(); gl.toneMappingExposure = 1.0; }}>
             <XR store={xrStore}>

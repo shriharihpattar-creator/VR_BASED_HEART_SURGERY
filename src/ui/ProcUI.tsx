@@ -5,11 +5,12 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Info, ChevronUp, ChevronDown, RotateCcw, RotateCw, X, Download, Lightbulb, Timer, GraduationCap, Hand, Play, Check, ChevronsRight, Layers } from 'lucide-react';
 import { useApp, type TrainMode } from '../app/store';
 import { session } from '../procedures/session';
-import { OPEN_SURGERY, TOOLS, lower, TRAY, type ToolId } from '../procedures/defs';
+import { OPEN_SURGERY, PROCEDURES, TOOLS, lower, TRAY, type ToolId } from '../procedures/defs';
 import { guideOf, howTo, isWarning, splitStep } from '../procedures/guide';
+import { printReport } from './reportPrint';
 import { imaging } from '../procedures/Imaging';
 import { GLASS, DEVICE } from './style';
-import { CONDITIONS, TREATMENT_FOR, TREATMENT_WHY, TREATMENTS, CASES, DIAGNOSES } from '../engine/conditions';
+import { CONDITIONS, TREATMENT_FOR, TREATMENT_WHY, CASES, DIAGNOSES } from '../engine/conditions';
 import { downloadCSV, downloadJSON, listAttempts, type Attempt } from '../app/attempts';
 import type { Assessment } from '../assessment/types';
 import { updateAttempt } from '../app/attempts';
@@ -131,7 +132,7 @@ export function ProcRail() {
   const want = p.showGuide && p.moving && !near && p.offMm != null ? (p.offMm < 0 ? 1 : -1) : 0;
   const total = session.run?.step?.kind === 'points' ? session.run.step.pts.length : 0;
   return (
-    <aside className={`ui-in-left pointer-events-auto absolute left-4 top-16 z-20 max-h-[calc(100%-6rem)] w-[300px] overflow-y-auto rounded-[20px] p-5 ${GLASS}`} aria-label="Procedure">
+    <aside className={`ui-in-left pointer-events-auto absolute left-4 top-16 z-20 max-h-[calc(100%-6rem)] w-[300px] max-md:!bottom-2 max-md:!left-2 max-md:!top-auto max-md:!w-[calc(100%-16px)] max-md:!max-h-[44svh] overflow-y-auto rounded-[20px] p-5 ${GLASS}`} aria-label="Procedure">
       <div className="flex items-center justify-between gap-2 text-[12px] font-semibold">
         <p className="truncate text-ink">{p.name}</p>
         {cs.timeLimit ? (() => { const left = Math.max(0, cs.timeLimit - secs); return (
@@ -238,7 +239,7 @@ export function ToolTray() {
       className={`chip !h-7 !min-h-0 !px-3.5 !text-[12px] ${grp === g ? '!bg-ink !text-white' : ''} ${guided && need && groupOf(need) === g && grp !== g ? 'ix-hint' : ''}`}>{label}</button>
   );
   return (
-    <div className={`ui-in pointer-events-auto absolute bottom-3 z-20 rounded-[20px] px-2 py-2 ${set ? 'left-1/2 max-w-[calc(100vw-690px)] -translate-x-1/2 min-w-[300px]' : 'left-[332px] right-[352px]'} ${GLASS}`} role="toolbar" aria-label="Instrument tray">
+    <div className={`ui-in pointer-events-auto absolute bottom-3 z-20 rounded-[20px] px-2 py-2 ${session.run && useApp.getState().proc?.showGuide ? 'max-md:hidden' : 'max-md:!left-2 max-md:!right-2 max-md:!max-w-none max-md:!translate-x-0 max-md:!bottom-[calc(44svh+16px)]'} ${set ? 'left-1/2 max-w-[calc(100vw-690px)] -translate-x-1/2 min-w-[300px]' : 'left-[332px] right-[352px]'} ${GLASS}`} role="toolbar" aria-label="Instrument tray">
       {!set && <div className="mb-1.5 flex justify-center gap-1" role="tablist" aria-label="Tray section">
         {tab('cath', 'Catheter lab')}{tab('open', 'Surgical')}
         {guided && <button className="chip !h-7 !min-h-0 !px-3 !text-[12px]" onClick={() => setAll(false)}>Only what I need</button>}
@@ -290,7 +291,7 @@ export function StrokeBanner() {
 export function Sheet({ label, children, onClose, wide }: { label: string; children: React.ReactNode; onClose: () => void; wide?: boolean }) {
   return (
     <motion.div className="pointer-events-auto fixed inset-0 z-40 flex items-center justify-center bg-ink/20 p-4" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose}>
-      <motion.div role="dialog" aria-modal="true" aria-label={label} className={`max-h-[88vh] w-full ${wide ? 'max-w-[760px]' : 'max-w-[560px]'} overflow-y-auto rounded-sheet bg-surface p-8 shadow-card`}
+      <motion.div role="dialog" aria-modal="true" aria-label={label} className={`max-h-[88vh] w-full ${wide ? 'max-w-[760px]' : 'max-w-[560px]'} overflow-y-auto rounded-sheet bg-surface p-8 shadow-card max-md:p-5`}
         initial={{ y: 24, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 24, opacity: 0 }} transition={{ duration: 0.4, ease: [0, 0, 0.5, 1] }} onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-[28px] font-semibold">{label}</h2>
@@ -365,74 +366,179 @@ function SurpriseSwitch() {
   );
 }
 
+const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+const verdictOf = (solved: boolean, score: number, bad: number) => (!solved ? 'The patient was not treated' : score >= 95 && !bad ? 'Patient treated, with a clean operation' : score >= 80 ? 'Patient treated' : 'Patient treated, with things to correct');
+
+/** The score as a ring that fills once. */
+function ScoreRing({ score, solved }: { score: number; solved: boolean }) {
+  const c = 2 * Math.PI * 52, col = !solved || score < 60 ? '#ce1126' : score < 80 ? '#c77700' : '#1f9d45';
+  return (
+    <div className="relative h-[124px] w-[124px] shrink-0" role="img" aria-label={`Score ${score} of 100`}>
+      <svg viewBox="0 0 124 124" className="-rotate-90" aria-hidden><circle cx="62" cy="62" r="52" fill="none" stroke="#eceef1" strokeWidth="9" />
+        <motion.circle cx="62" cy="62" r="52" fill="none" stroke={col} strokeWidth="9" strokeLinecap="round" strokeDasharray={c} initial={{ strokeDashoffset: c }} animate={{ strokeDashoffset: c * (1 - score / 100) }} transition={{ duration: 1.2, delay: 0.25, ease: [0.22, 1, 0.36, 1] }} /></svg>
+      <p className="absolute inset-0 grid place-items-center text-[40px] font-semibold leading-none tracking-[-0.03em] tabular-nums" aria-hidden>{score}</p>
+    </div>
+  );
+}
+
+/** One mistake: what happened, and what to do instead. */
+interface Fix { t: number; kind: string; what: string; instead: string }
+function fixesOf(a: Assessment | undefined, events: { t: number; kind: string; text: string }[], steps: readonly { text: string; tool?: ToolId }[]): Fix[] {
+  const list: { t: number; kind: string; text: string; step?: number }[] = a ? a.events : events;
+  return list.filter((e) => e.kind === 'wrong' || e.kind === 'complication').map((e) => {
+    const d = e.step != null && e.kind === 'wrong' ? steps[e.step] : undefined;   // (a complication's own sentence says why it came)
+    const g = d ? splitStep(d.text, d.tool ?? null) : null;
+    // the simulator's sentence may end with the step's own text: that is the "instead" part here
+    const what = d && e.text.includes(d.text) ? e.text.replace(d.text, '').trim() : e.text;
+    return { t: e.t, kind: e.kind, what, instead: g ? `${g.take ? `Take the ${g.take}. ` : ''}${g.main}` : '' };
+  });
+}
+
+type RTab = 'summary' | 'steps' | 'skills' | 'log';
+const RTABS: [RTab, string][] = [['summary', 'Summary'], ['steps', 'Step by step'], ['skills', 'Skills'], ['log', 'Full log']];
+
+/** The report after an operation or a patient case. */
 export function Debrief() {
   const sheet = useApp((s) => s.sheet); const cs = useApp((s) => s.cs);
-  const [hist, setHist] = useState<Attempt[]>([]);
-  useEffect(() => { if (sheet === 'debrief') void listAttempts().then(setHist); }, [sheet]);
+  const [hist, setHist] = useState<Attempt[]>([]); const [tab, setTab] = useState<RTab>('summary'); const [name, setName] = useState('');
+  const open = sheet === 'debrief';
+  useEffect(() => { if (!open) return; setTab('summary'); void listAttempts().then(setHist); }, [open]);
   const close = () => useApp.getState().setSheet(null);
   const run = session.run;
+  if (!cs || cs.stage !== 'done') return <AnimatePresence />;
+  const a = cs.assessment, score = cs.score ?? 0, wrong = run?.wrong ?? 0, comp = run?.complications ?? 0, learn = cs.tm === 'learn', hints = cs.hints + (run?.hints ?? 0);
+  const fixes = fixesOf(a, cs.events, run?.steps ?? []), clean = a ? a.steps.filter((x) => !x.wrong && !x.complications).length : 0;
+  const op = cs.treatment ? PROCEDURES[cs.treatment].name : CONDITIONS[cs.k].name, solved = !!cs.solved;
+  // the score, line by line (engine/conditions: scoreCase); what the lines do not explain is the time taken to diagnose, or the cap
+  const ledger: [string, number][] = [['Start', 100]];
+  const add = (l: string, n: number, each: number) => { if (n > 0) ledger.push([`${n} ${l}${n > 1 ? 's' : ''}, ${each} points each`, -n * each]); };
+  add('wrong diagnosis', cs.wrongD, 15); add('wrong treatment', cs.wrongT, 10); if (!learn) add('hint', hints, 8); add('mistake', wrong, 4); add('complication', comp, 10);
+  const rest = score - ledger.reduce((x, [, n]) => x + n, 0); if (rest < 0) ledger.push([solved ? 'Time to the diagnosis' : 'Patient not treated', rest]);
+  const mine = hist.filter((h) => h.procedure === run?.id).sort((x, y) => x.date.localeCompare(y.date)), last = mine.slice(-8), before = mine.at(-2);
+  const diff = before ? score - before.score : null;
+  const facts: [string, string][] = [['Time', mmss(a?.totals.seconds ?? cs.total ?? 0)], ...(a ? [['Steps without a mistake', `${clean} of ${a.steps.length}`] as [string, string]] : []), ['Mistakes', String(wrong)], ['Complications', String(comp)], ['Hints', `${hints}${learn && hints ? ' (free in Learn)' : ''}`]];
+  // a step's own button names it; otherwise its action (without "Take the …")
+  const stepName = (i: number, label: string) => { const d = run?.steps[i]; if (!d || !d.text.startsWith(label.replace(/\s*(\.{3}|…)$/, '').slice(0, 24))) return label; const g = splitStep(d.text, d.tool ?? null); return (d.kind === 'choice' ? d.question : g.main).replace(/[.:]$/, ''); };
+  const modeName = learn ? 'Learn mode' : cs.tm === 'practice' ? 'Practice mode' : 'Exam mode';
+  const print = () => printReport({ name: name.trim(), operation: op, patient: `Patient with ${lower(CONDITIONS[cs.k].name)}`, date: new Date().toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' }), mode: modeName, score, solved, ledger, facts,
+    fixes: fixes.map((f) => ({ time: mmss(f.t), what: f.what, instead: f.instead })), steps: (a?.steps ?? []).map((x) => ({ label: stepName(x.index, x.label), time: `${x.seconds.toFixed(1)} s`, result: x.complications ? 'Complication' : x.wrong ? `${x.wrong} mistake${x.wrong > 1 ? 's' : ''}` : 'Correct' })),
+    skills: (a?.domains ?? []).map((d) => ({ name: d.name, score: d.score == null ? 'Not scored' : `${d.score}/5`, basis: d.basis })), note: `${a?.label ?? 'Educational simulation results, not clinically validated.'} Made with CARDIOVERSE, a heart surgery training simulator.` });
+  const again = () => (cs.direct ? useApp.getState().practise(cs.treatment ?? CASES[cs.k].treat, { surprise: cs.surprise }) : useApp.getState().startCase(cs.tm, cs.k));
+  const h3 = 'text-[15px] font-semibold text-ink';
   return (
     <AnimatePresence>
-      {sheet === 'debrief' && cs && cs.stage === 'done' && (
-        <Sheet label="Debrief" onClose={close} wide>
-          <div className="flex items-baseline gap-4">
-            <p className="text-[56px] font-semibold leading-none tabular-nums">{cs.score}</p>
-            <div>
-              <p className="text-[17px] font-semibold">{cs.solved ? 'Patient treated' : 'Not solved'}</p>
-              <p className="text-[14px] text-ink-2">{cs.tm === 'learn' ? 'Learn mode' : cs.tm === 'practice' ? 'Practice' : 'Exam'} · {Math.round(cs.total ?? 0)} s{!cs.direct && ` · diagnosis after ${Math.round(cs.tDiag)} s`}</p>
+      {open && (
+        <Sheet label="Operation report" onClose={close} wide>
+          <div className="flex flex-wrap items-center gap-x-7 gap-y-4">
+            <ScoreRing score={score} solved={solved} />
+            <div className="min-w-0 flex-1">
+              <p className="text-[24px] font-semibold leading-tight tracking-[-0.02em]">{verdictOf(solved, score, wrong + comp)}</p>
+              <p className="mt-1 text-[15px] text-ink-2">{op}, {lower(modeName)}</p>
+              {diff != null && <p className={`mt-2 text-[14px] font-semibold ${diff > 0 ? 'text-[#1f7a45]' : diff < 0 ? 'text-[#a35c00]' : 'text-ink-2'}`}>{diff > 0 ? `${diff} points better than last time` : diff < 0 ? `${-diff} points below last time` : 'The same score as last time'}</p>}
             </div>
+            {last.length > 1 && (
+              <div className="flex h-[72px] items-end gap-1.5" role="img" aria-label={`Your last ${last.length} scores: ${last.map((x) => x.score).join(', ')}`}>
+                {last.map((x, i) => <span key={x.date} title={`${x.score}`} className={`w-3 rounded-[4px] ${i === last.length - 1 ? 'bg-[#111]' : 'bg-[#d3d7dc]'}`} style={{ height: `${Math.max(8, x.score * 0.72)}px` }} />)}
+              </div>
+            )}
           </div>
-          <section className="mt-6">
-            <h3 className="text-[12px] font-semibold text-ink-2">The patient had</h3>
-            <p className="mt-1 text-[19px] font-semibold">{CONDITIONS[cs.k].name}</p>
-            <p className="mt-1 text-[15px] text-ink-strong">{CONDITIONS[cs.k].info}</p>
-            {!cs.direct && <p className="mt-2 text-[14px] text-ink-2">Clues: {CASES[cs.k].hints.join(' ')}</p>}
-          </section>
-          <section className="mt-5 grid grid-cols-2 gap-4 text-[14px]">
-            {!cs.direct && <div className="rounded-card bg-raised p-4"><p className="text-[12px] font-semibold text-ink-2">Your diagnosis</p><p className="mt-1 font-semibold">{DIAGNOSES.find(([d]) => d === cs.firstDiag)?.[1] ?? '—'} {cs.firstDiag === cs.k ? '✓' : '✗'}</p><p className="text-ink-2">Wrong tries: {cs.wrongD}</p></div>}
-            <div className="rounded-card bg-raised p-4"><p className="text-[12px] font-semibold text-ink-2">Treatment</p><p className="mt-1 font-semibold">{TREATMENTS.find(([t]) => t === cs.treatment)?.[1] ?? '—'} {cs.treatment && cs.wrongT === 0 ? '✓' : '✗'}</p><p className="text-ink-2">Wrong tries: {cs.wrongT}</p></div>
-            <div className="rounded-card bg-raised p-4"><p className="text-[12px] font-semibold text-ink-2">During the procedure</p><p className="mt-1">Wrong actions: <b>{run?.wrong ?? 0}</b> · Complications: <b>{run?.complications ?? 0}</b></p><p className="text-ink-2">Hints: {cs.hints + (run?.hints ?? 0)}{cs.tm === 'learn' ? ' (free in Learn)' : ''}</p></div>
-            <div className="rounded-card bg-raised p-4"><p className="text-[12px] font-semibold text-ink-2">Why this treatment</p><p className="mt-1">{TREATMENT_WHY[cs.treatment && TREATMENT_FOR[cs.treatment] === cs.k ? cs.treatment : CASES[cs.k].treat]}</p></div>
-          </section>
-          {run?.sx && run.surprise && (
-            <section className="mt-4 rounded-card border border-[#ffd0cc] bg-[#fff6f5] p-4 text-[14px]">
-              <p className="text-[12px] font-semibold text-[#c4161c]">Surprise complication</p>
-              <p className="mt-1 text-[16px] font-semibold">{run.surprise.name}</p>
-              <p className="mt-1 text-ink-strong">{run.surprise.why}</p>
-              <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-ink-2">
-                <span>Recognized: <b className="text-ink">{run.sx.recognised != null ? `${Math.round(run.sx.recognised - run.sx.t0)} s` : 'no'}</b>{run.sx.lateRecognise ? ' (late)' : ''}</span>
-                <span>Rescued: <b className="text-ink">{run.sx.rescued != null ? `${Math.round(run.sx.rescued - run.sx.t0)} s` : 'no'}</b>{run.sx.lateRescue ? ' (late)' : ''}</span>
-                <span>Target: recognize in {RECOGNISE_S} s, rescue in {RESCUE_S} s</span>
-              </p>
-            </section>
-          )}
-          {cs.assessment && <AssessmentPanel a={cs.assessment} />}
-          <FmsPost />
-          {cs.assessment && cs.treatment && <ReferenceComparison a={cs.assessment} id={cs.treatment} surprise={!!cs.surprise} />}
-          <section className="mt-6">
-            <h3 className="mb-2 text-[12px] font-semibold text-ink-2">Timeline</h3>
-            <ol className="max-h-[260px] overflow-y-auto rounded-card border border-line">
-              {cs.events.map((e, i) => (
-                <li key={i} className="flex gap-3 border-b border-line px-4 py-2 text-[14px] last:border-0">
-                  <span className="w-12 shrink-0 tabular-nums text-ink-2">{Math.floor(e.t / 60)}:{String(Math.round(e.t % 60)).padStart(2, '0')}</span>
-                  <span className={`w-2 shrink-0 self-center rounded-full ${e.kind === 'ok' ? 'h-2 bg-[#30d158]' : e.kind === 'wrong' ? 'h-2 bg-[#ff9f0a]' : e.kind === 'complication' ? 'h-2 bg-[#ff3b30]' : 'h-2 bg-line'}`} aria-label={e.kind} />
-                  <span>{e.text}</span>
-                </li>
-              ))}
-            </ol>
-          </section>
-          <p className="mt-4 text-[13px] text-ink-2">Score: 100 minus 15 per wrong diagnosis, 10 per wrong treatment, 8 per hint, 4 per wrong action, 10 per complication and up to 30 for a slow diagnosis; at most 40 if the patient is not treated. Attempts saved in this browser: {hist.length}.</p>
-          <div className="mt-6 flex flex-wrap gap-3">
-            <button className="pill pill-primary" onClick={() => useApp.getState().startCase(cs.tm)}>Next case</button>
-            {cs.direct ? <button className="pill pill-quiet" onClick={() => useApp.getState().practise(cs.treatment ?? CASES[cs.k].treat, { surprise: cs.surprise })}>Try again</button>
-              : <button className="pill pill-quiet" onClick={() => useApp.getState().startCase(cs.tm, cs.k)}>Same case again</button>}
-            <button className="pill pill-quiet inline-flex items-center gap-2" onClick={() => void downloadCSV()}><Download size={16} aria-hidden /> Export attempts (CSV)</button>
-            <button className="pill pill-quiet inline-flex items-center gap-2" onClick={() => void downloadJSON()}><Download size={16} aria-hidden /> Export with step metrics (JSON)</button>
-            <button className="pill pill-quiet" onClick={() => useApp.getState().exitCase()}>Exit training</button>
+
+          <div className="mt-6 flex gap-1 rounded-[14px] bg-[#111]/[0.06] p-1" role="tablist" aria-label="Report">
+            {RTABS.map(([id, l]) => <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`ix flex-1 rounded-[10px] px-2 py-2 text-[13.5px] font-semibold ${tab === id ? 'bg-white text-ink shadow-sm' : 'text-ink-2'}`}>{l}</button>)}
+          </div>
+
+          <div key={tab} className="ui-in mt-6 min-h-[280px]" role="tabpanel">
+            {tab === 'summary' && (
+              <>
+                <dl className="flex flex-wrap gap-x-10 gap-y-4 border-b border-line pb-6">
+                  {facts.map(([k, v]) => <div key={k}><dt className="text-[13px] text-ink-2">{k}</dt><dd className={`mt-0.5 text-[20px] font-semibold tabular-nums ${(k === 'Mistakes' && wrong) || (k === 'Complications' && comp) ? 'text-[#ce1126]' : ''}`}>{v}</dd></div>)}
+                </dl>
+                <section className="mt-6">
+                  <h3 className={h3}>{fixes.length ? 'What to correct next time' : 'Nothing to correct'}</h3>
+                  {fixes.length ? (
+                    <ol className="mt-3 flex flex-col gap-2.5">{fixes.map((f, i) => (
+                      <li key={i} className="grid grid-cols-[44px_1fr] gap-x-3 rounded-[16px] border border-line p-4 text-[14px] leading-relaxed">
+                        <span className="tabular-nums text-ink-2">{mmss(f.t)}</span>
+                        <div><p><b className={f.kind === 'complication' ? 'text-[#ce1126]' : 'text-[#a35c00]'}>{f.kind === 'complication' ? 'Complication.' : 'Mistake.'}</b> {f.what}</p>
+                          {f.instead && <p className="mt-1.5 flex gap-2 text-[#1f7a45]"><Check size={16} strokeWidth={2.6} aria-hidden className="mt-[3px] shrink-0" /><span><span className="sr-only">Do this instead: </span>{f.instead}</span></p>}</div>
+                      </li>))}</ol>
+                  ) : <p className="mt-1.5 text-[14px] text-ink-2">{solved ? 'Every action was right. Try it in Practice or Exam, or with a surprise complication.' : 'No wrong actions were recorded, but the treatment did not help this patient.'}</p>}
+                </section>
+                {run?.sx && run.surprise && (
+                  <section className="mt-6 rounded-[16px] border border-[#ffd0cc] bg-[#fff6f5] p-4 text-[14px]">
+                    <h3 className={h3}>Emergency: {lower(run.surprise.name)}</h3>
+                    <p className="mt-1 text-ink-strong">{run.surprise.why}</p>
+                    <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-ink-2">
+                      <span>Recognized: <b className="text-ink">{run.sx.recognised != null ? `${Math.round(run.sx.recognised - run.sx.t0)} s` : 'no'}</b>{run.sx.lateRecognise ? ' (late)' : ''}</span>
+                      <span>Rescued: <b className="text-ink">{run.sx.rescued != null ? `${Math.round(run.sx.rescued - run.sx.t0)} s` : 'no'}</b>{run.sx.lateRescue ? ' (late)' : ''}</span>
+                      <span>Target: recognize in {RECOGNISE_S} s, rescue in {RESCUE_S} s</span>
+                    </p>
+                  </section>
+                )}
+                <div className="mt-7 grid gap-8 md:grid-cols-2">
+                  <section>
+                    <h3 className={h3}>How the score was made</h3>
+                    <table className="mt-2 w-full text-[14px] tabular-nums"><tbody>
+                      {ledger.map(([l, n]) => <tr key={l} className="border-b border-line"><td className="py-2 pr-3">{l}</td><td className={`py-2 text-right font-semibold ${n < 0 ? 'text-[#ce1126]' : ''}`}>{n < 0 ? `−${-n}` : n}</td></tr>)}
+                      <tr><td className="py-2 font-semibold">Your score</td><td className="py-2 text-right text-[17px] font-semibold">{score}</td></tr></tbody></table>
+                  </section>
+                  <section className="text-[14px] leading-relaxed">
+                    <h3 className={h3}>The patient</h3>
+                    <p className="mt-2 font-semibold">{CONDITIONS[cs.k].name}</p><p className="text-ink-strong">{CONDITIONS[cs.k].info}</p>
+                    <p className="mt-2 text-ink-strong">{TREATMENT_WHY[cs.treatment && TREATMENT_FOR[cs.treatment] === cs.k ? cs.treatment : CASES[cs.k].treat]}</p>
+                    {!cs.direct && <p className="mt-2 text-ink-2">Your diagnosis: <b className="text-ink">{DIAGNOSES.find(([d]) => d === cs.firstDiag)?.[1] ?? 'none'}</b> ({cs.firstDiag === cs.k ? 'right' : 'not right'}), after {Math.round(cs.tDiag)} s. Clues: {CASES[cs.k].hints.join(' ')}</p>}
+                  </section>
+                </div>
+              </>
+            )}
+            {tab === 'steps' && (a ? <StepList a={a} name={stepName} /> : <p className="text-[14px] text-ink-2">No steps were recorded for this case.</p>)}
+            {tab === 'skills' && (a ? <><AssessmentPanel a={a} />{cs.treatment && <ReferenceComparison a={a} id={cs.treatment} surprise={!!cs.surprise} />}<FmsPost /></> : <><p className="text-[14px] text-ink-2">Skills are scored after an operation.</p><FmsPost /></>)}
+            {tab === 'log' && (
+              <>
+                <ol className="max-h-[380px] overflow-y-auto rounded-[16px] border border-line">
+                  {cs.events.map((e, i) => (
+                    <li key={i} className="flex gap-3 border-b border-line px-4 py-2 text-[14px] last:border-0">
+                      <span className="w-12 shrink-0 tabular-nums text-ink-2">{mmss(e.t)}</span>
+                      <span className={`mt-[7px] h-2 w-2 shrink-0 rounded-full ${e.kind === 'ok' ? 'bg-[#30d158]' : e.kind === 'wrong' ? 'bg-[#ff9f0a]' : e.kind === 'complication' ? 'bg-[#ff3b30]' : 'bg-line'}`} aria-label={e.kind} />
+                      <span>{e.text}</span>
+                    </li>
+                  ))}
+                </ol>
+                <div className="mt-4 flex flex-wrap items-center gap-2 text-[13px] text-ink-2"><span className="mr-1">{hist.length} {hist.length === 1 ? 'attempt' : 'attempts'} saved in this browser.</span>
+                  <button className="chip" onClick={() => void downloadCSV()}><Download size={14} aria-hidden /> All attempts (CSV)</button>
+                  <button className="chip" onClick={() => void downloadJSON()}><Download size={14} aria-hidden /> With step data (JSON)</button></div>
+              </>
+            )}
+          </div>
+
+          <p className="mt-6 text-[12px] text-ink-2">Educational simulation results — not clinically validated.</p>
+          <div className="sticky -bottom-8 -mx-8 -mb-8 mt-3 max-md:-bottom-5 max-md:-mx-5 max-md:-mb-5 max-md:!px-5 flex flex-wrap items-center gap-2 border-t border-line bg-white px-8 py-4">
+            <button className="pill pill-primary" onClick={again}><RotateCcw size={16} aria-hidden /> Try again</button>
+            <button className="pill pill-quiet !px-4" onClick={() => useApp.getState().startCase(cs.tm)}>Next case</button>
+            <button className="pill pill-quiet !px-4" onClick={() => useApp.getState().exitCase()}>Exit</button>
+            <span className="flex-1" />
+            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Your name (optional)" aria-label="Your name for the printed report" className="h-10 w-[176px] rounded-full border border-line px-4 text-[13.5px]" />
+            <button className="pill !bg-[#ce1126] !px-4 !text-white" onClick={print}><Download size={16} aria-hidden /> Save as PDF</button>
           </div>
         </Sheet>
       )}
     </AnimatePresence>
+  );
+}
+
+/** Every step of the operation in order: right or not, and how long it took. */
+function StepList({ a, name }: { a: Assessment; name: (i: number, label: string) => string }) {
+  const max = Math.max(1, ...a.steps.map((s) => s.seconds));
+  return (
+    <ol className="flex flex-col">
+      {a.steps.map((s, i) => { const bad = s.wrong + s.complications; return (
+        <li key={`${s.index}-${s.start}`} className="grid grid-cols-[28px_minmax(0,1fr)_120px_52px] max-md:grid-cols-[28px_minmax(0,1fr)_52px] items-center gap-3 border-b border-line py-2.5 text-[14px] last:border-0">
+          <span className={`grid h-6 w-6 place-items-center rounded-full text-white ${s.complications ? 'bg-[#ce1126]' : bad ? 'bg-[#c77700]' : 'bg-[#1f9d45]'}`} aria-hidden>{bad ? <X size={13} strokeWidth={3} /> : <Check size={14} strokeWidth={3} />}</span>
+          <span className="leading-snug"><span className="tabular-nums text-ink-2">{i + 1}.</span> {name(s.index, s.label)}<span className={bad ? `block text-[12.5px] ${s.complications ? 'text-[#ce1126]' : 'text-[#a35c00]'}` : 'sr-only'}>{bad ? [s.wrong && `${s.wrong} mistake${s.wrong > 1 ? 's' : ''}`, s.complications && `${s.complications} complication${s.complications > 1 ? 's' : ''}`].filter(Boolean).join(', ') : 'Correct'}</span></span>
+          <span aria-hidden className="h-1.5 rounded-full bg-[#eceef1] max-md:hidden"><span className="block h-full rounded-full bg-[#9aa1ab]" style={{ width: `${Math.max(3, (s.seconds / max) * 100)}%` }} /></span>
+          <span className="text-right tabular-nums text-ink-2">{s.seconds.toFixed(1)} s</span>
+        </li>); })}
+    </ol>
   );
 }
 

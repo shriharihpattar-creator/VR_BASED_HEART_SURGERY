@@ -2,6 +2,7 @@
 // per-vertex bake (AO + ceiling light, tools/bake_suite.mjs), one real-time shadow-casting light (the surgical light),
 // and reflections from a cube map of this room rendered once after loading (not a generic outdoor HDRI).
 // Also the parts that move or change: the hermetic sliding door, the wall clock and the scrub-area sign.
+import { LIGHT } from '../../app/device';
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -15,7 +16,6 @@ import { loaded } from '../../ui/curtain';
 import { useApp } from '../../app/store';
 import { STATION } from '../station/station';
 
-const QUEST = typeof navigator !== 'undefined' && /OculusBrowser|Quest/i.test(navigator.userAgent);
 
 async function loadBake(variant: Variant): Promise<{ keys: string[]; counts: number[]; data: Uint8Array; giRange: number } | null> {
   try {
@@ -53,14 +53,14 @@ function Clock() {
  *  frames; less often on the Quest). */
 function FieldCamera() {
   const { gl, scene } = useThree();
-  const rt = useMemo(() => new THREE.WebGLRenderTarget(QUEST ? 256 : 448, QUEST ? 150 : 256, { colorSpace: THREE.SRGBColorSpace }), []);
+  const rt = useMemo(() => new THREE.WebGLRenderTarget(LIGHT ? 256 : 448, LIGHT ? 150 : 256, { colorSpace: THREE.SRGBColorSpace }), []);
   const cam = useMemo(() => { const c = new THREE.PerspectiveCamera(34, 448 / 256, 0.05, 6); c.position.set(-0.6, 1.98, -0.78); c.lookAt(-0.62, 1.1, -0.93); return c; }, []);
   const n = useRef(0);
   // it films where the work is: the open chest, or the heart on the workstation
   const station = useApp((a) => a.station);
   useEffect(() => { if (station) { cam.position.set(STATION.p.x + 0.06, 1.92, STATION.p.z + 0.3); cam.lookAt(STATION.p); } else { cam.position.set(-0.6, 1.98, -0.78); cam.lookAt(-0.62, 1.1, -0.93); } }, [cam, station]);
   useFrame(() => {
-    if (n.current++ % ((QUEST ? 12 : 4) * (station ? 2 : 1)) !== 0) return;   // the detailed heart costs more to film
+    if (n.current++ % ((LIGHT ? 12 : 4) * (station ? 2 : 1)) !== 0) return;   // the detailed heart costs more to film
     const xr = gl.xr.enabled, sh = gl.shadowMap.autoUpdate, prev = gl.getRenderTarget();
     gl.xr.enabled = false; gl.shadowMap.autoUpdate = false;
     gl.setRenderTarget(rt); gl.render(scene, cam); gl.setRenderTarget(prev);
@@ -176,7 +176,7 @@ export function Theatre({ variant, doorOpen, onColliders, onFloorDoubleClick, tr
     if (envDone.current >= want) return;
     envDone.current = want;
     const pmrem = new THREE.PMREMGenerator(gl);
-    const rt = pmrem.fromScene(scene as THREE.Scene, 0.02, 0.05, 20, { size: QUEST ? 128 : 256, position: new THREE.Vector3(0, 1.6, -0.4) });
+    const rt = pmrem.fromScene(scene as THREE.Scene, 0.02, 0.05, 20, { size: LIGHT ? 128 : 256, position: new THREE.Vector3(0, 1.6, -0.4) });
     const old = (scene as THREE.Scene).environment; (scene as THREE.Scene).environment = rt.texture; (scene as THREE.Scene).environmentIntensity = 0.9;
     if (old && old !== rt.texture) old.dispose();
     pmrem.dispose();
@@ -198,7 +198,7 @@ export function Theatre({ variant, doorOpen, onColliders, onFloorDoubleClick, tr
       <CountBoard />
       <Sign text="Scrub area" position={[-3.44, 2.05, 4.15]} rotation={[0, Math.PI / 2, 0]} />
       <Sign text="Theatre 1" position={[-0.2, 2.25, 3.52]} rotation={[0, 0, 0]} />
-      {!QUEST && <mesh name="theatre-shadow" geometry={caster} material={CASTER} castShadow raycast={() => {}} />}
+      {!LIGHT && <mesh name="theatre-shadow" geometry={caster} material={CASTER} castShadow raycast={() => {}} />}
       <InstrumentSets />
       <TheatreLights />
       <TrayRing glow={!!trayGlow} />
@@ -217,8 +217,8 @@ function TrayRing({ glow }: { glow: boolean }) {
  *  the floor instead of floating). Refreshed every second frame; none on the Quest. */
 function ShadowClock() {
   const gl = useThree((t) => t.gl); const n = useRef(0);
-  useEffect(() => { if (QUEST) return; gl.shadowMap.autoUpdate = false; gl.shadowMap.needsUpdate = true; return () => { gl.shadowMap.autoUpdate = true; }; }, [gl]);
-  useFrame(() => { if (!QUEST && n.current++ % 2 === 0) gl.shadowMap.needsUpdate = true; });
+  useEffect(() => { if (LIGHT) return; gl.shadowMap.autoUpdate = false; gl.shadowMap.needsUpdate = true; return () => { gl.shadowMap.autoUpdate = true; }; }, [gl]);
+  useFrame(() => { if (!LIGHT && n.current++ % 2 === 0) gl.shadowMap.needsUpdate = true; });
   return null;
 }
 
@@ -238,11 +238,11 @@ function TheatreLights() {
       {/* the canopy's light on people and loose objects (static surfaces already have it baked) */}
       <directionalLight position={[0.8, 3.0, 1.2]} intensity={0.7} color="#f4f8ff" />
       {/* the same light from almost straight above, with shadows; it starts below the ceiling canopy, so that casts none */}
-      <directionalLight position={[0.3, 2.35, 0.2]} intensity={0.8} color="#f4f8ff" castShadow={!QUEST} shadow-mapSize-width={2048} shadow-mapSize-height={2048}
+      <directionalLight position={[0.3, 2.35, 0.2]} intensity={0.8} color="#f4f8ff" castShadow={!LIGHT} shadow-mapSize-width={2048} shadow-mapSize-height={2048}
         shadow-camera-left={-3.6} shadow-camera-right={3.6} shadow-camera-top={3.6} shadow-camera-bottom={-3.6} shadow-camera-near={0} shadow-camera-far={3.2} shadow-radius={5} shadow-bias={-0.0006} shadow-normalBias={0.03} />
       <ShadowClock />
       <spotLight ref={spot} position={[0.45, 2.1, -0.42]} angle={0.55} penumbra={0.7} intensity={14} decay={2} color="#fff1e2"
-        castShadow={!QUEST} shadow-mapSize-width={1024} shadow-mapSize-height={1024} shadow-camera-near={0.25} shadow-camera-far={3} shadow-radius={3} shadow-bias={-0.0004} shadow-normalBias={0.02} />
+        castShadow={!LIGHT} shadow-mapSize-width={1024} shadow-mapSize-height={1024} shadow-camera-near={0.25} shadow-camera-far={3} shadow-radius={3} shadow-bias={-0.0004} shadow-normalBias={0.02} />
     </>
   );
 }

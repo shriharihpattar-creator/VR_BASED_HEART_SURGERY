@@ -158,8 +158,9 @@
 @keyframes intro-letter { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .intro-run .intro-glow { animation: none; opacity: .75; } .intro-run .intro-name span { animation: none; opacity: 1; } }
 /* the same heart as a still picture, where the live one stands (while it loads, or on a slow device) */
-.intro-still { position: absolute; left: 27vw; top: 52vh; width: min(68vh, 92vw); aspect-ratio: 1; translate: -50% -50%; background: center / contain no-repeat; }
-@media (max-width: 899px) { .intro-still { left: 50%; top: 30vh; } }
+.intro-still { position: absolute; left: 27vw; top: 52vh; width: 57vh; aspect-ratio: 1; translate: -50% -50%; background: center / contain no-repeat; transition: opacity .7s ease; }
+.intro-still-2 { left: 73vw; }
+@media (max-width: 899px) { .intro-still, .intro-still-2 { left: 50%; top: 30vh; width: min(60vh, 90vw); } }
 
 /* The procedure library as an index: one line per operation; the line under the pointer fills with red from the left. */
 .lp-row { position: relative; isolation: isolate; display: grid; width: 100%; align-items: center; gap: 2px 24px; padding: 20px 4px; text-align: left; border-bottom: 1px solid #e4e6ea; grid-template-columns: 1fr 24px; transition: color .3s ease, padding .45s cubic-bezier(.22,1,.36,1); }
