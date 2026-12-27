@@ -15,33 +15,31 @@ import { imaging } from '../../procedures/Imaging';
 import { VRPanel, VRImaging } from '../../vr/VRPanel';
 import { useSuite } from '../app/store';
 import { procKey } from '../../ui/useShortcuts';
-
-/** Where the heart sits on the workstation (world metres) and its display scale (the app's heart model units). */
-export const STATION = { p: new THREE.Vector3(0.36, 1.32, -0.76), s: 0.3 };
-/** Desktop view of the workstation: from the learner's side of the table. */
-export const STATION_VIEW = { eye: new THREE.Vector3(-0.05, 1.55, -0.1), target: new THREE.Vector3(0.36, 1.3, -0.76) };
+import { STATION, STATION_VIEW } from './station';
+import { StationRoom } from './StationRoom';
+import { stopDemo, useDemo } from './demo';
 
 /** Turn the workstation on or off (the heart leaves or returns to the chest). Logged for the report. */
 export function setStation(on: boolean) {
   if (useApp.getState().station === on) return;
+  if (!on) stopDemo();
   if (!on && useApp.getState().cs) useApp.getState().exitCase();
   useApp.setState({ station: on, inside: null, tour: false });
   useSuite.getState().log({ type: 'station', payload: { action: on ? 'heart to the workstation' : 'heart back in the chest' } });
 }
 
-/** The sterile stand: a column with a steel bowl lined with a green towel. */
+/** The sterile stand: a steel bowl lined with a green towel, on folded towels. */
 function Stand() {
   const steel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#c9ced4', metalness: 0.85, roughness: 0.3 }), []);
   const towel = useMemo(() => new THREE.MeshStandardMaterial({ color: '#3f7f6a', roughness: 0.9 }), []);
   useEffect(() => () => { steel.dispose(); towel.dispose(); }, [steel, towel]);
-  const y = STATION.p.y - 0.17;
+  const y = STATION.p.y - 0.1;
   return (
     <group name="heart-station-stand" position={[STATION.p.x, 0, STATION.p.z]}>
-      <mesh material={steel} position={[0.32, y / 2, 0.05]}><cylinderGeometry args={[0.016, 0.016, y, 12]} /></mesh>
-      <mesh material={steel} position={[0.16, y, 0.025]} rotation-z={Math.PI / 2}><cylinderGeometry args={[0.012, 0.012, 0.32, 10]} /></mesh>
-      <mesh material={steel} position={[0, y, 0]}><cylinderGeometry args={[0.12, 0.08, 0.05, 32, 1, true]} /></mesh>
-      <mesh material={towel} position={[0, y + 0.005, 0]}><cylinderGeometry args={[0.112, 0.075, 0.04, 32]} /></mesh>
-      <mesh material={steel} position={[0.32, 0.02, 0.05]}><cylinderGeometry args={[0.2, 0.22, 0.04, 24]} /></mesh>
+      <mesh material={steel} position={[0, y, 0]}><cylinderGeometry args={[0.085, 0.055, 0.035, 40, 1, true]} /></mesh>
+      <mesh material={towel} position={[0, y + 0.005, 0]}><cylinderGeometry args={[0.079, 0.052, 0.028, 40]} /></mesh>
+      {/* folded sterile towels under the bowl, on the drape */}
+      <mesh material={towel} position={[0, y - 0.075, 0]} castShadow receiveShadow><cylinderGeometry args={[0.045, 0.062, 0.13, 36]} /></mesh>
     </group>
   );
 }
@@ -101,8 +99,9 @@ export function HeartStation() {
       if (a.proc && a.proc.id !== b.proc?.id) useSuite.getState().log({ type: 'station', payload: { action: `started: ${a.proc.id}` } });
       if (a.cs?.stage === 'done' && b.cs?.stage !== 'done' && a.cs.treatment) useSuite.getState().log({ type: 'station', payload: { action: `finished: ${a.cs.treatment}` } });
     });
+    const unsubDemo = useDemo.subscribe((a, b) => { if (a.on && !b.on) useSuite.getState().log({ type: 'station', payload: { action: a.all ? 'watched: the rest of the operation' : 'watched: one step' } }); });
     return () => {
-      unsub(); window.removeEventListener('keydown', kd, true); window.removeEventListener('keyup', ku, true);
+      unsub(); unsubDemo(); window.removeEventListener('keydown', kd, true); window.removeEventListener('keyup', ku, true);
       if (useApp.getState().cs) useApp.getState().exitCase();
       useApp.setState({ inside: null, tour: false, station: false, screen: prevScreen });
     };
@@ -114,7 +113,7 @@ export function HeartStation() {
     let raf = 0;
     if (!gl.xr.isPresenting && controls) {
       const fromP = camera.position.clone(), fromT = controls.target.clone(), t0 = performance.now();
-      controls.minDistance = 0.06;
+      controls.minDistance = 0.04;
       const tick = () => { const k = Math.min(1, (performance.now() - t0) / 1200), e = k * k * (3 - 2 * k); camera.position.lerpVectors(fromP, STATION_VIEW.eye, e); controls.target.lerpVectors(fromT, STATION_VIEW.target, e); controls.update(); if (k < 1) raf = requestAnimationFrame(tick); };
       raf = requestAnimationFrame(tick);
     }
@@ -156,6 +155,7 @@ export function HeartStation() {
     <>
       <HeartView />
       <Stand />
+      <StationRoom />
       {gl.xr.isPresenting && <><VRPanel /><VRImaging /></>}
     </>
   );

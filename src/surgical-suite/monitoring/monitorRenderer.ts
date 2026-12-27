@@ -2,12 +2,13 @@
 // drawn incrementally outside React; numerics redrawn at ≤ 4 Hz. Colours follow common monitor conventions
 // (ECG green, arterial pressure red, SpO₂ cyan, CO₂ yellow). Every frame is tagged SIMULATED.
 import { monitorEvent } from './monitorEvent';
-import type { PhysioClient, Channel } from '../physiology/client';
+import type { Channel } from '../physiology/client';
+import type { MonitorFeed } from './engineFeed';
 import { FS } from '../physiology/model';
 
 export const MON_W = 1024, MON_H = 640;
 const TRACE_W = 720, WINDOW_S = 6, ERASE = 16;
-const ROWS: { ch: Channel; label: string; color: string; range: (c: PhysioClient) => [number, number] }[] = [
+const ROWS: { ch: Channel; label: string; color: string; range: (c: MonitorFeed) => [number, number] }[] = [
   { ch: 'ecg', label: 'II', color: '#39e75f', range: () => [-0.8, 1.6] },
   { ch: 'abp', label: 'ART', color: '#ff4d4d', range: () => [40, 170] },
   { ch: 'pleth', label: 'PLETH', color: '#36d6f5', range: () => [0, 1] }, // normalised below
@@ -22,7 +23,7 @@ export class MonitorRenderer {
   private last: (number | null)[] = ROWS.map(() => null);
   private lastNumAt = 0;
   private plethLo = 60; private plethHi = 120;
-  constructor(private c: PhysioClient) {
+  constructor(private c: MonitorFeed) {
     this.canvas = document.createElement('canvas'); this.canvas.width = MON_W; this.canvas.height = MON_H;
     this.g = this.canvas.getContext('2d')!;
     this.clearAll();

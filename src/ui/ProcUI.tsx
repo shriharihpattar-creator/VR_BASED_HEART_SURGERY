@@ -2,7 +2,7 @@
 // the live X-ray and ICE images, the case-mode chooser and the debrief.
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Info, ChevronUp, ChevronDown, RotateCcw, RotateCw, X, Download, Lightbulb, Timer, GraduationCap } from 'lucide-react';
+import { Info, ChevronUp, ChevronDown, RotateCcw, RotateCw, X, Download, Lightbulb, Timer, GraduationCap, Hand, Play } from 'lucide-react';
 import { useApp, type TrainMode } from '../app/store';
 import { session } from '../procedures/session';
 import { OPEN_SURGERY, TOOLS, lower, TRAY, type ToolId } from '../procedures/defs';
@@ -15,6 +15,7 @@ import { updateAttempt } from '../app/attempts';
 import { adaptiveCase, generateCase, newSeed, type SeededCase } from '../training/cases';
 import { useComfort, fmsAdjust, clampFms, FMS_MAX } from '../vr/comfort';
 import { METRIC_SOURCES } from '../assessment/types';
+import { useDemo, runDemo, stopDemo } from '../surgical-suite/station/demo';
 import { scriptedReference, REFERENCE_LABEL, type Reference } from '../replay/reference';
 import type { TreatmentId } from '../engine/conditions';
 import { RECOGNISE_S, RESCUE_S } from '../procedures/surprises';
@@ -52,6 +53,40 @@ function offsetText(off: number, tol: number | null) {
   return off < 0 ? `${a.toFixed(1)} mm short of the mark: push` : `${a.toFixed(1)} mm past the mark: pull back`;
 }
 
+/** The parts of an open-heart operation, with the current one marked, so the learner knows where in it they are. */
+const PHASES = ['Stop the heart', 'Open', 'Repair', 'Close', 'Restart'];
+function phaseOf(): number | null {
+  const run = session.run, s = run?.step; if (!run || !OPEN_SURGERY.has(run.id)) return null;
+  if (run.done) return PHASES.length;
+  if (!s || s.urgent) return null;
+  if (s.kind === 'target' && s.target === 'sternum') return 0;
+  if (s.kind === 'press' && (s.label === 'Start bypass' || s.label.startsWith('Clamp the aorta'))) return 0;
+  if ((s.kind === 'points' && s.act === 'cut') || (s.kind === 'target' && s.target.endsWith('Open'))) return 1;
+  if (s.kind === 'points' && s.pts[0].endsWith('Close1')) return 3;
+  return run.d.open.clamp && !(s.kind === 'choice' && s.question.startsWith('Before taking the clamp')) && !(s.kind === 'press' && s.label === 'Release the clamp') ? 2 : 4;
+}
+function PhaseStrip() {
+  const k = phaseOf(); if (k == null) return null;
+  return (
+    <ol className="mt-3 flex flex-wrap gap-x-2 gap-y-1 text-[11.5px]" aria-label="Parts of the operation">
+      {PHASES.map((n, i) => <li key={n} aria-current={i === k ? 'step' : undefined} className={i === k ? 'font-semibold text-accent' : i < k ? 'text-[#1f7a45]' : 'text-ink-2'}>{i < k ? '✓ ' : ''}{n}</li>)}
+    </ol>
+  );
+}
+/** Watch the step being done, or the rest of the operation (counts as a hint; not in Exam). Only at the workstation. */
+function DemoButtons() {
+  const station = useApp((s) => s.station), done = useApp((s) => !!s.proc?.done), tm = useApp((s) => s.cs?.tm);
+  const d = useDemo();
+  if (!station || done || tm === 'exam') return null;
+  if (d.on) return <button className="pill mt-4 w-full border border-line bg-white" onClick={stopDemo}><X size={15} aria-hidden /> Stop, I will do it</button>;
+  return (
+    <div className="mt-4 flex gap-1.5">
+      <button className="chip flex-1 justify-center whitespace-nowrap !px-3" onClick={() => void runDemo(false)} title={tm === 'practice' ? 'Costs the points of a hint' : undefined}><Play size={14} aria-hidden /> Do this step for me</button>
+      <button className="chip justify-center whitespace-nowrap !px-3" onClick={() => void runDemo(true)} title="Watch the rest of the operation">Watch all</button>
+    </div>
+  );
+}
+
 export function ProcRail() {
   const p = useApp((s) => s.proc); const cs = useApp((s) => s.cs); const coach = useApp((s) => s.coach);
   const { holdAction, pressAction, chooseOption, hint, exitCase } = useApp.getState();
@@ -75,11 +110,15 @@ export function ProcRail() {
         {Array.from({ length: p.n }, (_, i) => <span key={i} className={`h-1.5 flex-1 rounded-pill ${i < p.i || p.done ? 'bg-[#30d158]' : i === p.i ? 'bg-accent' : 'bg-line'}`} />)}
       </div>
       {p.alarm && <AlarmCard a={p.alarm} />}
+      <PhaseStrip />
       <p className="mt-3 text-[12px] font-semibold text-ink-2">Step {p.i + 1} of {p.n}</p>
       <h2 className="mt-1 text-[17px] font-semibold leading-snug" aria-live="polite">{p.done ? 'Finished' : p.text}</h2>
-      {needTool && <p className="mt-2 rounded-xl bg-[#fff4d6] px-3 py-2 text-[13px] text-[#6b4e00]">Take the <b>{lower(TOOLS[p.tool!].name)}</b> from the tray below.</p>}
+      {needTool && (p.showGuide
+        ? <button className="pill pill-primary mt-3 w-full" onClick={() => useApp.getState().pickTool(p.tool!)}><Hand size={16} aria-hidden /> Take the {lower(TOOLS[p.tool!].name)}</button>
+        : <p className="mt-2 rounded-xl bg-[#fff4d6] px-3 py-2 text-[13px] text-[#6b4e00]">Choose the instrument for this step from the tray below.</p>)}
+      {needTool && p.showGuide && <p className="mt-1.5 text-[12px] text-ink-2">{TOOLS[p.tool!].how}</p>}
 
-      {!p.done && p.kind === 'target' && !needTool && <p className="mt-3 text-[14px] text-ink-strong">{p.showGuide ? 'Click the glowing green zone on the heart.' : 'Click the right zone on the heart.'}</p>}
+      {!p.done && p.kind === 'target' && !needTool && <p className="mt-3 text-[14px] text-ink-strong">{p.showGuide ? 'Click the green ring on the heart.' : 'Click the right zone on the heart.'}</p>}
       {!p.done && p.kind === 'points' && !needTool && (
         <p className="mt-3 text-[14px] text-ink-strong" aria-live="polite">
           {p.act === 'cut' ? `Click the marks along the dotted line in order (or click along the line itself). ${p.ptsLeft} to go.`
@@ -135,7 +174,8 @@ export function ProcRail() {
         </section>
       )}
 
-      <div className="mt-5 flex gap-1.5 border-t border-line pt-4">
+      <DemoButtons />
+      <div className="mt-4 flex gap-1.5 border-t border-line pt-4">
         {cs.tm !== 'exam' && !p.done && <button className="chip flex-1 justify-center whitespace-nowrap !px-3 [&_svg]:shrink-0" onClick={hint}><Lightbulb size={14} aria-hidden /> {cs.tm === 'learn' ? 'Show me' : 'Hint (−8)'}</button>}
         <button className="chip flex-1 justify-center whitespace-nowrap !px-3 [&_svg]:shrink-0" aria-pressed={coach} onClick={() => useApp.getState().setCoach(!coach)} title="Coach (H)" aria-keyshortcuts="H"><GraduationCap size={14} aria-hidden /> Coach</button>
         <button className="chip justify-center whitespace-nowrap !px-3 [&_svg]:shrink-0 !border-[#f0c9cc] !text-[#b4232b] hover:!border-[#e59aa0] hover:!bg-[#fff6f6]" onClick={exitCase} title="Stop the procedure"><X size={14} aria-hidden /> Stop</button>

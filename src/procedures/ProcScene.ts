@@ -10,6 +10,8 @@ import type { ProcSnap } from '../app/store';
 export const LAYER_TISSUE = 3, LAYER_DEV = 4, LAYER_JET = 5;
 /** Coronary arteries again, drawn dark on the X-ray while contrast dye is injected (HeartSim enables it). */
 export const LAYER_CONTRAST = 6;
+/** How much of each cannula shows on the workstation (0-1 of its length). */
+export const BENCH_CANNULA = 0.25;
 const UP = new THREE.Vector3(0, 1, 0), _m = new THREE.Matrix4(), _n3 = new THREE.Matrix3(), _v = new THREE.Vector3();
 const noRay = () => {};
 
@@ -71,6 +73,8 @@ export class ProcScene {
     cuts: Map<string, { mesh: THREE.Mesh; n: number }>; cannula: THREE.Mesh[]; stitchGeo: THREE.BufferGeometry };
   /** Hovered target id (set by the pointer handlers in the view). */
   hover: string | null = null;
+  /** The heart on the theatre's workstation: no chest retractor round it, and softer zones (the theatre draws its own marker). */
+  bench = false;
   private pr: number; private avR: number; private vsdR: number;
 
   constructor(private sim: HeartSim, private geo: ProcGeometry) {
@@ -225,8 +229,10 @@ export class ProcScene {
     const all = [...os.sternal, ...os.clamp, ...os.patch, ...os.prosthesis, ...os.ring, ...os.blood, ...os.blades];
     for (const p of all) p.visible = false;
     os.cannula[0].visible = os.cannula[1].visible = o.bypass;
+    // on the workstation only the first part: the theatre's own blood lines carry on from there (BENCH_CANNULA)
+    for (const c of os.cannula) c.geometry.setDrawRange(0, this.bench ? BENCH_CANNULA * 12 * 12 * 6 : Infinity);
     if (!['vsdPatch', 'avr', 'mvRepair'].includes(run.id)) { for (const m of os.marks.values()) m.visible = false; for (const c of os.cuts.values()) c.mesh.visible = false; this.sim.valveHide.clear(); return; }
-    if (o.chest && live && !o.site && !o.clamp) { const t = T.sternum; const M = this.at(add(t.p, [0, -0.06, -0.2]), t.n ?? [0, 0, 1]); for (const p of os.sternal) { p.place(M); p.visible = true; } }
+    if (o.chest && live && !o.site && !o.clamp && !this.bench) { const t = T.sternum; const M = this.at(add(t.p, [0, -0.06, -0.2]), t.n ?? [0, 0, 1]); for (const p of os.sternal) { p.place(M); p.visible = true; } }
     if (o.clamp) {
       const n = nrm(D.valves.aortic.n as V3); const c = add(D.valves.aortic.c as V3, mul(n, 32 * mm));
       const M = this.at(c, [0, 0, 1]).multiply(new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), new THREE.Vector3(...n))));
@@ -451,7 +457,7 @@ export class ProcScene {
       const risky = snap!.riskyPts.includes(id) && snap!.showGuide;
       const small = id !== snap!.target && (snap!.guidePts.length > 0 || snap!.riskyPts.length > 0);
       mat.color.set(cur ? 0x30d158 : risky ? 0xff9f0a : this.hover === id ? 0x64d2ff : 0xffffff);
-      mat.opacity = cur ? 0.45 + 0.3 * pulse : risky ? 0.55 : this.hover === id ? 0.6 : small ? 0.5 : 0.18;
+      mat.opacity = this.bench && !small ? (cur ? 0.1 + 0.08 * pulse : 0.06) : cur ? 0.45 + 0.3 * pulse : risky ? 0.55 : this.hover === id ? 0.6 : small ? 0.5 : 0.18;
     }
   }
 

@@ -5,6 +5,8 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { MonitorRenderer } from './monitorRenderer';
 import { physio, useSuite } from '../app/store';
+import { EngineFeed } from './engineFeed';
+import { useApp } from '../../app/store';
 
 // across the table from the learner, slightly to the right, at eye level (as on a boom in many theatres)
 export const MONITOR_POS = new THREE.Vector3(0.42, 1.42, -1.38);
@@ -22,6 +24,11 @@ export function lookAtMonitor(via: 'hover' | 'gaze' | 'keyboard' | 'voice') {
 export function Monitor3D() {
   const r = useMemo(() => new MonitorRenderer(physio), []);
   const tex = useMemo(() => { const t = new THREE.CanvasTexture(r.canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; }, [r]);
+  // an operation at the heart workstation: the monitor shows that heart
+  const op = useApp((s) => s.station && !!s.proc);
+  const live = useMemo(() => { if (!op) return null; const f = new EngineFeed(physio), rr = new MonitorRenderer(f), t = new THREE.CanvasTexture(rr.canvas); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return { f, rr, t }; }, [op]);
+  useEffect(() => () => live?.t.dispose(), [live]);
+  const map = live?.t ?? tex;
   const glow = useSuite((s) => s.highlight === 'monitor');
   const bezel = useRef<THREE.MeshStandardMaterial>(null);
   const gaze = useRef(0);
@@ -32,9 +39,9 @@ export function Monitor3D() {
   const rotY = Math.atan2(0 - MONITOR_POS.x, 0.45 - MONITOR_POS.z);
   const acc = useRef(0);
   useFrame(({ clock }, dt) => {
-    physio.advance();
+    physio.advance(); live?.f.advance();
     acc.current += dt;
-    if (acc.current >= 1 / 30) { acc.current = 0; if (r.draw()) tex.needsUpdate = true; } // the sweep updates at 30 Hz
+    if (acc.current >= 1 / 30) { acc.current = 0; if (live) { if (live.rr.draw()) live.t.needsUpdate = true; } else if (r.draw()) tex.needsUpdate = true; } // the sweep updates at 30 Hz
     if (bezel.current) bezel.current.emissiveIntensity = glow ? 0.35 + 0.25 * Math.sin(clock.elapsedTime * 4) : 0;
     if (gl.xr.isPresenting) {
       camera.getWorldPosition(tmp.p); camera.getWorldDirection(tmp.f);
@@ -50,14 +57,14 @@ export function Monitor3D() {
         <mesh position={[0, 0, -0.03]}><boxGeometry args={[0.62, 0.395, 0.004]} /><meshStandardMaterial ref={bezel} color="#111316" roughness={0.4} emissive="#2f8cff" emissiveIntensity={0} /></mesh>
         <mesh name="patient-monitor" onPointerOver={() => lookAtMonitor('hover')}>
           <planeGeometry args={[0.6, 0.375]} />
-          <meshBasicMaterial map={tex} toneMapped={false} />
+          <meshBasicMaterial map={map} toneMapped={false} />
         </mesh>
       </group>
       {/* primary monitor on the anaesthesia boom (same picture) */}
       <group position={PRIMARY_POS} rotation-y={Math.PI / 3}>
         <mesh position={[0, 0, 0.0235]} onPointerOver={() => lookAtMonitor('hover')}>
           <planeGeometry args={[0.46, 0.29]} />
-          <meshBasicMaterial map={tex} toneMapped={false} />
+          <meshBasicMaterial map={map} toneMapped={false} />
         </mesh>
       </group>
     </>

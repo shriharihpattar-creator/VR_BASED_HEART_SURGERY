@@ -11,6 +11,7 @@ async def main():
     async with async_playwright() as p:
         b = await p.chromium.launch(executable_path='/usr/bin/google-chrome', args=['--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist'])
         pg = await b.new_page(viewport={'width':1280,'height':760}); errs=[]
+        pg.set_default_timeout(150000)
         pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' else None)
         await pg.goto(BASE + '?seed=3#suite')
         for _ in range(400):
@@ -34,8 +35,11 @@ async def main():
         # the orbit controls replaced (a late scene mount on a slow first load, or leaving a VR session): the heart stays on the stand
         await pg.evaluate("(() => { const c = window.__suite.three.controls(); window.__suite.three.setControls(null); setTimeout(() => window.__suite.three.setControls(c), 600); })()")
         await pg.wait_for_timeout(5000)
+        for _ in range(40):   # the camera eases back over 1.2 s of rendered time (few frames per second here)
+            if abs((await pg.evaluate('window.__suite.stats().eye'))[0] - 0.58) < 0.05: break
+            await pg.wait_for_timeout(1000)
         st = await pg.evaluate("(() => { const a = window.__sim.useApp.getState(); return [a.station, a.screen, window.__suite.three.controls() !== null, window.__suite.stats().eye]; })()")
-        check('stays_when_controls_change', st[0] and st[1] == 'sim' and st[2] and abs(st[3][0] + 0.05) < 0.05 and abs(st[3][2] + 0.1) < 0.05, str(st))
+        check('stays_when_controls_change', st[0] and st[1] == 'sim' and st[2] and abs(st[3][0] - 0.58) < 0.05 and abs(st[3][2] + 0.34) < 0.05, str(st))
         await pg.get_by_role('button', name='X-ray', exact=True).click(); await pg.wait_for_timeout(5000)
         check('xray_view', await pg.evaluate('window.__sim.useApp.getState().view.xray'))
         if SHOTS: await pg.screenshot(path=f'{SHOTS}/st2.jpg', type='jpeg', quality=85)
@@ -50,7 +54,19 @@ async def main():
         await pg.get_by_role('button', name='Aortic valve replacement', exact=True).click(); await pg.wait_for_timeout(8000)
         if SHOTS: await pg.screenshot(path=f'{SHOTS}/st4.jpg', type='jpeg', quality=85)
         txt = await pg.evaluate("document.body.innerText")
-        check('avr_started', await pg.evaluate('window.__sim.useApp.getState().proc && window.__sim.useApp.getState().proc.id') == 'avr' and 'Step 1 of' in txt)
+        check('avr_started', await pg.evaluate('window.__sim.useApp.getState().proc && window.__sim.useApp.getState().proc.id') == 'avr' and 'Step 2 of 14' in txt)
+        # the team works at the stand, the nurse hands over the next instrument and "Do this step for me" carries out a step
+        await pg.evaluate("window.__sim.useApp.getState().pressAction()"); await pg.wait_for_timeout(1500)
+        await pg.evaluate("window.__sim.useApp.getState().pressAction()"); await pg.wait_for_timeout(9000)
+        r = await pg.evaluate("(() => { const s = window.__suite.scene, g = (n) => s.getObjectByName(n); return [g('team-surgeon').position.x, g('nurse-tool').visible, g('step-marker').visible, g('bypass-lines').visible]; })()")
+        check('team_marker_and_bypass', r[0] > -0.2 and all(r[1:]), str(r))
+        await pg.evaluate("[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Do this step for me').click()")
+        for _ in range(60):
+            await pg.wait_for_timeout(1000)
+            if await pg.evaluate('window.__sim.useApp.getState().proc.i') > 3: break
+        await pg.wait_for_timeout(1500)
+        r = await pg.evaluate("(() => { const p = window.__sim.useApp.getState().proc; return [p.i, p.wrong, p.held, window.__suite.scene.getObjectByName('held-tool').visible]; })()")
+        check('do_this_step_for_me', r[0] == 4 and r[1] == 0 and r[3], str(r))
         await pg.evaluate('window.__sim.useApp.getState().exitCase()'); await pg.wait_for_timeout(2000)
         await pg.get_by_role('button', name='Coronary stent', exact=True).click(); await pg.wait_for_timeout(10000)
         f0 = await pg.evaluate('window.__sim.imaging.frames')

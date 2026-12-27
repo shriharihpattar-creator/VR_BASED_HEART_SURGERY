@@ -9,6 +9,8 @@ import { buildSuite, mergeSuite, vertexCounts, MATERIALS, TRANSPARENT, DOOR, TRA
 import { theatreMaterials } from './materials';
 import { physio, useSuite } from '../app/store';
 import type { Rect } from './nav';
+import { useApp } from '../../app/store';
+import { STATION } from '../station/station';
 
 const QUEST = typeof navigator !== 'undefined' && /OculusBrowser|Quest/i.test(navigator.userAgent);
 
@@ -51,8 +53,11 @@ function FieldCamera() {
   const rt = useMemo(() => new THREE.WebGLRenderTarget(QUEST ? 256 : 448, QUEST ? 150 : 256, { colorSpace: THREE.SRGBColorSpace }), []);
   const cam = useMemo(() => { const c = new THREE.PerspectiveCamera(34, 448 / 256, 0.05, 6); c.position.set(-0.6, 1.98, -0.78); c.lookAt(-0.62, 1.1, -0.93); return c; }, []);
   const n = useRef(0);
+  // it films where the work is: the open chest, or the heart on the workstation
+  const station = useApp((a) => a.station);
+  useEffect(() => { if (station) { cam.position.set(STATION.p.x + 0.06, 1.92, STATION.p.z + 0.3); cam.lookAt(STATION.p); } else { cam.position.set(-0.6, 1.98, -0.78); cam.lookAt(-0.62, 1.1, -0.93); } }, [cam, station]);
   useFrame(() => {
-    if (n.current++ % (QUEST ? 12 : 4) !== 0) return;
+    if (n.current++ % ((QUEST ? 12 : 4) * (station ? 2 : 1)) !== 0) return;   // the detailed heart costs more to film
     const xr = gl.xr.enabled, sh = gl.shadowMap.autoUpdate, prev = gl.getRenderTarget();
     gl.xr.enabled = false; gl.shadowMap.autoUpdate = false;
     gl.setRenderTarget(rt); gl.render(scene, cam); gl.setRenderTarget(prev);
@@ -195,7 +200,13 @@ function TrayRing({ glow }: { glow: boolean }) {
 /** One real-time shadow-casting light: the surgical light (~4500 K) on the field and tray. Low fill; the bake does the rest. */
 function TheatreLights() {
   const spot = useRef<THREE.SpotLight>(null);
-  useEffect(() => { const s = spot.current; if (!s) return; s.target.position.set(TRAY.x, TRAY.y, TRAY.z); s.target.updateMatrixWorld(); }, []);
+  // the lamp is turned to the work: the tray and the chest, or the heart on the workstation
+  const station = useApp((a) => a.station);
+  useFrame((_, dt) => {
+    const s = spot.current; if (!s) return; const k = 1 - Math.exp(-dt * 2.5), T = s.target.position;
+    T.set(THREE.MathUtils.lerp(T.x || TRAY.x, station ? STATION.p.x : TRAY.x, k), THREE.MathUtils.lerp(T.y || TRAY.y, station ? STATION.p.y : TRAY.y, k), THREE.MathUtils.lerp(T.z || TRAY.z, station ? STATION.p.z : TRAY.z, k)); s.target.updateMatrixWorld();
+    s.intensity = THREE.MathUtils.lerp(s.intensity, station ? 5.5 : 14, k);   // the heart on its stand is closer to the lamp
+  });
   return (
     <>
       <hemisphereLight args={['#f3f7fb', '#8e979f', 0.35]} />

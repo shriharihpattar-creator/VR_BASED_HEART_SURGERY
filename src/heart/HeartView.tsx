@@ -335,6 +335,7 @@ export function HeartView() {
       syncAcc.current += dt;
       if (syncAcc.current > 0.08 || run.done) { syncAcc.current = 0; st.syncProc(); }
     }
+    if (procRef.current) procRef.current.bench = st.station;
     procRef.current?.update(run, useApp.getState().proc, state.clock.elapsedTime);
     // the simplified heart muscle while it is small inside the body (Quest, Light mode, slow frames)
     // (the see-through X-ray shell always uses it in low detail: it is a soft glow, not a surface)

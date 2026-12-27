@@ -304,6 +304,8 @@ function startProcedure(id: TreatmentId) {
   // catheters are watched through the X-ray view; open-chest and external tools on the closed heart
   useApp.setState({ view: { ...useApp.getState().view, xray: PROCEDURES[id].kind === 'catheter', slice: false, cut: false, explode: false, labels: cs.tm === 'learn' && PROCEDURES[id].kind !== 'catheter' && !OPEN_SURGERY.has(id) } });
   bus.emit({ type: 'homePose' });
+  // at the theatre's workstation the chest is already open and the heart is on its stand: that first step is done
+  if (st.station && OPEN_SURGERY.has(id)) { drive({ a: 'pick', target: 'retractor' }); drive({ a: 'click', target: 'sternum' }); drive({ a: 'putBack' }); }
   st.syncProc();
   st.setMsg(PROCEDURES[id].name, `${PROCEDURES[id].summary} ${session.run.step!.text}`);
 }
