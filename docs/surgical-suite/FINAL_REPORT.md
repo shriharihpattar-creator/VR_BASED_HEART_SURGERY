@@ -246,3 +246,16 @@ See PROGRESS.md "Decisions". Main limitations:
 | Main simulator: `landing.py` · `offline.py` · `audit.py` · `guide_sheets.py` | ALL PASS · OFFLINE PASS · ALL PASS (deep link now opens the workstation; coach with H there; seeded cases there) · ALL PASS (Training opens the workstation's case sheet) |
 | Joystick | 🧪 drag check: the learner moved (-0.3, 0.3) → (-0.46, 0.01) |
 | VR walking / VR workstation panels | 🥽 not tried on a headset (thumbstick walking, snap turn and the app's VR panels inside the Suite) |
+
+### Fix after deploy d7e5ec0 — workstation hand-off on a cold first load
+- Found on the live site (laptop browser): the first open of `#practice/stent` ended in the examination at the skin, with the workstation closed. A second open worked. On a cold load the 3D scene mounts seconds later. When it mounted, it put the chest back to the skin, and the orbit controls that arrived late closed the workstation.
+- Fix:
+  - the hand-off waits for the scene (`sceneReady`, set once the orbit controls are in);
+  - the workstation's app state now follows only its on/off switch, so a camera or controls change no longer closes it;
+  - the chest-view camera move is off while the heart is on the workstation.
+- New check `stays_when_controls_change` swaps the orbit controls during the workstation: the heart stays on the stand and the view stays on it.
+- Re-run on the fixed build:
+  - station, chest, smoke, prep: ALL PASS;
+  - main guide_sheets, audit, landing: ALL PASS;
+  - deep link with 3D model downloads held back 7 s: workstation open, stent running, chest at level 4;
+  - unit tests: 227/227; lint and tsc: clean.

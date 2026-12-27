@@ -79,20 +79,14 @@ export function HeartStation() {
   const placed = useRef(false);
   // enter: the app's heart model in its "heart" space (so the views apply), the camera eased over to the stand;
   // leave: the operation stopped, the camera's field of view and the app's screen put back
+  // the app's state follows the switch alone (a camera or orbit controls arriving late must not close the workstation)
   useEffect(() => {
     if (!on) return;
     placed.current = false;
-    const fov0 = camera.fov, prevScreen = useApp.getState().screen, minD = controls?.minDistance ?? 0.2;
+    const prevScreen = useApp.getState().screen;
     useApp.setState({ screen: 'sim', space: 'heart', sound: false, pick: null, view: { xray: false, slice: false, cut: false, explode: false, elec: false, flow: true, labels: false } });
     useApp.getState().setMsg('Heart workstation', 'The heart, out of the chest. Drag to turn round it, scroll to zoom (zoom into a wall to go inside). Pick a view, a chamber or an operation on the left.');
     world.transition = 1;
-    let raf = 0;
-    if (!gl.xr.isPresenting && controls) {
-      const fromP = camera.position.clone(), fromT = controls.target.clone(), t0 = performance.now();
-      controls.minDistance = 0.06;
-      const tick = () => { const k = Math.min(1, (performance.now() - t0) / 1200), e = k * k * (3 - 2 * k); camera.position.lerpVectors(fromP, STATION_VIEW.eye, e); controls.target.lerpVectors(fromT, STATION_VIEW.target, e); controls.update(); if (k < 1) raf = requestAnimationFrame(tick); };
-      raf = requestAnimationFrame(tick);
-    }
     // the procedure's keys (arrows push or turn the device, Space holds, Enter presses, 1-4 answer; H the coach) come
     // before the Suite's walking keys while an operation runs
     const key = (down: boolean) => (e: KeyboardEvent) => {
@@ -108,11 +102,26 @@ export function HeartStation() {
       if (a.cs?.stage === 'done' && b.cs?.stage !== 'done' && a.cs.treatment) useSuite.getState().log({ type: 'station', payload: { action: `finished: ${a.cs.treatment}` } });
     });
     return () => {
-      cancelAnimationFrame(raf); unsub(); window.removeEventListener('keydown', kd, true); window.removeEventListener('keyup', ku, true);
+      unsub(); window.removeEventListener('keydown', kd, true); window.removeEventListener('keyup', ku, true);
       if (useApp.getState().cs) useApp.getState().exitCase();
       useApp.setState({ inside: null, tour: false, station: false, screen: prevScreen });
+    };
+  }, [on]);
+  // the camera eased over to the stand, and put back on leaving
+  useEffect(() => {
+    if (!on) return;
+    const fov0 = camera.fov, minD = controls?.minDistance ?? 0.2;
+    let raf = 0;
+    if (!gl.xr.isPresenting && controls) {
+      const fromP = camera.position.clone(), fromT = controls.target.clone(), t0 = performance.now();
+      controls.minDistance = 0.06;
+      const tick = () => { const k = Math.min(1, (performance.now() - t0) / 1200), e = k * k * (3 - 2 * k); camera.position.lerpVectors(fromP, STATION_VIEW.eye, e); controls.target.lerpVectors(fromT, STATION_VIEW.target, e); controls.update(); if (k < 1) raf = requestAnimationFrame(tick); };
+      raf = requestAnimationFrame(tick);
+    }
+    return () => {
+      cancelAnimationFrame(raf);
       camera.fov = fov0; camera.updateProjectionMatrix();
-      if (controls) { controls.minDistance = minD; if (!gl.xr.isPresenting) { camera.position.set(-0.58, 1.74, -0.56); controls.target.set(-0.61, 1.1, -0.92); controls.update(); } }
+      if (controls) { controls.minDistance = minD; if (!gl.xr.isPresenting && !useApp.getState().station) { camera.position.set(-0.58, 1.74, -0.56); controls.target.set(-0.61, 1.1, -0.92); controls.update(); } }
       if (gl.domElement) gl.domElement.style.cursor = '';
     };
   }, [on, camera, gl, controls]);

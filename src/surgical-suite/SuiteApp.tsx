@@ -29,7 +29,7 @@ import { Monitor3D, lookAtMonitor } from './monitoring/Monitor3D';
 import { ExamHeart } from './anatomy/ExamHeart';
 import { TIMEOUT_ITEMS } from './dialogue/timeout';
 import { HeartStation, XrayScreen, setStation } from './station/HeartStation';
-import { stationRequest } from './station/stationRequest';
+import { stationRequest, sceneReady } from './station/stationRequest';
 import { useApp } from '../app/store';
 import { bus } from '../app/bus';
 import { HeartWorkbench, InfoCard } from '../ui/SimScreen';
@@ -65,6 +65,7 @@ const STAGE_NAME: Partial<Record<Stage, string>> = {
 /** Test hook: window.__suite.project(x, y, z) → CSS pixel position of a world point (used by the E2E tests). */
 function ProbeHook() {
   const { camera, gl, scene } = useThree();
+  const get = useThree((t) => t.get), set = useThree((t) => t.set);
   useEffect(() => {
     const w = window as unknown as { __suite?: Record<string, unknown> };
     w.__suite = w.__suite ?? {};
@@ -72,6 +73,8 @@ function ProbeHook() {
     w.__suite.stats = () => ({ calls: gl.info.render.calls, triangles: gl.info.render.triangles, geometries: gl.info.memory.geometries, textures: gl.info.memory.textures,
       team: (scene.getObjectByName('team')?.children.length ?? 0), eye: camera.position.toArray().map((x) => Math.round(x * 100) / 100) });
     w.__suite.scene = scene;
+    // test hook: the canvas's own state (an E2E test swaps the orbit controls the way a late mount or leaving VR does)
+    w.__suite.three = { controls: () => get().controls, setControls: (c: unknown) => set({ controls: c as never }) };
     w.__suite.chestPoint = (name: string, u = 0.5) => (name === 'spread' ? SPREAD_AT : name === 'phold' ? PERI_MARK : cutPoint(name as 'skin', u)).toArray();
     // test hook: render one frame from another viewpoint and return it as a JPEG data URL (does not move the learner)
     w.__suite.snap = (eye: number[], target: number[], fov = 30) => {
@@ -81,7 +84,7 @@ function ProbeHook() {
     };
     w.__suite.objectPos = (name: string) => { const o = scene.getObjectByName(name); return o ? o.getWorldPosition(new THREE.Vector3()).toArray() : null; };
     w.__suite.project = (x: number, y: number, z: number) => { const v = new THREE.Vector3(x, y, z).project(camera); const r = gl.domElement.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; };
-  }, [camera, gl, scene]);
+  }, [camera, gl, scene, get, set]);
   return null;
 }
 
@@ -375,6 +378,18 @@ function Overlay({ onExit }: { onExit: () => void }) {
   );
 }
 
+/** Marks the 3D scene as mounted once the orbit controls are in (or a headset session runs); see sceneReady. */
+function SceneReady() {
+  const get = useThree((t) => t.get);
+  useEffect(() => {
+    let id = 0;
+    const check = () => { const t = get(); if (t.controls || t.gl.xr.isPresenting) sceneReady.ok = true; else id = window.setTimeout(check, 100); };
+    check();
+    return () => { window.clearTimeout(id); sceneReady.ok = false; };
+  }, [get]);
+  return null;
+}
+
 export default function SuiteApp({ onExit }: { onExit: () => void }) {
   const [gen, setGen] = useState(0); const restart = useCallback(() => setGen((g) => g + 1), []);
   const stage = useSuite((s) => s.stage);
@@ -413,16 +428,20 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
       walkIn(); useSuite.getState().enter();
       timers.push(window.setTimeout(() => {
         useSuite.getState().skipPrep(); useSuite.getState().chooseScenario(SCENARIOS[0]); useSuite.getState().go('ANATOMY_EXAM');
-        timers.push(window.setTimeout(() => {
+        // the 3D scene first (a cold first load mounts it seconds later, and its first effects reset the chest)
+        const open = () => {
+          if (!sceneReady.ok) { timers.push(window.setTimeout(open, 200)); return; }
           useSuite.getState().skipTimeout(); useAnatomy.getState().set(LEVELS.length - 1); setStation(true);
           const run = () => {
-            if (useApp.getState().heartLoad.state !== 'ready' || !useApp.getState().station) { timers.push(window.setTimeout(run, 300)); return; }
+            if (useApp.getState().heartLoad.state !== 'ready' || !useApp.getState().station) { if (!useApp.getState().station) setStation(true); timers.push(window.setTimeout(run, 300)); return; }
+            if (useAnatomy.getState().level !== LEVELS.length - 1) useAnatomy.getState().set(LEVELS.length - 1);
             if (req.kind === 'proc') useApp.getState().practise(req.id, { surprise: req.surprise });
             else if (req.kind === 'tour') { useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); }
             else if (req.kind === 'case') useApp.getState().setSheet('newcase');
           };
           timers.push(window.setTimeout(run, 1500));
-        }, 900));
+        };
+        timers.push(window.setTimeout(open, 900));
       }, 700));
     }
     return () => { timers.forEach((t) => window.clearTimeout(t)); window.removeEventListener('keydown', onKey); useSuite.getState().resetAll(); useFirstPerson.getState().set({ suite: false, gloves: false, gown: false }); };
@@ -452,6 +471,7 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
               <Instruments active={!station && (stage === 'SKILLS' || stage === 'ANATOMY_EXAM')} />
               <HeartStation />
               <XrayScreen />
+              <SceneReady />
               <Patient chestOpen={level >= 1} />
               <AnatomyLayers level={level} interactive={stage === 'ANATOMY_EXAM'} />
               <IfInSessionMode allow={['immersive-vr']}>{!station && <XRStagePanel />}<GownBody /></IfInSessionMode>

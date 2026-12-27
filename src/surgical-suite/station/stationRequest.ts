@@ -5,6 +5,9 @@ import { useSuiteRoute } from '../route';
 
 export type StationRequest = { kind: 'proc'; id: TreatmentId; surprise: boolean } | { kind: 'tour' } | { kind: 'case' } | { kind: 'open' };
 export const stationRequest: { pending: StationRequest | null } = { pending: null };
+/** Set once the Suite's 3D scene has mounted (with its orbit controls, or in a headset): the hand-off waits for it, since
+ * on a cold first load the scene mounts seconds later and its first effects put the chest back to the skin. */
+export const sceneReady = { ok: false };
 
 export function openStation(req: StationRequest) {
   stationRequest.pending = req;

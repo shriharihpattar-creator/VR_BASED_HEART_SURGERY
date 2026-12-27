@@ -11,6 +11,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { loadBodyIndex, loadLayer, loadLayerLo, type BodyIndex, type PartInfo } from '../../body/bodyData';
 import { PATIENT_MATRIX, HEART_BODY } from './Patient';
 import { useSuite } from '../app/store';
+import { useApp } from '../../app/store';
 
 const QUEST = typeof navigator !== 'undefined' && /OculusBrowser|Quest/i.test(navigator.userAgent);
 (THREE.BufferGeometry.prototype as unknown as { computeBoundsTree: unknown }).computeBoundsTree = computeBoundsTree;
@@ -167,8 +168,11 @@ export function AnatomyLayers({ level, interactive }: { level: number; interacti
   // is exposed, a close view over the chest for the examination
   const { camera, controls, gl } = useThree() as unknown as { camera: THREE.Camera; controls: { target: THREE.Vector3 } | null; gl: THREE.WebGLRenderer };
   const exposed = level >= LEVELS.length - 1;
+  // not while the heart is on the workstation (the workstation has its own view; this would pull the camera back over
+  // the chest whenever the orbit controls change)
+  const station = useApp((a) => a.station);
   useEffect(() => {
-    if (!interactive || gl.xr.isPresenting || !controls) return;
+    if (!interactive || station || gl.xr.isPresenting || !controls) return;
     const fromP = camera.position.clone(), fromT = controls.target.clone();
     // close view: from above the chest, a little towards the learner's side, so the view goes straight into the opening
     const toP = exposed ? new THREE.Vector3(-0.58, 1.74, -0.56) : CHEST_VIEW.eye.clone();
@@ -177,7 +181,7 @@ export function AnatomyLayers({ level, interactive }: { level: number; interacti
     const tick = () => { const k = Math.min(1, (performance.now() - t0) / 1200); const e = k * k * (3 - 2 * k); camera.position.lerpVectors(fromP, toP, e); controls.target.lerpVectors(fromT, toT, e); if (k < 1) raf = requestAnimationFrame(tick); };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [interactive, camera, controls, gl, exposed]);
+  }, [interactive, station, camera, controls, gl, exposed]);
 
   const toBody = useMemo(() => PATIENT_MATRIX.clone().invert(), []);
   const pick = (l: LayerMesh | null) => (e: ThreeEvent<PointerEvent>) => {

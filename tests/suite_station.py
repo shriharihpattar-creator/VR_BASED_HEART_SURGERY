@@ -31,6 +31,11 @@ async def main():
         check('heart_on_workstation', st[0] and st[1] == 'heart' and abs(st[2][0] - 0.36) < 0.02 and abs(st[2][2] + 0.76) < 0.02, str(st))
         txt = await pg.evaluate("document.body.innerText")
         check('workbench_panel', 'Heart workstation' in txt and 'Go inside' in txt and 'Aortic valve replacement' in txt and 'Coronary stent' in txt)
+        # the orbit controls replaced (a late scene mount on a slow first load, or leaving a VR session): the heart stays on the stand
+        await pg.evaluate("(() => { const c = window.__suite.three.controls(); window.__suite.three.setControls(null); setTimeout(() => window.__suite.three.setControls(c), 600); })()")
+        await pg.wait_for_timeout(5000)
+        st = await pg.evaluate("(() => { const a = window.__sim.useApp.getState(); return [a.station, a.screen, window.__suite.three.controls() !== null, window.__suite.stats().eye]; })()")
+        check('stays_when_controls_change', st[0] and st[1] == 'sim' and st[2] and abs(st[3][0] + 0.05) < 0.05 and abs(st[3][2] + 0.1) < 0.05, str(st))
         await pg.get_by_role('button', name='X-ray', exact=True).click(); await pg.wait_for_timeout(5000)
         check('xray_view', await pg.evaluate('window.__sim.useApp.getState().view.xray'))
         if SHOTS: await pg.screenshot(path=f'{SHOTS}/st2.jpg', type='jpeg', quality=85)
