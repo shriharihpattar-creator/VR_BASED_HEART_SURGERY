@@ -58,8 +58,8 @@ function Effects({ onSlow }: { onSlow: () => void }) {
     if (gl.xr.isPresenting) { gl.render(scene, camera); return; }
     if (n.current++ % 120 === 0) gain(SCREEN_GAIN);
     fx.comp.render(dt);
-    // slow for about two seconds of frames in view: the plain picture from now on
-    if (WISH !== 'on' && n.current > 30 && document.visibilityState === 'visible' && document.hasFocus()) { slow.current = dt * 1000 > SLOW_MS ? slow.current + 1 : Math.max(0, slow.current - 2); if (slow.current > 40) onSlow(); }
+    // about three seconds of slow frames in view (after the first few, which compile shaders): the plain picture from now on
+    if (WISH !== 'on' && n.current > 6 && document.visibilityState === 'visible') { slow.current = dt * 1000 > SLOW_MS ? slow.current + Math.min(dt, 1) : Math.max(0, slow.current - 2 * dt); if (slow.current > 3) onSlow(); }
   }, 1);
   return null;
 }
