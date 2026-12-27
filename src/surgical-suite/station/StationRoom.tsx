@@ -19,6 +19,7 @@ import { nav, standAt } from '../environment/Navigation';
 import { xrStore } from '../../vr/xrStore';
 import { STATION } from './station';
 import { useDemo } from './demo';
+import { RollerPumps } from '../environment/InstrumentSets';
 import { DRAPE_GRID, DRAPE_H } from '../environment/drapeHeight';
 
 const V3 = THREE.Vector3;
@@ -185,15 +186,14 @@ const onDrape = (x: number, z: number) => {
 };
 const HLM = { x: 2.05, z: 0.75 };
 function HeartLungMachine() {
-  const g = useRef<THREE.Group>(null), rot = useRef<(THREE.Group | null)[]>([]), lines = useRef<THREE.Group>(null);
+  const g = useRef<THREE.Group>(null), lines = useRef<THREE.Group>(null);
   const { tex, ctx } = useMemo(() => { const c = document.createElement('canvas'); c.width = 384; c.height = 256; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return { tex: t, ctx: c.getContext('2d')! }; }, []);
   const mats = useMemo(() => ['#b3121f', '#4d1024'].map((color) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.18, clearcoat: 1, metalness: 0 })), []);
   const last = useRef({ on: null as boolean | null, key: '', t: 0 });
   useEffect(() => () => { tex.dispose(); mats.forEach((m) => m.dispose()); lines.current?.children.forEach((c) => (c as THREE.Mesh).geometry.dispose()); }, [tex, mats]);
-  useFrame(({ clock }, dt) => {
+  useFrame(({ clock }) => {
     const run = session.run, on = !!run?.d.open.bypass, sim = world.sim, L = last.current;
     if (g.current) g.current.visible = true;
-    if (on) rot.current.forEach((r, i) => { if (r) r.rotation.y += dt * (i < 2 ? 5.5 : 2.2); });
     if (L.on !== on) {
       L.on = on; ctx.fillStyle = '#071014'; ctx.fillRect(0, 0, 384, 256); ctx.textAlign = 'left';
       ctx.fillStyle = on ? '#39e75f' : '#7d8791'; ctx.font = `600 30px ${FONT}`; ctx.fillText(on ? 'ON BYPASS' : 'STANDBY', 24, 50);
@@ -217,12 +217,7 @@ function HeartLungMachine() {
   const noRay = () => {};
   return (
     <group ref={g} name="heart-lung-live">
-      {[0, 1, 2, 3, 4].map((i) => (
-        <group key={i} ref={(r) => { rot.current[i] = r; }} position={[HLM.x - 0.44 + i * 0.22, 0.985, HLM.z]}>
-          <mesh><boxGeometry args={[0.15, 0.014, 0.026]} /><meshStandardMaterial color="#d6dade" metalness={0.8} roughness={0.3} /></mesh>
-          {[-1, 1].map((s) => <mesh key={s} position={[s * 0.066, 0, 0]}><cylinderGeometry args={[0.014, 0.014, 0.022, 16]} /><meshStandardMaterial color="#2f6fb5" roughness={0.5} /></mesh>)}
-        </group>
-      ))}
+      <RollerPumps x={HLM.x - 0.44} y={0.985} z={HLM.z} speed={(i) => (session.run?.d.open.bypass ? (i < 2 ? 5.5 : 2.2) : 0)} />
       <mesh position={[HLM.x + 0.25, 1.352, HLM.z + 0.03]} rotation={[0.15, Math.PI, 0]}><planeGeometry args={[0.38, 0.255]} /><meshBasicMaterial map={tex} toneMapped={false} /></mesh>
       <group ref={lines} visible={false} name="bypass-lines">{mats.map((m, i) => <mesh key={i} material={m} raycast={noRay} castShadow frustumCulled={false}><bufferGeometry /></mesh>)}</group>
     </group>

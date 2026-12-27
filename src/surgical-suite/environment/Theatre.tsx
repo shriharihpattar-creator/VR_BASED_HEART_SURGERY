@@ -9,6 +9,7 @@ import { buildSuite, mergeSuite, vertexCounts, MATERIALS, TRANSPARENT, DOOR, TRA
 import { theatreMaterials } from './materials';
 import { physio, useSuite } from '../app/store';
 import type { Rect } from './nav';
+import { InstrumentSets } from './InstrumentSets';
 import { loaded } from '../../ui/curtain';
 import { useApp } from '../../app/store';
 import { STATION } from '../station/station';
@@ -101,6 +102,9 @@ function Sign({ text, position, rotation }: { text: string; position: [number, n
   return <mesh position={position} rotation={rotation}><planeGeometry args={[0.6, 0.15]} /><meshStandardMaterial map={tex} roughness={0.5} /></mesh>;
 }
 
+/** What casts a shadow: the furniture and equipment, not the room's shell, the lights or clear things. */
+const CASTS = new Set(['steel', 'steelDark', 'white', 'offWhite', 'grey', 'graphite', 'black', 'rubber', 'drape', 'gelPad', 'screen', 'red', 'blueAccent', 'tubeRed', 'tubeBlue', 'apron', 'wood']);
+
 /** Hermetic sliding door: slides along the theatre side of the wall when someone is within 1.5 m. */
 function SlidingDoor({ open }: { open: () => boolean }) {
   const leaf = useRef<THREE.Group>(null);
@@ -176,7 +180,7 @@ export function Theatre({ variant, doorOpen, onColliders, onFloorDoubleClick, tr
   return (
     <group name="theatre">
       {MATERIALS.filter((k) => built.merged[k]).map((k) => (
-        <mesh key={k} name={`theatre-${k}`} geometry={built.merged[k]} material={mats.byKey[k]} receiveShadow={!TRANSPARENT.has(k)}
+        <mesh key={k} name={`theatre-${k}`} geometry={built.merged[k]} material={mats.byKey[k]} receiveShadow={!TRANSPARENT.has(k)} castShadow={CASTS.has(k)}
           renderOrder={TRANSPARENT.has(k) ? 2 : 0} onDoubleClick={k === 'floor' ? onFloor : undefined} />
       ))}
       <SlidingDoor open={doorOpen} />
@@ -185,6 +189,7 @@ export function Theatre({ variant, doorOpen, onColliders, onFloorDoubleClick, tr
       <CountBoard />
       <Sign text="Scrub area" position={[-3.44, 2.05, 4.15]} rotation={[0, Math.PI / 2, 0]} />
       <Sign text="Theatre 1" position={[-0.2, 2.25, 3.52]} rotation={[0, 0, 0]} />
+      <InstrumentSets />
       <TheatreLights />
       <TrayRing glow={!!trayGlow} />
     </group>
@@ -196,6 +201,15 @@ function TrayRing({ glow }: { glow: boolean }) {
   const m = useRef<THREE.MeshPhysicalMaterial>(null);
   useFrame(({ clock }) => { if (m.current) m.current.emissiveIntensity = glow ? 0.35 + 0.25 * Math.sin(clock.elapsedTime * 4) : 0; });
   return <mesh position={[TRAY.x, TRAY.y + 0.0245, TRAY.z]} rotation-x={-Math.PI / 2}><ringGeometry args={[0.072, 0.085, 48]} /><meshPhysicalMaterial ref={m} color="#cfd4d8" metalness={0.8} roughness={0.3} emissive="#2f8cff" emissiveIntensity={0} /></mesh>;
+}
+
+/** Shadow maps: the surgical light, and the ceiling canopy's soft light for the whole room (people and equipment stand on
+ *  the floor instead of floating). Refreshed every second frame; none on the Quest. */
+function ShadowClock() {
+  const gl = useThree((t) => t.gl); const n = useRef(0);
+  useEffect(() => { if (QUEST) return; gl.shadowMap.autoUpdate = false; gl.shadowMap.needsUpdate = true; return () => { gl.shadowMap.autoUpdate = true; }; }, [gl]);
+  useFrame(() => { if (!QUEST && n.current++ % 2 === 0) gl.shadowMap.needsUpdate = true; });
+  return null;
 }
 
 /** One real-time shadow-casting light: the surgical light (~4500 K) on the field and tray. Low fill; the bake does the rest. */
@@ -212,9 +226,13 @@ function TheatreLights() {
     <>
       <hemisphereLight args={['#f3f7fb', '#8e979f', 0.35]} />
       {/* the canopy's light on people and loose objects (static surfaces already have it baked) */}
-      <directionalLight position={[0.8, 3.0, 1.2]} intensity={1.5} color="#f4f8ff" />
+      <directionalLight position={[0.8, 3.0, 1.2]} intensity={0.7} color="#f4f8ff" />
+      {/* the same light from almost straight above, with shadows; it starts below the ceiling canopy, so that casts none */}
+      <directionalLight position={[0.3, 2.35, 0.2]} intensity={0.8} color="#f4f8ff" castShadow={!QUEST} shadow-mapSize-width={2048} shadow-mapSize-height={2048}
+        shadow-camera-left={-3.6} shadow-camera-right={3.6} shadow-camera-top={3.6} shadow-camera-bottom={-3.6} shadow-camera-near={0} shadow-camera-far={3.2} shadow-radius={5} shadow-bias={-0.0006} shadow-normalBias={0.03} />
+      <ShadowClock />
       <spotLight ref={spot} position={[0.45, 2.1, -0.42]} angle={0.55} penumbra={0.7} intensity={14} decay={2} color="#fff1e2"
-        castShadow={!QUEST} shadow-mapSize-width={1024} shadow-mapSize-height={1024} shadow-bias={-0.0004} shadow-normalBias={0.02} />
+        castShadow={!QUEST} shadow-mapSize-width={1024} shadow-mapSize-height={1024} shadow-camera-near={0.25} shadow-camera-far={3} shadow-radius={3} shadow-bias={-0.0004} shadow-normalBias={0.02} />
     </>
   );
 }

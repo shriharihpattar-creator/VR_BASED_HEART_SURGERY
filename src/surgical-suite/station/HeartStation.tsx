@@ -39,8 +39,8 @@ function Stand() {
   const y = STATION.p.y - 0.1;
   return (
     <group name="heart-station-stand" position={[STATION.p.x, 0, STATION.p.z]}>
-      <mesh material={steel} position={[0, y, 0]}><cylinderGeometry args={[0.085, 0.055, 0.035, 40, 1, true]} /></mesh>
-      <mesh material={towel} position={[0, y + 0.005, 0]}><cylinderGeometry args={[0.079, 0.052, 0.028, 40]} /></mesh>
+      <mesh castShadow receiveShadow material={steel} position={[0, y, 0]}><cylinderGeometry args={[0.085, 0.055, 0.035, 40, 1, true]} /></mesh>
+      <mesh receiveShadow material={towel} position={[0, y + 0.005, 0]}><cylinderGeometry args={[0.079, 0.052, 0.028, 40]} /></mesh>
       {/* folded sterile towels under the bowl, on the drape */}
       <mesh material={towel} position={[0, y - 0.075, 0]} castShadow receiveShadow><cylinderGeometry args={[0.045, 0.062, 0.13, 36]} /></mesh>
     </group>
@@ -135,7 +135,9 @@ export function HeartStation() {
     if (!on) return;
     world.transition = 1;
     const sim = world.sim;
-    if (sim && placed.current !== sim) { sim.HOME.p.copy(STATION.p); sim.HOME.s = STATION.s; sim.setHome(); placed.current = sim; }
+    if (sim && placed.current !== sim) { sim.HOME.p.copy(STATION.p); sim.HOME.s = STATION.s; sim.setHome(); placed.current = sim;
+      // the heart throws its shadow on the towel and the drape (its solid parts; the see-through ones and markers do not)
+      sim.heart.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !(Array.isArray(m.material) ? m.material[0] : m.material).transparent) m.castShadow = true; }); }
     const ins = !!useApp.getState().inside && !!sim;
     if (ins !== insideNow.current) {
       insideNow.current = ins;
