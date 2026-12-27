@@ -29,6 +29,7 @@ import { Monitor3D, lookAtMonitor } from './monitoring/Monitor3D';
 import { ExamHeart } from './anatomy/ExamHeart';
 import { TIMEOUT_ITEMS } from './dialogue/timeout';
 import { HeartStation, XrayScreen, setStation } from './station/HeartStation';
+import { loaded } from '../ui/curtain';
 import { stationRequest, sceneReady } from './station/stationRequest';
 import { useApp } from '../app/store';
 import { bus } from '../app/bus';
@@ -249,6 +250,21 @@ function AudioControls() {
   );
 }
 
+/** Where the learner is in the whole visit. */
+const JOURNEY: [string, Stage[]][] = [['Meet the team', ['ENTRY', 'TEAM_BRIEFING']], ['Get ready', ['PREP_CAP_MASK', 'SCRUB', 'GOWN_GLOVE', 'SCENARIO_SELECT']], ['Operate', ['ANATOMY_EXAM', 'SKILLS']], ['Results', ['COMPLETE', 'SIGN_OUT', 'REPORT']]];
+function Journey({ stage, station }: { stage: Stage; station: boolean }) {
+  const at = station ? 2 : JOURNEY.findIndex(([, l]) => l.includes(stage)); if (at < 0) return null;
+  return (
+    <ol className="pointer-events-auto hidden items-center gap-3 rounded-full border border-[#e6e8eb] bg-white/95 px-4 py-2 text-[12px] min-[1360px]:flex" aria-label="Your progress">
+      {JOURNEY.map(([n], i) => (
+        <li key={n} aria-current={i === at ? 'step' : undefined} className={`flex items-center gap-1.5 transition-colors duration-300 ${i === at ? 'font-semibold text-[#111]' : i < at ? 'text-[#1f7a45]' : 'text-[#6b7079]'}`}>
+          <span className={`h-1.5 rounded-full transition-all duration-500 ${i === at ? 'w-4 bg-[#ce1126]' : i < at ? 'w-1.5 bg-[#1f7a45]' : 'w-1.5 bg-[#cfd3d9]'}`} />{n}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 function Overlay({ onExit }: { onExit: () => void }) {
   const s = useSuite();
   const vr = useVRSupport();
@@ -271,8 +287,9 @@ function Overlay({ onExit }: { onExit: () => void }) {
       <header className="pointer-events-none fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-3 px-4">
         <button className="pill pointer-events-auto !bg-white/95 border border-[#e6e8eb]" onClick={onExit} aria-label="Leave the Surgical Suite"><ArrowLeft size={16} aria-hidden /> Simulator</button>
         <div className="pointer-events-auto hidden rounded-full border border-[#e6e8eb] bg-white/95 px-4 py-2 text-[13px] sm:block">
-          <b>Surgical Suite</b><span className="ml-2 text-[#6b7079]">{STAGE_NAME[s.stage] ?? s.stage}</span>
+          <b>Surgical Suite</b><span key={s.stage + String(station)} className="ui-in ml-2 inline-block text-[#6b7079]">{station ? 'Heart workstation' : STAGE_NAME[s.stage] ?? s.stage}</span>
         </div>
+        <Journey stage={s.stage} station={station} />
         <div className="flex-1" />
         {canStop && (s.paused
           ? <button className="pill pointer-events-auto !bg-white/95 border border-[#e6e8eb]" onClick={s.resume}><Play size={16} aria-hidden /> Resume</button>
@@ -298,10 +315,12 @@ function Overlay({ onExit }: { onExit: () => void }) {
         </div>
       )}
       {!station && s.stage !== 'REPORT' && (
-        <section className="fixed bottom-4 left-4 z-30 w-[min(340px,calc(100vw-32px))] rounded-[20px] border border-[#e6e8eb] bg-white/[0.96] p-4 shadow-[0_18px_40px_-20px_rgba(16,18,22,0.35)]" aria-label="Current stage">
+        <section className="ui-in-left fixed bottom-4 left-4 z-30 w-[min(340px,calc(100vw-32px))] rounded-[20px] border border-[#e6e8eb] bg-white/[0.96] p-4 shadow-[0_18px_40px_-20px_rgba(16,18,22,0.35)]" aria-label="Current stage">
           <p className="text-[12px] font-semibold text-[#ce1126]">{LABEL}</p>
+          <div key={s.stage} className="ui-in">
           <h1 className="mt-1 text-[20px] font-semibold tracking-[-0.01em] text-[#111]">{STAGE_NAME[s.stage] ?? s.stage}</h1>
           <p className="mt-1.5 text-[14px] leading-relaxed text-[#3d4148]">{stageText(s.stage)}</p>
+          </div>
           {s.stage === 'SCENARIO_SELECT' && (
             <div className="mt-3 flex gap-1" role="radiogroup" aria-label="Mode">
               {(['guided', 'assessment'] as const).map((m) => (
@@ -362,8 +381,8 @@ function Overlay({ onExit }: { onExit: () => void }) {
 
       {s.stage !== 'REPORT' && s.stage !== 'ENTRY' && !station && <Joystick />}
       {s.subtitle && s.stage !== 'REPORT' && (
-        <div className="pointer-events-none fixed bottom-6 left-1/2 z-30 w-[min(640px,calc(100vw-32px))] -translate-x-1/2 max-md:bottom-auto max-md:top-16" aria-live="polite" role="status">
-          <div className="rounded-[16px] bg-[#111]/[0.86] px-4 py-3 text-white md:ml-[220px]">
+        <div className={`pointer-events-none fixed left-1/2 z-30 w-[min(640px,calc(100vw-32px))] -translate-x-1/2 transition-[bottom] duration-300 max-md:bottom-auto max-md:top-16 ${station && inProc ? 'bottom-44' : 'bottom-6'}`} aria-live="polite" role="status">
+          <div key={s.subtitle.text} className="ui-in rounded-[16px] bg-[#111]/[0.86] px-4 py-3 text-white md:ml-[220px]">
             <p className="text-[12px] font-semibold text-[#ffb4ab]">{s.subtitle.name}{s.subtitle.tier === 0 ? ' · subtitles only' : ''}</p>
             <p className="mt-0.5 text-[15px] leading-snug" data-testid="suite-subtitle">{s.subtitle.text}</p>
           </div>
@@ -433,18 +452,19 @@ export default function SuiteApp({ onExit }: { onExit: () => void }) {
           if (!sceneReady.ok) { timers.push(window.setTimeout(open, 200)); return; }
           useSuite.getState().skipTimeout(); useAnatomy.getState().set(LEVELS.length - 1); setStation(true);
           const run = () => {
-            if (useApp.getState().heartLoad.state !== 'ready' || !useApp.getState().station) { if (!useApp.getState().station) setStation(true); timers.push(window.setTimeout(run, 300)); return; }
+            if (!loaded.heart || !useApp.getState().station) { if (!useApp.getState().station) setStation(true); timers.push(window.setTimeout(run, 300)); return; }
             if (useAnatomy.getState().level !== LEVELS.length - 1) useAnatomy.getState().set(LEVELS.length - 1);
             if (req.kind === 'proc') useApp.getState().practise(req.id, { surprise: req.surprise });
             else if (req.kind === 'tour') { useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); }
             else if (req.kind === 'case') useApp.getState().setSheet('newcase');
+            timers.push(window.setTimeout(() => { loaded.station = true; }, 500));
           };
           timers.push(window.setTimeout(run, 1500));
         };
         timers.push(window.setTimeout(open, 900));
       }, 700));
     }
-    return () => { timers.forEach((t) => window.clearTimeout(t)); window.removeEventListener('keydown', onKey); useSuite.getState().resetAll(); useFirstPerson.getState().set({ suite: false, gloves: false, gown: false }); };
+    return () => { loaded.station = true; timers.forEach((t) => window.clearTimeout(t)); window.removeEventListener('keydown', onKey); useSuite.getState().resetAll(); useFirstPerson.getState().set({ suite: false, gloves: false, gown: false }); };
   }, []);
   const exit = () => { void xrStore.getState().session?.end(); onExit(); };
   return (

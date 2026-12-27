@@ -13,7 +13,7 @@ import { world } from '../../app/world';
 import { session } from '../../procedures/session';
 import { imaging } from '../../procedures/Imaging';
 import { VRPanel, VRImaging } from '../../vr/VRPanel';
-import { useSuite } from '../app/store';
+import { scheduler, useSuite } from '../app/store';
 import { procKey } from '../../ui/useShortcuts';
 import { STATION, STATION_VIEW } from './station';
 import { StationRoom } from './StationRoom';
@@ -25,6 +25,8 @@ export function setStation(on: boolean) {
   if (!on) stopDemo();
   if (!on && useApp.getState().cs) useApp.getState().exitCase();
   useApp.setState({ station: on, inside: null, tour: false });
+  // what the team was saying about the chest no longer fits
+  if (on) { scheduler.reset(); useSuite.setState({ subtitle: null }); }
   useSuite.getState().log({ type: 'station', payload: { action: on ? 'heart to the workstation' : 'heart back in the chest' } });
 }
 
@@ -74,13 +76,13 @@ export function XrayScreen() {
 export function HeartStation() {
   const on = useApp((s) => s.station);
   const { camera, gl, controls } = useThree() as unknown as { camera: THREE.PerspectiveCamera; gl: THREE.WebGLRenderer; controls: { target: THREE.Vector3; update: () => void; minDistance: number } | null };
-  const placed = useRef(false);
+  const placed = useRef<unknown>(null);   // the heart model that was put on the stand (a new one is placed again)
   // enter: the app's heart model in its "heart" space (so the views apply), the camera eased over to the stand;
   // leave: the operation stopped, the camera's field of view and the app's screen put back
   // the app's state follows the switch alone (a camera or orbit controls arriving late must not close the workstation)
   useEffect(() => {
     if (!on) return;
-    placed.current = false;
+    placed.current = null;
     const prevScreen = useApp.getState().screen;
     useApp.setState({ screen: 'sim', space: 'heart', sound: false, pick: null, view: { xray: false, slice: false, cut: false, explode: false, elec: false, flow: true, labels: false } });
     useApp.getState().setMsg('Heart workstation', 'The heart, out of the chest. Drag to turn round it, scroll to zoom (zoom into a wall to go inside). Pick a view, a chamber or an operation on the left.');
@@ -132,7 +134,7 @@ export function HeartStation() {
     if (!on) return;
     world.transition = 1;
     const sim = world.sim;
-    if (sim && !placed.current) { sim.HOME.p.copy(STATION.p); sim.HOME.s = STATION.s; sim.setHome(); placed.current = true; }
+    if (sim && placed.current !== sim) { sim.HOME.p.copy(STATION.p); sim.HOME.s = STATION.s; sim.setHome(); placed.current = sim; }
     const ins = !!useApp.getState().inside && !!sim;
     if (ins !== insideNow.current) {
       insideNow.current = ins;

@@ -98,7 +98,7 @@ export function ProcRail() {
   const needTool = p.tool && p.held !== p.tool;
   const secs = Math.max(0, Math.round(((now || performance.now()) - cs.t0) / 1000));
   return (
-    <aside className={`pointer-events-auto absolute left-4 top-16 z-20 max-h-[calc(100%-10rem)] w-[300px] overflow-y-auto rounded-[20px] p-5 ${GLASS}`} aria-label="Procedure">
+    <aside className={`ui-in-left pointer-events-auto absolute left-4 top-16 z-20 max-h-[calc(100%-10rem)] w-[300px] overflow-y-auto rounded-[20px] p-5 ${GLASS}`} aria-label="Procedure">
       <div className="flex items-center justify-between">
         <p className="text-[12px] font-semibold text-accent">{cs.tm === 'learn' ? 'Learn' : cs.tm === 'practice' ? 'Practice' : 'Exam'} · {p.name}</p>
         {cs.timeLimit ? (() => { const left = Math.max(0, cs.timeLimit - secs); return (
@@ -107,12 +107,12 @@ export function ProcRail() {
           : cs.tm === 'exam' && <span className="inline-flex items-center gap-1 text-[12px] font-semibold tabular-nums text-ink-2"><Timer size={13} aria-hidden />{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>}
       </div>
       <div className="mt-3 flex gap-1" aria-label={`Step ${p.i + 1} of ${p.n}`}>
-        {Array.from({ length: p.n }, (_, i) => <span key={i} className={`h-1.5 flex-1 rounded-pill ${i < p.i || p.done ? 'bg-[#30d158]' : i === p.i ? 'bg-accent' : 'bg-line'}`} />)}
+        {Array.from({ length: p.n }, (_, i) => <span key={i} className={`h-1.5 flex-1 rounded-pill transition-colors duration-500 ${i < p.i || p.done ? 'bg-[#30d158]' : i === p.i ? 'bg-accent' : 'bg-line'}`} />)}
       </div>
       {p.alarm && <AlarmCard a={p.alarm} />}
       <PhaseStrip />
       <p className="mt-3 text-[12px] font-semibold text-ink-2">Step {p.i + 1} of {p.n}</p>
-      <h2 className="mt-1 text-[17px] font-semibold leading-snug" aria-live="polite">{p.done ? 'Finished' : p.text}</h2>
+      <h2 key={`${p.i}-${p.done}`} className="ui-in mt-1 text-[17px] font-semibold leading-snug" aria-live="polite">{p.done ? 'Finished' : p.text}</h2>
       {needTool && (p.showGuide
         ? <button className="pill pill-primary mt-3 w-full" onClick={() => useApp.getState().pickTool(p.tool!)}><Hand size={16} aria-hidden /> Take the {lower(TOOLS[p.tool!].name)}</button>
         : <p className="mt-2 rounded-xl bg-[#fff4d6] px-3 py-2 text-[13px] text-[#6b4e00]">Choose the instrument for this step from the tray below.</p>)}
@@ -203,7 +203,7 @@ export function ToolTray() {
       className={`chip !h-7 !min-h-0 !px-3.5 !text-[12px] ${grp === g ? '!bg-ink !text-white' : ''} ${guided && need && groupOf(need) === g && grp !== g ? 'ix-hint' : ''}`}>{label}</button>
   );
   return (
-    <div className={`pointer-events-auto absolute bottom-3 left-[332px] right-[352px] z-20 rounded-[20px] px-2 py-2 ${GLASS}`} role="toolbar" aria-label="Instrument tray">
+    <div className={`ui-in pointer-events-auto absolute bottom-3 left-[332px] right-[352px] z-20 rounded-[20px] px-2 py-2 ${GLASS}`} role="toolbar" aria-label="Instrument tray">
       <div className="mb-1.5 flex justify-center gap-1" role="tablist" aria-label="Tray section">
         {tab('cath', 'Catheter lab')}{tab('open', 'Surgical')}
         <button className="chip !h-7 !min-h-0 !px-3 !text-[12px] inline-flex items-center gap-1" onClick={() => useApp.getState().openToolCard(p.held ?? p.tool ?? (grp === 'open' ? 'scissors' : 'sheath'))}

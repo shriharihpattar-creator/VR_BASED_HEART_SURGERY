@@ -12,6 +12,7 @@ import { useSuite } from '../app/store';
 import type { Speaker } from '../types';
 import { SPEAKER_NAME } from '../dialogue/lines';
 import { teamCue } from './teamCue';
+import { loaded } from '../../ui/curtain';
 import { capAndMask, gown } from './dress';
 
 export interface Member { role: Speaker; file: string; pos: [number, number, number]; yaw: number; scrubbed: boolean }
@@ -351,7 +352,7 @@ function Person({ m, rig, seed }: { m: Member; rig: Rig; seed: number }) {
         // either side of the heart, low on the bowl; closer while it is being worked on
         const to = new THREE.Vector3(grp.current!.position.x - at.x, 0, grp.current!.position.z - at.z).normalize(), help = teamCue.stationHelp;
         for (const h of ['l', 'r'] as const) {
-          const sg = h === 'l' ? 1 : -1, p = at.clone().addScaledVector(to, 0.135 - 0.02 * help).addScaledVector(sideNow, sg * (0.135 - 0.03 * help)); p.y -= 0.045 - 0.005 * Math.sin(t * 0.9 + sg);
+          const sg = h === 'l' ? 1 : -1, p = at.clone().addScaledVector(to, 0.135 - 0.02 * help).addScaledVector(sideNow, sg * (0.135 - 0.03 * help)); p.y -= 0.03 * help + 0.012 - 0.005 * Math.sin(t * 0.9 + sg);
           reach(B[`upperarm_${h}`], B[`lowerarm_${h}`], B[`hand_${h}`], p, sideNow.clone().multiplyScalar(sg).add(down.clone().multiplyScalar(0.7)), J.k);
         }
       } else if (m.role === 'SURGEON' && B.upperarm_l && B.lowerarm_l && B.hand_l) {
@@ -486,15 +487,15 @@ export function loadGloveHand(): Promise<THREE.Object3D> {
 export function Team() {
   const [rigs, setRigs] = useState<(Rig | null)[]>(TEAM.map(() => null));
   useEffect(() => {
-    let alive = true;
+    let alive = true, n0 = 0; const one = () => { if (alive && ++n0 >= TEAM.length) loaded.team = true; };
     TEAM.forEach((m, i) => {
       loader.load(`${import.meta.env.BASE_URL}models/suite/people/${m.file}`, (g) => {
         if (!alive) return;
         const rig = setup(g.scene, m);
-        setRigs((r) => { const n = [...r]; n[i] = rig; return n; });
-      }, undefined, () => { /* missing file: that person is simply not shown */ });
+        setRigs((r) => { const n = [...r]; n[i] = rig; return n; }); one();
+      }, undefined, () => { one(); /* missing file: that person is simply not shown */ });
     });
-    return () => { alive = false; };
+    return () => { alive = false; loaded.team = false; };
   }, []);
   // the scrub nurse's top borrows its skinning from the anaesthetist's identical top
   const borrowed = useRef(false);

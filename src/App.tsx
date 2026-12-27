@@ -24,6 +24,7 @@ import { useApp } from './app/store';
 import { bus } from './app/bus';
 import { world } from './app/world';
 import { fadeThen } from './ui/fade';
+import { Curtain } from './ui/Curtain';
 import { useSuiteRoute } from './surgical-suite/route';
 
 // the Surgical Suite is a separate route, loaded only when opened
@@ -70,7 +71,9 @@ class GLBoundary extends Component<{ children: ReactNode }, { failed: boolean }>
 function GLMissing(): ReactNode { throw new Error('WebGL unavailable'); }
 const hasWebGL = (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } })();
 
-export default function App() {
+export default function App() { return <><Main /><Curtain /></>; }
+
+function Main() {
   const screen = useApp((s) => s.screen);
   // a fresh canvas (new WebGL context) when the 3D view fails or the graphics card resets
   const [gen, setGen] = useState(0); const restart = useCallback(() => setGen((g) => g + 1), []);
@@ -82,7 +85,7 @@ export default function App() {
   if (suite) return (
     <MotionConfig reducedMotion="user">
       <AppBoundary>
-        <Suspense fallback={<div className="fixed inset-0 flex items-center justify-center bg-[#f5f6f8] text-[14px] text-[#5d626b]" role="status">Opening the Surgical Suite…</div>}>
+        <Suspense fallback={<div className="fixed inset-0 bg-[#f5f6f8]" />}>
           <SuiteApp onExit={() => useSuiteRoute.getState().closeSuite()} />
         </Suspense>
       </AppBoundary>

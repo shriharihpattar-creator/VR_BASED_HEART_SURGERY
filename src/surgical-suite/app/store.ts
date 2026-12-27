@@ -71,7 +71,7 @@ interface SuiteState {
 export const physio = new PhysioClient();
 
 let handle: SpeakHandle | null = null;
-const scheduler = new DialogueScheduler({
+export const scheduler = new DialogueScheduler({
   speak: (line, text, done) => {
     const st = useSuite.getState();
     const sub: Subtitle = { id: line.id, speaker: line.speaker, name: SPEAKER_NAME[line.speaker], text, tier: 2, t: physio.t };

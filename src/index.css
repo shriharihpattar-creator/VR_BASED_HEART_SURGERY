@@ -90,6 +90,14 @@
   .card { background: var(--color-surface); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
 }
 
+/* panels and their contents arrive softly instead of jumping in */
+@keyframes ui-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ui-in-left { from { opacity: 0; transform: translateX(-16px); } }
+@keyframes curtain-beat { from { stroke-dasharray: 0 100; } 60%, to { stroke-dasharray: 100 0; } }
+.ui-in { animation: ui-in .38s cubic-bezier(.22,1,.36,1) backwards; }
+.ui-in-left { animation: ui-in-left .45s cubic-bezier(.22,1,.36,1) backwards; }
+.curtain-beat { animation: curtain-beat 1.5s cubic-bezier(.4,0,.2,1) infinite; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .pill:hover, .chip:hover, .ix-lift:hover { transform: none !important; }

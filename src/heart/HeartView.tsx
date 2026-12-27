@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { listAttempts, saveAttempt, toCSV } from '../app/attempts';
 import { replay } from '../replay/replay';
 import { frameStats } from '../vr/frameStats';
+import { loaded } from '../ui/curtain';
 import { scriptedReference } from '../replay/reference';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
@@ -104,6 +105,7 @@ export function HeartView() {
   useEffect(() => { gl.localClippingEnabled = true; }, [gl]);
 
   // Add the world-space helpers (slice cap) beside the heart.
+  useEffect(() => { if (sim) loaded.heart = true; return () => { loaded.heart = false; }; }, [sim]);
   useEffect(() => {
     if (!sim) return;
     scene.add(sim.world);

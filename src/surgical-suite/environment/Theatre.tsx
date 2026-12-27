@@ -9,6 +9,7 @@ import { buildSuite, mergeSuite, vertexCounts, MATERIALS, TRANSPARENT, DOOR, TRA
 import { theatreMaterials } from './materials';
 import { physio, useSuite } from '../app/store';
 import type { Rect } from './nav';
+import { loaded } from '../../ui/curtain';
 import { useApp } from '../../app/store';
 import { STATION } from '../station/station';
 
@@ -140,7 +141,7 @@ export function Theatre({ variant, doorOpen, onColliders, onFloorDoubleClick, tr
   useEffect(() => {
     let alive = true;
     for (const g of Object.values(built.merged)) { const n = g.getAttribute('position').count; const a = new Uint8Array(n * 2); for (let i = 0; i < n; i++) { a[i * 2] = 255; a[i * 2 + 1] = 120; } g.setAttribute('aBake', new THREE.BufferAttribute(a, 2, true)); }
-    loadBake(variant).then((b) => {
+    loadBake(variant).finally(() => { if (alive) loaded.theatre = true; }).then((b) => {
       if (!alive || !b) { if (import.meta.env.DEV) console.warn('[suite] no lighting bake for', variant); return; }
       const counts = vertexCounts(built.merged);
       const ok = b.keys.every((k, i) => counts[k] === b.counts[i]) && Object.keys(counts).length === b.keys.length;
@@ -152,7 +153,7 @@ export function Theatre({ variant, doorOpen, onColliders, onFloorDoubleClick, tr
       mats.bakeGI.value = b.giRange;
       ready.current = true;
     });
-    return () => { alive = false; };
+    return () => { alive = false; loaded.theatre = false; };
   }, [built, variant, mats]);
 
   // reflections: render this room into a cube map once, from the middle of the theatre (redone when the bake lands)

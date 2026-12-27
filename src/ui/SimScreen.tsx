@@ -49,7 +49,7 @@ function SwitchRow({ icon: I, label, on, onClick, dot }: { icon?: Icon; label: s
       className="ix ix-light group flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[13px] text-[#2b2e33] hover:bg-[#f4f4f6] hover:text-[#111111]">
       {dot ? <span aria-hidden className="mx-[2.5px] h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: dot, opacity: on ? 1 : 0.4 }} />
         : I && <I size={15} strokeWidth={1.9} aria-hidden className={`shrink-0 ${on ? 'text-[#111111]' : 'text-[#9a9ea6]'}`} />}
-      <span className={`flex-1 truncate ${on ? 'font-medium text-[#111111]' : ''}`}>{label}</span>
+      <span className={`flex-1 text-left leading-snug ${on ? 'font-medium text-[#111111]' : ''}`}>{label}</span>
       <span aria-hidden className={`relative h-[18px] w-[30px] shrink-0 rounded-full transition-colors duration-200 ${on ? 'bg-[#111111]' : 'bg-[#d6d8dd]'}`}>
         <span className={`absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,.25)] transition-transform duration-200 ${on ? 'translate-x-[14px]' : 'translate-x-[2px]'}`} />
       </span>
@@ -149,10 +149,13 @@ const MAIN_VIEWS = VIEWS.filter(([k]) => k === 'elec' || k === 'flow' || k === '
 export function HeartWorkbench({ onBack }: { onBack: () => void }) {
   const s = useApp();
   const groups = ['Open-heart surgery', 'Catheter', 'Rhythm and emergency'];
+  // operations first; during a patient case, or inside the heart, the looking tools
+  const [chosen, setTab] = useState<'operate' | 'look'>('operate');
+  const tab = s.cs || s.inside || s.tour ? 'look' : chosen;
   const caseSub = s.cs ? `${s.cs.tm === 'learn' ? 'Learn mode' : s.cs.tm === 'practice' ? 'Practice mode' : 'Exam mode'}${s.cs.level ? `, level ${s.cs.level}` : ''}` : '';
   return (
-    <aside className={`${PANEL} !max-h-[calc(100%-5rem)]`} aria-label="Heart workstation">
-      <PanelHead title="Heart workstation" sub={s.cs ? caseSub : 'The heart, out of the chest. Educational model.'} back={{ label: 'Put the heart back in the chest', onClick: onBack }} />
+    <aside className={`ui-in-left ${PANEL} !max-h-[calc(100%-5rem)]`} aria-label="Heart workstation">
+      <PanelHead title="Heart workstation" sub={s.cs ? caseSub : 'Choose what to do with the heart'} back={{ label: 'Put the heart back in the chest', onClick: onBack }} />
       <div className="flex-1 overflow-y-auto px-4 pb-4 pt-1">
         {s.cs && (
           <Section title={s.cs.stage === 'diag' ? 'Your diagnosis' : s.cs.stage === 'treat' ? 'Choose the treatment' : 'Case'} grid={false}>
@@ -164,6 +167,14 @@ export function HeartWorkbench({ onBack }: { onBack: () => void }) {
             <Row icon={LogOut} label="Stop the operation" onClick={s.exitCase} />
           </Section>
         )}
+        {!s.cs && (
+          <div className="mb-3 flex gap-1 rounded-[14px] bg-[#111111]/[0.06] p-1" role="tablist" aria-label="Heart workstation">
+            {([['operate', 'Operate'], ['look', 'Look']] as const).map(([id, l]) => (
+              <button key={id} role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`ix flex-1 rounded-[10px] py-2 text-[13px] font-semibold ${tab === id ? 'bg-white text-[#111111] shadow-sm' : 'text-[#5f636b]'}`}>{l}</button>
+            ))}
+          </div>
+        )}
+        {tab === 'look' && <div key="look" className="ui-in">
         <Section title="View">
           {VIEWS.map(([k, l, , I]) => <Tile key={k} icon={I} label={l} on={s.view[k]} onClick={() => s.toggleView(k)} />)}
           {s.view.slice && !s.proc && !s.inside && <SlicePanel />}
@@ -172,6 +183,8 @@ export function HeartWorkbench({ onBack }: { onBack: () => void }) {
           {STOPS.map(([id, l]) => <Tile key={id} label={l} on={s.inside === id} onClick={() => bus.emit({ type: 'inside', id })} />)}
           <Tile wide icon={Route} label="Blood tour" on={s.tour} onClick={() => { if (s.tour) bus.emit({ type: 'outside' }); else { useApp.setState({ tour: true }); bus.emit({ type: 'inside', id: 'RA' }); } }} />
         </Section>
+        </div>}
+        {tab === 'operate' && <div key="operate" className="ui-in">
         {!s.cs && (
           <>
             {groups.map((g) => (
@@ -185,6 +198,7 @@ export function HeartWorkbench({ onBack }: { onBack: () => void }) {
             <button className="pill pill-primary mb-2 w-full" onClick={() => s.setSheet('newcase')}><Stethoscope size={16} aria-hidden /> Start a patient case</button>
           </>
         )}
+        </div>}
       </div>
     </aside>
   );
