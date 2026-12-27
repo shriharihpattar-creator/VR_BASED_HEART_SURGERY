@@ -14,3 +14,5 @@ conduction and camera landmarks measured on the heart (`tools/`).
 
 These adapted files are shared under **CC BY-SA 4.0**: https://creativecommons.org/licenses/by-sa/4.0/
 The application source code keeps the repository's own licence.
+
+`public/models/opening_heart.bin` (the heart of the opening) and `public/landing/opening-heart.webp` (a picture of it) are simplified from the same heart model (Z-Anatomy by Gauthier Kervyn, CC BY-SA 4.0, built on BodyParts3D by DBCLS, CC BY 4.0) and are shared under CC BY-SA 4.0.
