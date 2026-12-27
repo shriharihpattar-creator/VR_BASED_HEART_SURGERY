@@ -182,7 +182,7 @@ function VRProcPanel() {
   const gd = guideOf(p), line = p.done ? 'Finished.' : p.tool && p.held !== p.tool ? (p.showGuide ? `Take the ${gd.take} from the nurse's hand or the tray.` : 'Choose the instrument for this step.') : p.kind === 'choice' && p.question ? p.question : gd.main;
   const prev = session.run?.steps[p.i - 1]?.done, note = isWarning(msg.t) ? msg : { t: msg.t === prev ? `✓ ${msg.t}` : 'Good to know', b: p.tool && p.held !== p.tool ? TOOLS[p.tool].how : gd.tip };
   const off = p.offMm == null ? '' : Math.abs(p.offMm) <= (p.tol ?? 0) ? 'On the mark. ' : p.offMm < 0 ? `${Math.abs(p.offMm).toFixed(1)} mm short: push. ` : `${p.offMm.toFixed(1)} mm past: pull back. `;
-  const pts = p.kind === 'points' ? (p.act === 'cut' ? `Point at the marks along the line in order. ${p.ptsLeft} to go. ` : `Point at each mark. ${p.ptsLeft} to go. `) : '';
+  const pts = p.kind === 'points' && p.held === p.tool ? (p.act === 'cut' ? `Point at the marks along the line in order. ${p.ptsLeft} to go. ` : `Point at each mark. ${p.ptsLeft} to go. `) : '';
   const live = `${pts}${off}${p.force > 0.05 ? `Wall contact ${Math.round(p.force * 10) * 10} %. ` : ''}${p.gauge ? p.gauge.label : ''}${p.angle != null ? `Arms ${Math.abs(Math.round(p.angle / 2) * 2)}° off the leak.` : ''}`;
   return (
     <Panel3D w={W} h={H} eyebrow={`${cs.tm === 'learn' ? 'Learn' : cs.tm === 'practice' ? 'Practice' : 'Exam'} · step ${p.i + 1} of ${p.n}`} title={p.name}>
